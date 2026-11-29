@@ -420,6 +420,19 @@ DEFINE_HOOK(0x55B4EB,PlatformProductionProbe,5) {
     auto& map=MapClass::Instance;
     const int f=Unsorted::CurrentFrame;
     const bool load=GetFileAttributesA("reload.flag")!=INVALID_FILE_ATTRIBUTES;
+    if(!load && f==28) {
+        CellStruct site{80,76};
+        CellStruct previousDeck{short(site.X-1),site.Y};
+        auto type=BuildingTypeClass::Find("ASSINGLEPL");
+        check(type && type->GetFoundationWidth()==1 && type->GetFoundationHeight(true)==1,"single-cell test foundation");
+        auto support=static_cast<BuildingClass*>(type->CreateObject(house));
+        auto cell=map.GetCellAt(previousDeck);
+        const int level=cell->Level;
+        check(support && support->Unlimbo(map.GetCellAt(site)->GetCoords(),DirType::North),"placed single-cell building");
+        check(!HighPlatforms::landingDeck(previousDeck) && !HighPlatforms::landingRim(site) && cell->Level==level,
+              "single-cell building leaves terrain unchanged");
+        support->UnInit();
+    }
     testSeaPlatform(f,load,house);
     if(f>=84 && f<=151) testRectangle(f,load,house);
     auto base=map.GetCellAt(anchor);

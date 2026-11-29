@@ -41,7 +41,7 @@ return {
         local enemy = ctx.target
         assert(enemy:alive() and ctx.self:passengers() == 1)
         local cargo = ctx.self:occupants()
-        assert(#cargo == 1 and cargo[1]:type() == "BFRT" and cargo[1]:stack("CargoBuff") == 3)
+        assert(#cargo == 1 and cargo[1]:type() == "BFRT" and cargo[1]:stack("CargoBuff") == 4)
         local rider = cargo[1]:occupants()[1]
         assert(rider:type() == "E1" and rider:health() == 23)
         assert(ctx:action("Heal", {Target=rider, Amount=10}) and rider:health() == 33)
@@ -55,6 +55,27 @@ return {
         assert(ctx:action("ApplyIronCurtain", { Target = ctx.self, Duration = 600 }))
         assert(not ctx:action("ApplyIronCurtain", { Target = ctx.self, Duration = 10 }))
         ctx:runAction("Reward", { Target = ctx.self })
+    end,
+    damageOnly = function(ctx)
+        assert(ctx:action("SetDamage", {Amount = ctx.damage - 1}))
+    end,
+    damageParticipants = function(ctx)
+        assert(ctx.self:alive() and ctx.self:health() == ctx.event.selfHealth)
+        if ctx.target then
+            assert(ctx.target:alive() and ctx.target:owner() ~= ctx.self:owner())
+            assert(ctx.target:health() == ctx.event.targetHealth)
+        end
+        assert(ctx:action("SetDamage", {Target = ctx.self, Amount = ctx.damage - 1}))
+    end,
+    damageArea = function(ctx)
+        local a = ctx:nearbyUnits(ctx.self, 12, {includeSelf = true})
+        local b = ctx:nearbyUnits(ctx.self, 12, {includeSelf = true})
+        assert(#a > 1 and #a == #b)
+        for i, unit in ipairs(a) do
+            assert(unit == b[i] and unit:alive())
+            assert(i == 1 or a[i-1]:id() < unit:id())
+        end
+        assert(ctx:action("SetDamage", {Amount = ctx.damage - 1}))
     end,
     damage = function(ctx)
         local own = ctx:house()

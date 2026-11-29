@@ -15,6 +15,54 @@ BuildingClass* buildingAt(const char* type,HouseClass* owner,CellStruct at) {
     check(BuildingSpawn::create(BuildingTypeClass::Find(type),owner,cell->GetCoords(),0),"place mount building");
     return cell->GetBuilding();
 }
+void issue(TechnoClass* source,Mission mission,AbstractClass* aim=nullptr) {
+    auto target=mission==Mission::Attack?aim:nullptr;
+    auto dst=mission==Mission::Move?aim:nullptr;
+    EventClass command(source->Owner->ArrayIndex,TargetClass(source),mission,TargetClass(target),TargetClass(dst),TargetClass{});
+    if(mission==Mission::Stop) {command.Type=EventType::Idle;command.Idle.Whom=TargetClass(source);}
+    command.IsExecuted=false;
+    reinterpret_cast<void(__thiscall*)(EventClass*)>(0x4C6CB0)(&command);
+}
+FootClass* initiate=nullptr;
+CellClass* orderedGround=nullptr;
+int initiateShots=0;
+struct GroundFireCheck {
+    FootClass* parent=nullptr;
+    FootClass* gun=nullptr;
+    CellClass* ground=nullptr;
+    int movingSince=-1;
+    void start() {
+        parent=make("LTNK",HouseClass::CurrentPlayer,{74,74});
+        auto installer=skills.at("install").actions.front();
+        installer.mountSlot="gun";
+        check(Mount::create(parent,installer),"install test gun for native fire");
+        gun=UnitMount::links.rbegin()->second.child;
+        installer.mountSlot="rider";installer.mountOffset={-72,0,96};
+        installer.unitType=InfantryTypeClass::Find("INIT");
+        check(Mount::create(parent,installer),"install Initiate on Lasher");
+        initiate=UnitMount::links.rbegin()->second.child;
+        ground=MapClass::Instance.GetCellAt(CellStruct{76,74});
+        orderedGround=ground;
+        issue(parent,Mission::Attack,ground);Mount::tick();
+    }
+    void observe(int frame) {
+        if(movingSince<0) {
+            for(auto bullet:BulletClass::Array) if(initiateShots && bullet->Owner==gun && bullet->Target==ground) {
+                check(true,"outside transport mounted gun fires at ground");
+                check(true,"mounted Initiate fires at Lasher ground target");
+                issue(parent,Mission::Move,MapClass::Instance.GetCellAt(CellStruct{85,74}));
+                check(!gun->Target && !initiate->Target,"move clears ground fire immediately");
+                movingSince=frame;
+                break;
+            }
+        } else {
+            if(gun->Target || initiate->Target || !UnitMount::links.at(gun->UniqueID).holdWhileMoving)
+                check(false,"mounted gun holds fire during move");
+            if(frame-movingSince>=8) {check(true,"mounted gun holds fire during move");TerminateProcess(GetCurrentProcess(),0);}
+        }
+        if(frame>=450) check(false,"mounted gun fires before timeout");
+    }
+};
 void checkDismantling(HouseClass* owner,const PassiveAction& installer) {
     auto parent=make("MTNK",owner,{48,70});
     auto& links=UnitMount::links;
@@ -90,14 +138,21 @@ void installBuildingMount(HouseClass* owner,HouseClass* enemy,const PassiveActio
     check(!UnitMount::links.contains(gunID),"destroying tower removes mounted gun");
 }
 }
+DEFINE_HOOK(0x6FF66C,SF_TestMountGroundShot,6) {
+    if(initiate && R->ESI<TechnoClass*>()==initiate && R->Base<AbstractClass*>(8)==orderedGround) ++initiateShots;
+    return 0;
+}
 DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
     if(GetFileAttributesA("Starfall.test")==INVALID_FILE_ATTRIBUTES) return 0;
     static DWORD soldBuilding=0,soldChild=0;
+    static GroundFireCheck groundFire;
     int frame=Unsorted::CurrentFrame;
+    if(groundFire.parent) {groundFire.observe(frame);return 0;}
     if(frame==35 && GetFileAttributesA("reload.flag")==INVALID_FILE_ATTRIBUTES) {
         auto owner=HouseClass::CurrentPlayer;
         auto parent=make("MTNK",owner,{55,62});
         auto dummy=make("MTNK",HouseClass::FindByPlayerAt(HouseClass::PlayerAtB),{57,62});
+        dummy->Health=dummy->EstimatedHealth=16000;
         check(skills.contains("install"),"registered result");
         grantToUnit(parent,PassiveGrant{{"install"},-1});tickGains();dispatch();
         auto& links=UnitMount::links;
@@ -114,6 +169,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         check(!Mount::create(parent,a),"named install reserves automatic slot");
         Mount::order(parent,dummy);Mount::tick();
         check(child->Target==dummy,"child follows explicit parent attack");
+        auto ground=MapClass::Instance.GetCellAt(CellStruct{56,64});
+        issue(parent,Mission::Attack,ground);Mount::tick();
+        check(child->Target==ground && l.groundOrder==ground->MapCoords,"mount follows synchronized ground attack");
+        issue(parent,Mission::Stop);Mount::tick();
+        check(!child->Target && l.groundOrder.X<0 && !l.ordered,"stop interrupts ground attack immediately");
+        issue(parent,Mission::Attack,dummy);Mount::tick();
+        issue(parent,Mission::Move,ground);Mount::tick();
+        check(!child->Target && l.holdWhileMoving && !l.ordered,"move interrupts unit attack immediately");
         Mount::order(parent,nullptr);
         check(!l.ordered && Mount::acquire(child),"child finds enemy independently");
         ForceMove::Spec launch;
@@ -159,6 +222,13 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         check(child->RearmTimer.GetTimeLeft()>0,"transport respects weapon rearm");
         for(auto b:BulletClass::Array) check(old.contains(b->UniqueID) || b->Owner!=silent,"disabled mount holds fire");
         check(carrier->Passengers.NumPassengers==1 && child->InLimbo,"one seat and hidden child");
+        issue(carrier,Mission::Attack,ground);child->RearmTimer.Stop();
+        Mount::tick();
+        bool hitGround=false;
+        for(auto bullet:BulletClass::Array) if(bullet->Owner==child && bullet->Target==ground) hitGround=true;
+        check(hitGround && child->RearmTimer.GetTimeLeft()>0,"transport mount fires at ordered ground cell");
+        issue(carrier,Mission::Stop);Mount::tick();
+        check(!child->Target && !l.ordered && l.groundOrder.X<0,"carrier stop interrupts virtual passenger");
         carrier->Passengers.RemoveFirstPassenger();parent->Transporter=nullptr;
         check(parent->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{55,62})->GetCoords(),DirType::East),"parent unload");
         Mount::tick();check(!child->InLimbo && child->Location==Mount::position(l),"unload restores mount");
@@ -168,6 +238,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         parent->Limbo();carrier->EnterAsPassenger(parent);parent->Transporter=carrier;
         Mount::order(carrier,dummy);Mount::tick();
         installBuildingMount(owner,dummy->Owner,a);
+        auto& roof=links.rbegin()->second;
+        issue(roof.parent,Mission::Attack,MapClass::Instance.GetCellAt(CellStruct{52,65}));
         check(ScenarioClass::SaveGame("Saved Games\\UnitMount.sav",L"UnitMount"),"mounted save");
     }
     if(frame==42) {
@@ -195,6 +267,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         auto& roof=links.rbegin()->second;
         check(roof.parent && roof.parent->WhatAmI()==AbstractType::Building &&
             roof.slot=="roof" && roof.child->Location==Mount::position(roof),"saved building roof restored");
+        check(roof.groundOrder==CellStruct{52,65} && roof.child->Target==MapClass::Instance.GetCellAt(roof.groundOrder),"ground order survives save");
         soldBuilding=roof.parentId;soldChild=roof.child->UniqueID;
         roof.parent->Sell(-1);
     }
@@ -204,7 +277,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
             for(auto unit:TechnoClass::Array)
                 if(alive(unit) && (unit->UniqueID==soldBuilding || unit->UniqueID==soldChild)) retired=false;
             check(retired,"sold building clears child");
-            TerminateProcess(GetCurrentProcess(),0);
+            groundFire.start();
         }
         if(frame>=400) check(false,"building sale completed in time");
     }

@@ -125,15 +125,25 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         auto it=ruleSections.find(sec);
         return it==ruleSections.end()?sec.c_str():it->second;
     };
-    auto field=[&](const string& sec,const char* key,const string& fallback=string{}) {
+    auto field=[&](const string& sec,const char* key,const string& fallback=string{},bool literalText=false) {
         auto it=fields.find(sec);
         if(it!=fields.end()) {
             auto item=it->second.find(lower(key));
             if(item!=it->second.end()) return item->second;
         }
         char buf[2048]{};
-        if(CCINIClass::INI_Rules) CCINIClass::INI_Rules->ReadString(rulesSection(sec),key,"",buf,sizeof(buf));
+        if(auto ini=CCINIClass::INI_Rules) {
+            const char* name=rulesSection(sec);
+            if(literalText) if(auto value=readIniLiteral(*ini,name,key)) return value->empty()?fallback:*value;
+            ini->ReadString(name,key,"",buf,sizeof(buf));
+        }
         return buf[0]?trim(buf):fallback;
+    };
+    auto literalField=[&](const string& sec,const char* key,const string& fallback=string{}) {
+        return field(sec,key,fallback,true);
+    };
+    auto textField=[&](const string& sec,const char* key,const string& fallback=string{}) {
+        return displayText(literalField(sec,key,fallback));
     };
     auto hasField=[&](const string& sec,const char* key) {
         auto it=fields.find(sec);
@@ -189,8 +199,8 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     };
     const bool defaultRepeatable=readRepeatable("starfall.research",false);
     constexpr std::array<const char*,5> soundKeys={"Button","Cards","Refresh","Select","Available"};
-    for(size_t i=0;i<soundKeys.size();++i) Research::soundFiles[i]=field("starfall.researchsounds",soundKeys[i]);
-    Research::freeRewardSound=field("starfall.researchsounds","Available","builtin:available");
+    for(size_t i=0;i<soundKeys.size();++i) Research::soundFiles[i]=literalField("starfall.researchsounds",soundKeys[i]);
+    Research::freeRewardSound=literalField("starfall.researchsounds","Available","builtin:available");
     auto refresh=lower(trim(field("starfall.research","AllowCardRefresh","yes")));
     Research::allowCardRefresh=refresh=="yes" || refresh=="true" || refresh=="1";
     auto ai=lower(trim(field("starfall.research","AllowAIResearch","no")));
@@ -216,8 +226,8 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         if(!includes({"yes","true","1","no","false","0"},value))
             warn("starfall.research",key,string("无效开关值，当前按 ")+(string(key)=="AllowCardRefresh"?"no":"yes")+" 处理");
     }
-    string heading=field("starfall.research","Title");
-    Research::title=heading.empty()?L"请选择升级":displayText(heading);
+    auto heading=textField("starfall.research","Title");
+    Research::title=heading.empty()?L"请选择升级":std::move(heading);
     auto& income=Research::globalIncome;
     income.initialPoints=number(field("starfall.research","InitialPoints","0"));
     income.periodicPoints=number(field("starfall.research","PeriodicPoints","0"));
@@ -233,7 +243,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     const auto& defaultWeights=Research::defaultRarityWeights;
     constexpr std::array<const char*,Research::rarityCount> colorKeys={"RarityColor.Common","RarityColor.Rare","RarityColor.Epic","RarityColor.Insane"};
     for(size_t i=0;i<weightKeys.size();++i) {
-        rarityNameOverrides[i]=displayText(field("starfall.research",nameKeys[i]));
+        rarityNameOverrides[i]=textField("starfall.research",nameKeys[i]);
         auto colorText=field("starfall.research",colorKeys[i]);
         rarityColors[i]=ConfigText::rgb(colorText);
         if(!colorText.empty() && !rarityColors[i])
@@ -275,7 +285,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     const std::set<string> projects(ids.begin(),ids.end());
     ++bondRevision;bonds.clear();bondIndex.clear();memberBonds.clear();
     for(const auto& id:registryIds("starfall.researchbondtypes")) {
-        Bond bond;bond.id=id;bond.name=displayText(field(id,"Name",id));
+        Bond bond;bond.id=id;bond.name=textField(id,"Name",id);
         bond.members=split(field(id,"Members"));
         if(id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=id.npos || bond.members.empty() ||
             !std::all_of(bond.members.begin(),bond.members.end(),[&](const auto& m){return projects.contains(m);})) {
@@ -382,7 +392,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             if(id.size()>127 || tier.required<1 || tier.required>static_cast<int>(bond.members.size())) {
                 warn(id,"RequiredCount","须填写 1 到不同成员项目数量之间的整数，已忽略该档");continue;
             }
-            tier.summary=displayText(field(id,"Summary"));
+            tier.summary=textField(id,"Summary");
             if(readTierEffects(id,tier.effects)) bond.tiers.push_back(std::move(tier));
         }
         if(bond.tiers.empty()) {warn(bond.id,"Stages","没有有效的羁绊档位，已忽略羁绊");continue;}
@@ -402,7 +412,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         o.technology=lower(field(id,"Technology"));
         o.from=lower(field(id,"FromType")); o.to=lower(field(id,"ToType"));
         o.passive=lower(field(id,"Passive",o.passive));
-        o.icon=field(id,"Icon");
+        o.icon=literalField(id,"Icon");
         o.countries=split(field(id,"Countries"));
         o.unlockWithTech=split(field(id,"UnlockWithTech"));
         for(const auto& tech:o.unlockWithTech)
@@ -459,11 +469,11 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             }
             if(readTierEffects(stageId,stage.effects)) o.stages.push_back(std::move(stage));
         }
-        auto label=field(id,"Name"),brief=field(id,"Summary"),detail=field(id,"Detail");
-        o.targetLabel=displayText(field(id,"TargetLabel"));
-        if(!label.empty()) o.name=displayText(label);
-        if(!brief.empty()) o.summary=displayText(brief);
-        if(!detail.empty()) o.detail=displayText(detail);
+        auto label=textField(id,"Name"),brief=textField(id,"Summary"),detail=textField(id,"Detail");
+        o.targetLabel=textField(id,"TargetLabel");
+        if(!label.empty()) o.name=std::move(label);
+        if(!brief.empty()) o.summary=std::move(brief);
+        if(!detail.empty()) o.detail=std::move(detail);
         if(!compileDetail(o)) warn(id,"Detail","公式无效，请使用已声明的科研计数和数值运算；无效公式显示为 —");
         const auto precision=field(id,"Detail.Decimals");
         if(!precision.empty()) {

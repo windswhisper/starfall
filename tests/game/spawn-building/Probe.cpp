@@ -122,6 +122,23 @@ DEFINE_HOOK(0x55B4EB,SF_TestSpawnBuilding,5) {
             check(readAction(random,random.id,&fields) && apply(random.actions.front(),e,holder,live,0) && UnitClass::Array.Count==before+3,"random spawn draws with replacement");
         }
         grantToUnit(holder,PassiveGrant{{"buildondeploy","luabuild"},-1});
+        {
+            Objects live;
+            for(auto unit:TechnoClass::Array) if(alive(unit)) live.emplace(unit->UniqueID,unit);
+            auto before=live;
+            auto event=eventSnapshot("onfire",holder,victim,holder,victim,0);
+            auto balance=house->Available_Money();
+            check(skills.contains("spawnbatch") && applyResults(skills.at("spawnbatch"),event,holder,live),"spawn chain executed");
+            int tanks=0,infantry=0;
+            for(auto [id,unit]:live) if(!before.contains(id)) {
+                check(unit->Veterancy.IsVeteran() && !unit->Veterancy.IsElite(),"only latest batch promoted once");
+                if(unit->WhatAmI()==AbstractType::Infantry) ++infantry;
+                if(unit->WhatAmI()==AbstractType::Unit) ++tanks;
+            }
+            check(tanks==3 && infantry==3 && event.spawned.empty() && !holder->Veterancy.IsVeteran() &&
+                !victim->Veterancy.IsVeteran(),"spawn batch scope and original targets");
+            check(house->Available_Money()==balance+7,"empty spawned skips consumption and continues");
+        }
         check(spawn(type,house,{50,65}),"exact placement");
         auto exact=buildingAt({50,65});
         check(exact && exact->Type==type && exact->GetMapCoords()==CellStruct{50,65} && exact->Owner==house,"exact anchor and owner");
@@ -138,6 +155,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestSpawnBuilding,5) {
         bool defeated=foe->Defeated;foe->Defeated=true;
         check(!spawn(type,foe,{70,75}),"defeated owner rejected");foe->Defeated=defeated;
         capture("onfire",holder,victim,holder,victim,0);dispatch();
+        auto recruit=MapClass::Instance.GetCellAt(CellStruct{92,78})->GetUnit(false);
+        check(recruit && recruit->Owner==house && recruit->Veterancy.IsElite(),"Lua targets the newly spawned unit");
         check(buildingAt({80,65}) && buildingAt({80,63}) && buildingAt({80,65})->Owner==foe &&
               buildingAt({80,63})->Owner==foe,"Lua direct and section actions with victim owner");
         Event event=eventSnapshot("onkill",holder,victim,holder,victim,0);

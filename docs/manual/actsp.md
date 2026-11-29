@@ -337,7 +337,7 @@ HighPlatform.Enter=(boolean)
 ; Default: yes
 ```
 
-The ring foundation must include every perimeter cell of the configured rectangle and leave the interior empty. The engine also accepts a legacy single-cell foundation, with a different deck offset used by older saves. Use the example's ring foundation when configuring a new platform.
+The ring foundation must include every perimeter cell of the configured rectangle and leave the interior empty. A single-cell building stays an ordinary building even with `HighPlatform.Enabled=yes`. Platforms already present in older saves retain their saved decks.
 
 Other buildings can be placed with their entire foundation on the deck, subject to the normal build radius. Units placed on the deck can travel across it. The perimeter is closed to ground movement and construction. A ground attacker below the deck cannot acquire or fire on a grounded deck target with a projectile that has `SubjectToCliffs=yes`. Force-firing at a deck cell follows the same rule. Selling or destroying the platform reopens the perimeter, restores the original terrain, destroys the buildings on the deck, and drops ground units to their deaths.
 

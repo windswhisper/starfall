@@ -8,11 +8,15 @@ void testUIAlpha() {
         if(x>=12 && y>=12) p[0]=p[1]=p[2]=0; // Opaque black is not a transparency key.
     }
     auto cache=[&](const char* path,int resource,const PngImage& image) {
-        return imageCache().get(ImageKey{path,resource,Research::Rarity::Common},[&]{return image;},
+        return imageCache().get(ImageKey{path,resource,Research::Rarity::Common,false},[&]{return image;},
             [](const auto&,const auto& art){return sizeof(PngImage)+art.pixels.capacity();});
     };
     auto card=cache("sfrcard.png",108,fixture);
     cache("alpha-icon.png",0,fixture);cache("sfactive_default.png",110,fixture);
+    const auto gray=imageFor("alpha-icon.png",0,std::nullopt,true,true);
+    for(size_t i=0;i<fixture.pixels.size();i+=4)
+        check(gray->pixels.at(i)==gray->pixels.at(i+1) && gray->pixels.at(i)==gray->pixels.at(i+2) &&
+              gray->pixels.at(i+3)==fixture.pixels[i+3],"disabled icon is grayscale with original alpha");
     auto empty=fixture;std::fill(empty.pixels.begin(),empty.pixels.end(),0);cache("alpha-empty.png",0,empty);
     auto background=[&](int variant=0) {
         auto base=static_cast<BYTE*>(surface->Lock(view.X,view.Y));check(base!=nullptr,"alpha background lock");
@@ -75,27 +79,88 @@ void testUIAlpha() {
     int w=static_cast<int>(std::lround(native.Width*scale)),h=static_cast<int>(std::lround(native.Height*scale));
     RectangleStruct transformed{native.X+(native.Width-w)/2,native.Y+(native.Height-h)/2+shift,w,h};
     background();auto before=snapshot(transformed);
-    drawAnimatedCard(l,0,0,{-1000,-1000},scale,shift,opacity,true);auto animated=snapshot(transformed);
+    drawCardFace(l,0,0,true,scale,shift,opacity);auto animated=snapshot(transformed);
     int transparent=0;
     for(int y=2;y<h/3;++y) for(int x=1;x<w/5;++x) {
         auto i=y*w+x;check(animated[i]==before[i],"animated transparent card reveals destination terrain");++transparent;
     }
     check(transparent>200 && animated!=before,"scaled card still draws nontransparent content");
     background();auto untouched=snapshot(view);
-    drawAnimatedCard(l,0,0,{-1000,-1000},scale,shift,0,true);
+    drawCardFace(l,0,0,true,scale,shift,0);
     check(snapshot(view)==untouched,"invisible animated card restores original background");
+    for(int variant:{0,1}) {
+        background(variant);
+        auto terrain=snapshot(native);
+        drawCardFace(l,0,0,true);
+        auto still=snapshot(native);
+        check(still[2]==terrain[2] && still[native.Width-2]==color(240,70,30),"stationary card composites onto current terrain");
+    }
+    drawCardFace(l,0,0,false);
+    check(!cardFaces[0].enabled,"card availability invalidates its face");
+    auto smaller=l;
+    smaller.cardWidth-=8;
+    drawCardFace(smaller,0,0,true);
+    check(cardFaces[0].width==smaller.cardWidth && cardFaces[0].enabled,"resized face rebuilt");
+    drawCardFace(l,1,1,true);
+    auto second=cardFaces[1].pixels.data();
+    drawCardFace(l,0,2,true);
+    check(cardFaces[0].project==2 && cardFaces[1].project==1 && cardFaces[1].pixels.data()==second,"replacement confined to one slot");
     Research::options[0]=original;
     // Review the tested alpha levels over a patterned background.
     background();drawCardSkin(r);spec.icon="alpha-icon.png";
     ActiveHUD::drawButtonArt(spec,button,true);button.Y+=88;ActiveHUD::drawButtonArt(spec,button,false);
     Research::options[0].icon="alpha-empty.png";
-    drawAnimatedCard(l,0,0,{-1000,-1000},scale,shift,opacity,true);
+    drawCardFace(l,0,0,true,scale,shift,opacity);
     Research::options[0]=original;
     capture({view.X,view.Y,460,250},"ui-alpha.ppm");
     Research::clearPresentationCaches();
+    for(const auto& face:cardFaces) check(face.project<0 && face.pixels.empty(),"card face cache released");
     check(cardSkinCache().alpha.empty() && cardSkinCache().pixels.empty(),"card alpha cache cleared");
     std::ofstream("hex-icons.log",std::ios::app)<<"PASS active UI alpha in ready cooldown and fallback states\n"
         <<"PASS active icon and label stay inside frame\n"
         <<"PASS cached and animated card alpha\n";
+}
+void timeStaticCards() {
+    const auto& view=DSurface::ViewBounds;
+    Layout board{};
+    board.gap=8;
+    board.cardWidth=std::min({244,(view.Width-24)/3,(view.Height-42)*2/3});
+    board.cardHeight=board.cardWidth*3/2;
+    board.panel.X=view.X;board.panel.Y=view.Y;
+    auto drawThree=[&](bool cached) {
+        for(int i=0;i<3;++i) {
+            if(cached) drawCardFace(board,i,i,true);
+            else paintCardFace(DSurface::Composite,board.card(i),Research::options[i],true);
+        }
+    };
+    auto card=board.card(0);
+    auto surface=DSurface::Composite;
+    const int shifts[]={Drawing::RedShiftLeft,Drawing::GreenShiftLeft,Drawing::BlueShiftLeft};
+    const int masks[]={255>>Drawing::RedShiftRight,255>>Drawing::GreenShiftRight,255>>Drawing::BlueShiftRight};
+    for(bool enabled:{false,true}) for(int backdrop:{color(34,72,191),color(182,141,25)}) {
+        surface->FillRect(&card,backdrop);
+        paintCardFace(surface,card,Research::options[0],enabled);
+        auto reference=snapshot(card);
+        surface->FillRect(&card,backdrop);
+        drawCardFace(board,0,0,enabled);
+        auto cached=snapshot(card);
+        for(size_t p=0;p<reference.size();++p) for(int k=0;k<3;++k) {
+            int oldChannel=(reference[p]>>shifts[k])&masks[k],newChannel=(cached[p]>>shifts[k])&masks[k];
+            check(std::abs(oldChannel-newChannel)<=2,"complete cached card matches layered rendering within 16-bit rounding");
+        }
+    }
+    drawThree(false);drawThree(true);
+    LARGE_INTEGER frequency,start,end;
+    QueryPerformanceFrequency(&frequency);
+    double elapsed[2]{};
+    for(int pass=0;pass<4;++pass) for(int step=0;step<2;++step) {
+        const bool cached=(pass+step)%2!=0;
+        QueryPerformanceCounter(&start);
+        for(int frame=0;frame<12;++frame) drawThree(cached);
+        QueryPerformanceCounter(&end);
+        elapsed[cached]+=1000.0*(end.QuadPart-start.QuadPart)/frequency.QuadPart;
+    }
+    std::ofstream("hex-icons.log",std::ios::app)<<"Three static cards "<<board.cardWidth<<"x"<<board.cardHeight
+        <<" ms/frame, layered="<<elapsed[0]/48<<" cached="<<elapsed[1]/48<<"\n";
 }
 }

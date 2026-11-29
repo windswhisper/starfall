@@ -140,7 +140,7 @@ void load() {
         auto name="@map:"+std::to_string(index);
         ScriptFields f{{"action","runscript"},{"action.script",read(section,"Script")},{"action.function",read(section,"Function")}};
         for(const auto& field:sectionKeys(section)) if(field.starts_with("script.param.") && field.size()>13)
-            f[field]=readRaw(section,field.c_str());
+            f[field]=readLiteral(section,field.c_str());
         if(auto map=mapFields.find(lower(section));map!=mapFields.end()) for(const auto& [field,value]:map->second) {
             if(field=="script" || field=="function") f["action."+field]=value;
             else if(field.starts_with("script.param.")) f[field]=value;

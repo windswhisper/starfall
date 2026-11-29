@@ -65,7 +65,7 @@ return {
 | Entry point | Configuration | Context and execution |
 | --- | --- | --- |
 | Passive event | Registered passive with `Action=RunScript`, `Action.Script`, and `Action.Function`. | Uses the passive trigger and event context. See [trigger catalog](passives.md#trigger-catalog) and [damage interception](passives.md#synchronous-damage-interception). |
-| Active skill | `Trigger=Active` with one `RunScript` action. | Player commands supply validated targeting data. See [active skills](#active-skills). |
+| Active skill | `Trigger=Active` with `RunScript` directly or in an ordered `Actions` list. | Player commands supply validated targeting data. See [active skills](#active-skills). |
 | Weapon firing | Weapon `Starfall.FireScript` and optional `Starfall.FireFunction`. | One callback per accepted volley. See [weapon firing scripts](#weapon-firing-scripts). |
 | Warhead detonation | Warhead `Starfall.DetonateScript` and optional `Starfall.DetonateFunction`. | Runs after each on-map detonation. See [warhead detonation](#run-lua-on-warhead-detonation). |
 | Map trigger | Register a map Lua preset and invoke action `9602`. | Uses map/sequence context. See [map Lua preset](#map-lua-preset) and [map action numbers](map-integration.md#map-action-numbers). |
@@ -345,6 +345,8 @@ An expired handle, a passenger, an attached child, or a unit locked by EMP or fo
 | `TauntTarget` in `GrantPassive` | Optional unit handle for a taunt passive. `Target` receives the control effect and attacks `TauntTarget`. Omit `TauntTarget` to attack the caster. Example: `ctx:action("GrantPassive", {Target=enemy, Passive="SF_Taunted", Duration=75, TauntTarget=decoy})`. |
 | `ctx:actions(list)` | Ordered array of tables containing `Action` and action fields; returns true if any succeeds. Shared action context supports consume-then-steal. |
 | `ctx:runAction(section, overrides)` | Execute an existing INI single-action section. Overrides include Target, Destination, Origin for a FireWeapon section, and ForceMove-specific fields for a ForceMove section. |
+
+During damage interception, reading the pending damage or either unit’s properties requires no world scan. The first valid area query builds the live-unit index for this callback. Further area queries reuse the index and apply their own center, radius, and filters.
 
 Nearby filters use exact Lua keys `houses`, `types`, `includeSelf`, `visibleOnly`. Houses defaults to `All`; types defaults to `*`; both accept a comma-separated string or array of strings. Types accepts research-style `@Category` selectors. A unit center is excluded unless `includeSelf=true`; for a point center there is no center unit to exclude. Relationships are relative to the executing owner. `visibleOnly=true` excludes hostile undetected cloak/disguise using synchronized owner detection; default false preserves simulation queries. It does not test local UI visibility or fog of war.
 

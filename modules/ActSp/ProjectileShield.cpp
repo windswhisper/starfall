@@ -1,4 +1,5 @@
 #include "../../src/ProjectileShield.h"
+#include "ProjectileShieldGrid.h"
 #include "../../src/VisualScale.h"
 #include "EntityWalls.h"
 #include "FireOrigin.h"
@@ -15,8 +16,13 @@
 #include <cstdint>
 
 namespace ProjectileShield {
+namespace { ShieldGrid grid; }
+void clear() {
+    grid.invalidate();
+    active.clear();
+}
 void forget(TechnoClass* unit) {
-    std::erase_if(active,[unit](const Provider& provider){return provider.unit==unit;});
+    if(std::erase_if(active,[unit](const Provider& provider){return provider.unit==unit;})) grid.invalidate();
 }
 
 namespace {
@@ -26,34 +32,21 @@ bool bypassesShield(WeaponTypeClass* weapon) {
 }
 
 Hit firstOnSegment(TechnoClass* firer,HouseClass* house,bool instant,const CoordStruct& from,const CoordStruct& to) {
-    Hit best;
-    if(!house || from==to) return best;
-    const double dx=double(to.X)-from.X,dy=double(to.Y)-from.Y,dz=double(to.Z)-from.Z;
-    const double length2=dx*dx+dy*dy+dz*dz;
-    for(const auto& [unit,rules]:active) {
-        if((instant && !rules.blockInviso) || unit==firer ||
-           !unit->IsAlive || unit->Health<=0 || unit->InLimbo || !unit->IsOnMap ||
-           !unit->Owner || unit->Owner->IsAlliedWith(house)) continue;
-        const auto center=unit->GetCoords();
-        const double x=double(from.X)-center.X,y=double(from.Y)-center.Y;
-        const double z=double(from.Z)-center.Z-rules.heightOffset*Unsorted::LeptonsPerCell;
-        const double radius=rules.radius*Unsorted::LeptonsPerCell;
-        const double outside=x*x+y*y+z*z-radius*radius;
-        const double approach=-(x*dx+y*dy+z*dz);
-        if(outside<0 || approach<=0) continue;
-        const double discriminant=approach*approach-length2*outside;
-        if(discriminant<0) continue;
-        // Equivalent to the smaller quadratic root, stable near the sphere surface.
-        const double t=outside/(approach+std::sqrt(discriminant));
-        if(t>best.fraction) continue;
-        if(t==best.fraction && best.guard &&
-           (unit->UniqueID>best.guard->UniqueID ||
-            (unit==best.guard && rules.damageMultiplier>=best.multiplier))) continue;
-        best={unit,{int(std::lround(from.X+t*dx)),int(std::lround(from.Y+t*dy)),
-                    int(std::lround(from.Z+t*dz))},t,rules.damageMultiplier};
-    }
-    return best;
+    return intersectShields(firer,house,instant,from,to,[&](auto&& visit){grid.visit(from,to,visit);});
 }
+}
+
+// ObjectClass::SetLocation is also used by FootClass relocation. Re-read the
+// center on the next indexed query, after the native position write completes.
+DEFINE_HOOK(0x5F6940,SF_ShieldProviderMoved,0xA) {
+    if(grid.indexed()) {
+        auto obj=R->ECX<ObjectClass*>();
+        if((obj->AbstractFlags & AbstractFlags::Techno)!=AbstractFlags::None) {
+            const auto pos=R->Stack<const CoordStruct*>(4);
+            if(pos->X!=obj->Location.X || pos->Y!=obj->Location.Y) grid.moved(obj->UniqueID);
+        }
+    }
+    return 0;
 }
 
 Hit first(BulletClass* bullet,const CoordStruct& from,const CoordStruct& to) {

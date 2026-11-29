@@ -37,8 +37,9 @@ void checkCrateAvoidance() {
     checkPickup(!map.PlacePowerupCrate(origin,Powerup::Veteran) && !hasNativeCrate(cell),"full neighborhood rejects targeted crate");
 
     Event event{};
+    Objects objects;
     auto clear=[&](const char* id,std::optional<CellStruct> point=std::nullopt) {
-        return apply(skills.at(id).actions.front(),event,nullptr,Objects{},1,std::nullopt,point);
+        return apply(skills.at(id).actions.front(),event,nullptr,objects,1,std::nullopt,point);
     };
     checkPickup(!skills.contains("clearwrong") && !skills.contains("clearinvalid"),"reject invalid cleanup type");
     auto queued=pending.size();

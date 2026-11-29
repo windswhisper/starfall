@@ -168,14 +168,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexIcons,5) {
             check(imageFor("sfrdefault.png",104,common,true)==hot,"keep frequently used icon");
             check(imageCache().size()<=256 && imageCache().bytes()<=imageCache().maxBytes,"image cache bounds");
         }
-        check(!imageCache().contains(ImageKey{"cache-icon-0.png",104,common}),"old icon evicted");
+        check(!imageCache().contains(ImageKey{"cache-icon-0.png",104,common,false}),"old icon evicted");
         check(imageFor("cache-missing-image.png",0,common,true)->pixels.empty() &&
               !imageFor("cache-missing-image.png",104,common,true)->pixels.empty(),"builtin fallback has independent cache identity");
-        for(int i=0;i<20;++i) imageCache().get(ImageKey{"generated-large-"+std::to_string(i),0,common},[] {
+        for(int i=0;i<20;++i) imageCache().get(ImageKey{"generated-large-"+std::to_string(i),0,common,false},[] {
             PngImage image;image.width=image.height=1024;image.pixels.resize(4*1024*1024);return image;
         },[](const ImageKey& key,const PngImage& image){return image.pixels.capacity()+2*(std::get<0>(key).size()+1)+sizeof(PngImage);});
         check(imageCache().bytes()<=imageCache().maxBytes &&
-              !imageCache().contains(ImageKey{"generated-large-0",0,common}) && !hot->pixels.empty(),"byte pressure evicts without invalidating held icon");
+              !imageCache().contains(ImageKey{"generated-large-0",0,common,false}) && !hot->pixels.empty(),"byte pressure evicts without invalidating held icon");
         std::ofstream("hex-icons.log",std::ios::app)<<"PASS bounded image cache and LRU\n";
 
         const char* file="cache-reload.png";
@@ -207,6 +207,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexIcons,5) {
     }
     testHexPCX();
     testUIAlpha();
+    timeStaticCards();
     testCooldown();
     testIndicators();
     testResearchLabels();

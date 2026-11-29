@@ -251,6 +251,27 @@ bool nearbyState(TechnoClass* unit,const Skill& s,unsigned frame) {
     return sample.matches;
 }
 double distanceCells(const CoordStruct& a,const CoordStruct& b);
+CellClass* moveDestination(TechnoClass* unit) {
+    if(!alive(unit) || !unit->IsOnMap || unit->InLimbo || unit->Transporter || unit->Absorbed) return nullptr;
+    auto foot=abstract_cast<FootClass*>(unit);
+    if(!foot) return nullptr;
+    const auto mission=foot->QueuedMission==Mission::None?foot->CurrentMission:foot->QueuedMission;
+    if(mission==Mission::Stop) return nullptr;
+    AbstractClass* goal=nullptr;
+    if(foot->MegaMission==Mission::AttackMove) goal=foot->MegaDestination?foot->MegaDestination:foot->MegaTarget;
+    else if(mission==Mission::Move || mission==Mission::QMove) goal=foot->Destination;
+    if(!goal) return nullptr;
+    CellClass* cell=nullptr;
+    if(goal->WhatAmI()==AbstractType::Cell) cell=static_cast<CellClass*>(goal);
+    else if(auto object=abstract_cast<ObjectClass*>(goal);object && object->IsAlive && object->IsOnMap && !object->InLimbo)
+        cell=object->GetCell();
+    return cell && MapClass::Instance.IsWithinUsableArea(cell->MapCoords,false)?cell:nullptr;
+}
+std::optional<double> moveDistance(const ConfigFormula& formula,TechnoClass* holder) {
+    if(formula.expression.usesDestinationDistance())
+        if(auto goal=moveDestination(holder)) return distanceCells(holder->GetCoords(),goal->GetCoords());
+    return std::nullopt;
+}
 std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass* unit,AbstractClass* aim,
                                         UnitHealth::Values hp,const string& skillId,bool displayOnly=false) {
     auto type=unit->GetTechnoType();
@@ -272,17 +293,20 @@ std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass
     }
     if(unit->Owner) {live.powerOutput=unit->Owner->PowerOutput;live.powerDrain=unit->Owner->PowerDrain;}
     auto result=formula.expression.evaluate(hp.current,hp.maximum,0,distance,heldUnitStacks(unit,skillId),
-        values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter);
+        values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter,moveDistance(formula,unit));
     if(!result && !missing) formula.report();
     return result;
 }
-bool stateActive(TechnoClass* unit,const Skill& s,int bits,UnitHealth::Values hp,unsigned frame) {
+bool matchesHolderState(TechnoClass* unit,const Skill& s,int bits,UnitHealth::Values hp,bool displayOnly) {
     auto type=unit->GetTechnoType();
     if(!meetsState(s,bits,hp.current,hp.maximum,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers)) return false;
     if(!s.conditionFormula.expression.empty()) {
-        if(stateFormulaValue(s.conditionFormula,unit,unit->Target,hp,s.id).value_or(0)==0) return false;
+        if(stateFormulaValue(s.conditionFormula,unit,unit->Target,hp,s.id,displayOnly).value_or(0)==0) return false;
     }
-    if(s.deployPosture!=DeployPosture::None && deploymentOf(unit)!=s.deployPosture) return false;
+    return s.deployPosture==DeployPosture::None || deploymentOf(unit)==s.deployPosture;
+}
+bool stateActive(TechnoClass* unit,const Skill& s,int bits,UnitHealth::Values hp,unsigned frame) {
+    if(!matchesHolderState(unit,s,bits,hp,false)) return false;
     if(!nearbyState(unit,s,frame)) return false;
     if(!s.stateDelayFrames) return true;
     auto& timer=stateTimers.try_emplace({unit->UniqueID,s.id},StateTimer{frame,true}).first->second;
@@ -298,6 +322,12 @@ struct PassiveTint {
     bool operator==(const PassiveTint&) const = default;
 };
 std::map<DWORD,PassiveTint> passiveTints;
+void redrawTint(TechnoClass* unit) {
+    unit->MarkForRedraw();
+    if(unit->WhatAmI()==AbstractType::Building)
+        for(auto anim:static_cast<BuildingClass*>(unit)->Anims)
+            if(anim) anim->MarkForRedraw();
+}
 // Only the simulation evaluates state conditions (nearby sampling and timers).
 // Hover rendering formats the active templates for the one unit under the cursor.
 std::map<DWORD,vector<const Skill*>> activeTooltips;
@@ -418,7 +448,7 @@ size_t appendMountStates(TechnoClass* child,vector<string>& ids,TechnoClass*& pa
     return ownCount;
 }
 void tickStates() {
-    ProjectileShield::active.clear();
+    ProjectileShield::clear();
     if(UnitMount::links.empty() && buildingPower.empty() && !anyStateSkills && !anyPassiveVisuals && attachedAnims.empty() && activeAnimStates.empty() && applied.empty() && stateTimers.empty() && mirageUnits.empty() && immuneUnits.empty() && mindImmuneUnits.empty() && empUnits.empty() && cloakableUnits.empty()) return;
     for(auto& entry:activeTooltips) entry.second.clear();
     AnimFrame animFrame;
@@ -466,7 +496,8 @@ void tickStates() {
                 auto& s=it->second;
                 if(suppressed(source->UniqueID,id)) continue;
                 if(riding && (!s.passengerCombat || s.nearby.range || s.conditionFormula.expression.usesDistance())) continue;
-                bool active=(s.trigger=="whilestate" || s.tint || (s.anim && !s.animAlways)) && stateActive(source,s,inherited?stateOf(source):bits,sourceHP,frame);
+                const bool observeCast=s.trigger=="oncast" && !inherited && onMap && (s.stateDelayFrames || s.nearby.range);
+                bool active=(observeCast || s.trigger=="whilestate" || s.tint || (s.anim && !s.animAlways)) && stateActive(source,s,inherited?stateOf(source):bits,sourceHP,frame);
                 if(onMap && active && s.tint && s.tintStrength>0 &&
                    (s.tintStrength>tint.strength || (s.tintStrength==tint.strength && id<tintId))) {
                     tint={*s.tint,s.tintStrength};
@@ -482,14 +513,15 @@ void tickStates() {
                 }
                 if(s.trigger!="whilestate" || !active) continue;
                 if(onMap && !inherited && !s.tooltipText.empty()) activeTooltips[unit->UniqueID].push_back(&s);
-                if(!inherited && onMap && s.triggerAnim) {
+                if(!inherited && onMap && (s.triggerAnim || !s.triggerSound.empty())) {
                     TimerKey key{unit->UniqueID,id};
                     if(!activeAnimStates.contains(key)) {
                         AbstractClass* aim=s.animTarget=="self"?unit:unit->Target;
-                        if(aim) {
+                        if(s.triggerAnim && aim) {
                             auto target=(aim->AbstractFlags&AbstractFlags::Techno)!=AbstractFlags::None?static_cast<TechnoClass*>(aim):nullptr;
                             playSkillAnim(s.triggerAnim,target,aim->GetCoords(),unit->Owner);
                         }
+                        if(!s.triggerSound.empty()) playActionSound(s.triggerSound,unit->GetCenterCoords());
                     }
                     nextAnimStates.insert(std::move(key));
                 }
@@ -507,8 +539,8 @@ void tickStates() {
                 if(riding) continue;
                 if(onMap && !inherited && s.shield.radius>0)
                     ProjectileShield::active.push_back({unit,s.shield});
-                scaleFactor*=s.visualScale/100.0;
-                projectileFactor*=s.projectileScale/100.0;
+                scaleFactor*=multipliers[visualScaleMultiplierIndex];
+                projectileFactor*=multipliers[projectileScaleMultiplierIndex];
                 if(!inherited) powerFactor=std::min(10000.0,powerFactor*multipliers[powerMultiplierIndex]);
                 emp|=s.emp;
                 berserk|=s.berserk;
@@ -526,8 +558,8 @@ void tickStates() {
         }
         if(tint!=PassiveTint{}) {
             auto [it,added]=passiveTints.try_emplace(unit->UniqueID,tint);
-            if(added || it->second!=tint) {it->second=tint;unit->MarkForRedraw();}
-        } else if(passiveTints.erase(unit->UniqueID)) unit->MarkForRedraw();
+            if(added || it->second!=tint) {it->second=tint;redrawTint(unit);}
+        } else if(passiveTints.erase(unit->UniqueID)) redrawTint(unit);
         if(emp && (unit->WhatAmI()==AbstractType::Unit || unit->WhatAmI()==AbstractType::Aircraft)) {
             nextEmp.insert(unit->UniqueID);
             if(!empUnits.contains(unit->UniqueID)) {

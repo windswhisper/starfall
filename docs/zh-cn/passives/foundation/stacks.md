@@ -6,6 +6,11 @@
 
 ## 可叠层的被动
 
+示例中的美国大兵首次击杀获得 1 层成长，之后每次击杀再叠 1 层。每层增加 40% 基础火力和体型，体型最多为基础体型的 2 倍。
+
+![美国大兵击杀后叠加成长层数](../media/gi-kill-growth.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#E1,SFDemo_GIKillGrowth,SFDemo_GIGrowthStacks)
+
 ```ini
 [被动 ID 或结果节 ID]
 Action=GrantPassive

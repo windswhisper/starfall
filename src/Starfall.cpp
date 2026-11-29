@@ -114,7 +114,7 @@ std::map<string,vector<string>> scriptBindings;
 using Factors=std::array<double,3>; // speed, firepower, armor
 constexpr Factors identity={1.0,1.0,1.0};
 constexpr Factors defaultStatPercent={100,100,100};
-std::map<DWORD,int> projectileBase;
+std::map<DWORD,double> projectileBase;
 std::map<DWORD,double> projectileState;
 std::map<DWORD,double> rangeBase;
 std::map<DWORD,double> rangeState;
@@ -242,6 +242,7 @@ struct GainInputs {
 };
 std::unordered_map<DWORD,GainInputs> gainInputs;
 bool anyIntervals=false;
+bool anyMoveOrders=false,anyAttackOrders=false;
 bool anyMultiShot=false;
 bool anyBeforeDealDamage=false;
 bool anyBeforeTakeDamage=false;
@@ -252,6 +253,7 @@ bool needUnitPower=false,needMotion=false;
 
 namespace UnitOrders {void readDefinitions(); bool registered(const string&); bool isAutoEnter(const string&);}
 bool anyPassiveVisuals=false;
+#include "runtime/InfantryCastArt.inc"
 #include "runtime/PassiveRegistration.inc"
 
 struct Progress { int count=0; unsigned next=0; };
@@ -305,17 +307,20 @@ struct LandingOrder {
     string from,to,skill;
     int nextDraw;
 };
+struct DelayedResults {DWORD due;string skill;int nextDraw;};
 struct Event {
     string trigger, kind, relation;
     DWORD holder, attacker, victim;
     int damage, hp, maxHp, state=unknownState;
     CoordStruct impact{};
     bool hasImpact=false;
+    bool isOrder() const {return trigger=="onmoveorder" || trigger=="onattackorder";}
     std::optional<CoordStruct> blastCenter;
     int ammo=-1, passengers=-1, owner=-1;
     int attackerOwner=-1, victimOwner=-1;
     CoordStruct origin{};
-    CellStruct castAim{}; // Transient: active commands run synchronously from the game event queue.
+    CellStruct castAim{};
+    CellStruct castOrigin{};
     vector<string> snapshot; // skill IDs for a dying or replaced deployer
     double distance=-1; // Horizontal distance in cells, -1 when no target was available.
     std::map<string,int> stackSnapshot;
@@ -343,8 +348,20 @@ struct Event {
     unsigned signalDepth=0;
     std::shared_ptr<SignalChain> signalChain;
     std::optional<LandingOrder> landing;
+    std::optional<DelayedResults> delay;
+    vector<DWORD> spawned; // Latest SpawnUnit batch in this action chain, in placement order.
+    TechnoTypeClass* holderType=nullptr;
+    TechnoTypeClass* targetType=nullptr;
+    TechnoTypeClass* senderType=nullptr;
+    TechnoTypeClass* consumedType=nullptr;
 };
+bool matchesEventTarget(const Skill& skill,const Event& event) {
+    return (skill.targetTypes.empty() || std::find(skill.targetTypes.begin(),skill.targetTypes.end(),event.targetType)!=skill.targetTypes.end()) &&
+        (includes(skill.houses,"all") || includes(skill.houses,event.relation)) &&
+        (includes(skill.kinds,"all") || includes(skill.kinds,event.kind));
+}
 vector<Event> pending;
+std::multimap<DWORD,Event> delayedResults; // Equal due frames retain insertion order.
 vector<std::pair<DWORD,CoordStruct>> impactCenters;
 void leaveImpactCenter(DWORD frame) {
     if(!impactCenters.empty() && impactCenters.back().first==frame) impactCenters.pop_back();
@@ -472,9 +489,10 @@ const vector<string>& boundSkills(const char* typeID) {
     if (!ready) readSkills();
     auto [it, fresh] = bindings.try_emplace(typeID);
     if(fresh) {
-        it->second=split(read(typeID,"Starfall.Passives"));
+        it->second=readBoundPassiveIds(typeID);
         const auto type=lower(typeID);
-        if(auto map=mapPassiveBindings.find(type);map!=mapPassiveBindings.end())
+        if(auto map=mapPassiveBindings.find(type);map!=mapPassiveBindings.end() &&
+           validatePassiveReferenceCase(typeID,"Starfall.Passives",map->second))
             for(const auto& id:split(map->second)) if(!includes(it->second,id)) it->second.push_back(id);
         if(auto found=scriptBindings.find(type);found!=scriptBindings.end())
             for(const auto& id:found->second) if(skills.contains(id) && !includes(it->second,id)) it->second.push_back(id);
@@ -488,7 +506,7 @@ const vector<string>& unitSkills(TechnoClass* unit) {
     const auto type=unit->GetTechnoType()->ID;
     if(!UnitMount::mounted(unit)) return boundSkills(type);
     auto [it,added]=mountedBindings.try_emplace(type);
-    if(added) it->second=split(read(type,"Starfall.Passives"));
+    if(added) it->second=readBoundPassiveIds(type);
     return it->second;
 }
 // Research layers follow the current owner and type, including units built after purchase.
@@ -614,6 +632,7 @@ void reconcileAllStacks() {
     for(auto unit:TechnoClass::Array) if(unit && passiveStacks.contains(unit->UniqueID)) reconcileUnitStacks(unit);
 }
 
+void playActionSound(const string& name,const CoordStruct& at);
 #include "runtime/PassiveStates.inc"
 #include "runtime/Taunt.inc"
 #include "../modules/ActSp/UnitOrders.inc"
@@ -668,6 +687,7 @@ Event eventSnapshot(const char* name,TechnoClass* holder,TechnoClass* other,Tech
         }
     }
     e.selfCost=type->Cost;
+    e.holderType=type;
     e.senderKind=kind(holder);
     e.origin=holder->GetCenterCoords();
     if(auto stacks=passiveStacks.find(holder->UniqueID);stacks!=passiveStacks.end())
@@ -679,6 +699,7 @@ Event eventSnapshot(const char* name,TechnoClass* holder,TechnoClass* other,Tech
     if(other) {
         e.distance=distanceCells(e.origin,other->GetCenterCoords());
         auto targetType=other->GetTechnoType();
+        e.targetType=targetType;
         e.targetCost=targetType->Cost;
         auto target=UnitHealth::read(other,targetType->Strength);
         if(target.maximum>0) {e.targetMaxHp=target.maximum;e.targetHp=std::clamp(target.current,0,target.maximum);}
@@ -692,7 +713,7 @@ Event eventSnapshot(const char* name,TechnoClass* holder,TechnoClass* other,Tech
     if(victim && victim->Owner) e.victimOwner=victim->Owner->ArrayIndex;
     return e;
 }
-bool meetsEventFormula(const Skill& skill,const Event& event) {
+bool meetsEventFormula(const Skill& skill,const Event& event,TechnoClass* holder) {
     if(skill.conditionFormula.expression.empty()) return true;
     auto distance=event.distance>=0?std::optional<double>{event.distance}:std::nullopt;
 
@@ -703,7 +724,7 @@ bool meetsEventFormula(const Skill& skill,const Event& event) {
     auto value=skill.conditionFormula.expression.evaluate(event.hp,event.maxHp,event.damage,distance,
         event.heldStacks(skill.id),target,&missing,event.selfCost,event.ammo,
         event.passengers>=0?std::optional<int>{event.passengers}:std::nullopt,sender,
-        event.trigger=="onsignal"?std::optional<double>{event.signalValue}:std::nullopt,std::nullopt,event.owner,Research::counter);
+        event.trigger=="onsignal"?std::optional<double>{event.signalValue}:std::nullopt,std::nullopt,event.owner,Research::counter,moveDistance(skill.conditionFormula,holder));
     if(!value) {if(!missing) skill.conditionFormula.report();return false;}
     return *value!=0;
 }
@@ -787,6 +808,35 @@ void capture(const char* event,TechnoClass* holder,TechnoClass* other,TechnoClas
     e.snapshot=std::move(ids);
     pending.push_back(std::move(e));
 }
+void handleObjectOrder(TechnoClass* unit,EventClass& command) {
+    const bool formation=command.Type==EventType::MegaMissionF;
+    const auto mission=static_cast<Mission>(formation?command.MegaMissionF.Mission:command.MegaMission.Mission);
+    auto& target=formation?command.MegaMissionF.Target:command.MegaMission.Target;
+    auto& destination=formation?command.MegaMissionF.Destination:command.MegaMission.Destination;
+    bool attack=mission==Mission::Attack;
+    if(mission==Mission::AttackMove) attack=target.m_RTTI!=0 && destination.m_RTTI==0;
+    const bool moving=mission==Mission::Move || mission==Mission::QMove;
+    auto& goalRef=attack && target.m_RTTI?target:destination;
+    if(!UnitMount::links.empty()) {
+        auto commandKind=attack?Mount::Command::Engage:moving?Mount::Command::Move:Mount::Command::Release;
+        Mount::order(unit,attack?goalRef.As_Abstract():nullptr,commandKind);
+    }
+    if(!attack && !moving && mission!=Mission::AttackMove) return;
+    const char* trigger=attack?"onattackorder":"onmoveorder";
+    if(!(attack?anyAttackOrders:anyMoveOrders) || !alive(unit) || !unit->IsOnMap || unit->InLimbo) return;
+    vector<string> ids;
+    if(!interested(unit,trigger,&ids)) return;
+    auto goal=goalRef.As_Abstract();
+    if(!goal) return;
+    auto other=abstract_cast<TechnoClass*>(goal);
+    if(other && (!alive(other) || !other->IsOnMap || other->InLimbo)) return;
+    const auto point=other?other->GetCenterCoords():goal->GetCoords();
+    if(!MapClass::Instance.IsWithinUsableArea(CellClass::Coord2Cell(point),false)) return;
+    auto e=eventSnapshot(trigger,unit,other,unit,other,0);
+    e.impact=point;e.hasImpact=true;e.distance=distanceCells(e.origin,point);
+    e.snapshot=std::move(ids);
+    pending.push_back(std::move(e));
+}
 // Keep a separate clock for every instance/skill. The first tick is due one
 // complete interval after acquisition. Leaving the map or losing the skill resets it.
 struct PeriodicClock { unsigned start; bool seen; };
@@ -823,9 +873,22 @@ void tickIntervals() {
 void observeTransitions() {
     shots.clear(); // failed firing attempts have no event
     if(!observePromotions && !observeDeployments) return;
+    vector<string> ids;
     for(auto* u:TechnoClass::Array) {
         if(!alive(u)) continue;
-        bool promo=observePromotions && (interested(u,"onpromote") || interested(u,"onpromoteveteran") || interested(u,"onpromoteelite")),deploy=observeDeployments && interested(u,"ondeploy");
+        ids=unitSkills(u);
+        extraSkills(u,&ids);
+        bool promo=false,deploy=false;
+        for(const auto& id:ids) {
+            const auto it=skills.find(id);
+            if(it==skills.end()) continue;
+            const auto& trigger=it->second.trigger;
+            if(observePromotions && !promo && (trigger=="onpromote" || trigger=="onpromoteveteran" || trigger=="onpromoteelite"))
+                promo=!suppressed(u->UniqueID,id);
+            else if(observeDeployments && !deploy && trigger=="ondeploy")
+                deploy=!suppressed(u->UniqueID,id);
+            if(promo==observePromotions && deploy==observeDeployments) break;
+        }
         if(!promo && !deploy) { previousState.erase(u->UniqueID); continue; }
         bool deployed=deploy && deploymentOf(u)==DeployPosture::Deployed;
         int rank=u->Veterancy.IsElite()?2:u->Veterancy.IsVeteran()?1:0;
@@ -858,21 +921,31 @@ bool playEventAnim(const Skill& s,const Event& e,TechnoClass* holder,const Objec
     return !attacker && e.hasImpact && playSkillAnim(s.triggerAnim,nullptr,e.impact,owner);
 }
 #include "runtime/LandingTransform.inc"
-bool applyResults(const Skill& s,Event& e,TechnoClass*& holder,const Objects& objects,int firstDraw=0) {
+size_t drawRandomAction(const Skill& skill) {
+    int pick=ScenarioClass::Instance->Random.RandomRanged(1,skill.randomActionTotal);
+    size_t index=0;
+    while(index<skill.randomActionWeights.size() && (pick-=skill.randomActionWeights[index])>0) ++index;
+    return index;
+}
+
+bool applyResults(const Skill& s,Event& e,TechnoClass*& holder,Objects& objects,int firstDraw=0) {
     bool success=false;
     Event actionEvent=e;
     int draws=s.randomActionCount?s.randomActionCount:static_cast<int>(s.actions.size());
     for(int draw=firstDraw;draw<draws;++draw) {
-        size_t index=static_cast<size_t>(draw);
-        if(s.randomActionCount) {
-            int pick=ScenarioClass::Instance->Random.RandomRanged(1,s.randomActionTotal);index=0;
-            while(index<s.randomActionWeights.size() && (pick-=s.randomActionWeights[index])>0) ++index;
-            if(index>=s.actions.size()) continue;
-        }
+        const size_t index=s.randomActionCount?drawRandomAction(s):static_cast<size_t>(draw);
+        if(index>=s.actions.size()) continue;
         const auto& action=s.actions[index];
+        if(action.target=="spawned" && stopsSequenceOnFailure(action.action) && !hasLiveSpawned(actionEvent,objects)) continue;
         // Keep the last live position if this action destroys the holder.
         if(holder && s.actions.size()>1) actionEvent.origin=holder->GetCenterCoords();
 
+        if(action.action=="delay") {
+            const DWORD due=static_cast<DWORD>(Unsorted::CurrentFrame)+action.duration;
+            actionEvent.delay=DelayedResults{due,s.id,draw+1};
+            delayedResults.emplace(due,std::move(actionEvent));
+            return true;
+        }
         if(action.landFirst) {
             auto unit=findLive(objects,resultTarget(action,actionEvent));
             if(unit && unit->WhatAmI()==AbstractType::Unit && unit->GetTechnoType()->Locomotor==LocomotionClass::CLSIDs::Jumpjet &&
@@ -896,6 +969,11 @@ bool applyResults(const Skill& s,Event& e,TechnoClass*& holder,const Objects& ob
     return success;
 }
 void dispatch() {
+    while(!delayedResults.empty() && delayedResults.begin()->first<=static_cast<DWORD>(Unsorted::CurrentFrame)) {
+        auto first=delayedResults.begin();
+        pending.push_back(std::move(first->second));
+        delayedResults.erase(first);
+    }
     if(pending.empty()) return;
     Objects objects;
     for(auto* t : TechnoClass::Array) if(alive(t)) objects.emplace(t->UniqueID,t);
@@ -906,21 +984,25 @@ void dispatch() {
     for(const auto& e:events) if(e.landing) landingSites.emplace(e.landing->unit,e.landing->cell);
     for(auto& e:events) {
         auto holder=findLive(objects,e.holder);
-        if(e.landing) {
-            auto order=*e.landing;
-            auto status=advanceLanding(order,objects);
-            if(status==LandingStatus::Waiting) {pending.push_back(std::move(e));continue;}
-            landingSites.erase(order.unit);
-            if(status==LandingStatus::Failed) continue;
+        if(e.landing || e.delay) {
+            if(e.landing) {
+                auto status=advanceLanding(*e.landing,objects);
+                if(status==LandingStatus::Waiting) {pending.push_back(std::move(e));continue;}
+                landingSites.erase(e.landing->unit);
+                if(status==LandingStatus::Failed) continue;
+            } else if(!holder && e.trigger!="ondeath" && e.trigger!="onkill") continue;
+            const string id=e.delay?e.delay->skill:e.landing->skill;
+            const int next=e.delay?e.delay->nextDraw:e.landing->nextDraw;
+            e.delay.reset();
             e.landing.reset();
             if(e.trigger=="ondeath") holder=nullptr;
             const Skill* skill=nullptr;
             if(e.trigger=="onpickup" && e.snapshot.size()==1) {
                 if(auto it=pickupTypes.find(e.snapshot.front());it!=pickupTypes.end()) skill=&it->second.reward;
             } else if(e.trigger=="onweaponfire") {
-                if(auto it=weaponScripts.find(order.skill);it!=weaponScripts.end()) skill=&it->second;
-            } else if(auto it=skills.find(order.skill);it!=skills.end()) skill=&it->second;
-            if(skill && skill->id==order.skill) applyResults(*skill,e,holder,objects,order.nextDraw);
+                if(auto it=weaponScripts.find(id);it!=weaponScripts.end()) skill=&it->second;
+            } else if(auto it=skills.find(id);it!=skills.end()) skill=&it->second;
+            if(skill && skill->id==id) applyResults(*skill,e,holder,objects,next);
             continue;
         }
         bool death=e.trigger=="ondeath";
@@ -958,9 +1040,8 @@ void dispatch() {
                    (!includes(s.senderHouses,"all") && !includes(s.senderHouses,e.senderRelation)) ||
                    (!includes(s.senderKinds,"all") && !includes(s.senderKinds,e.senderKind))) continue;
             }
-            if(suppressed(e.holder,id) || s.trigger!=e.trigger || e.damage<s.minDamage || !meetsState(s,e.state,e.hp,e.maxHp,e.ammo,e.passengers) || !meetsEventFormula(s,e) ||
-               (!includes(s.houses,"all") && !includes(s.houses,e.relation)) ||
-               (!includes(s.kinds,"all") && !includes(s.kinds,e.kind))) continue;
+            if(suppressed(e.holder,id) || s.trigger!=e.trigger || !meetsState(s,e.state,e.hp,e.maxHp,e.ammo,e.passengers) || !meetsEventFormula(s,e,holder) ||
+               !matchesEventTarget(s,e)) continue;
             if(s.maxTriggers>0) {
                 auto unit=triggerTotals.find(e.holder);
                 if(unit!=triggerTotals.end()) {
@@ -974,6 +1055,10 @@ void dispatch() {
             p.count=0;
             if(s.chance==0 || (s.chance<100 && ScenarioClass::Instance->Random.RandomRanged(1,100)>s.chance)) continue;
             bool played=s.triggerAnim && playEventAnim(s,e,holder,objects);
+            if(!s.triggerSound.empty()) {
+                playActionSound(s.triggerSound,holder?holder->GetCenterCoords():e.origin);
+                played=true;
+            }
             bool success=s.actions.empty() && played;
             if(applyResults(s,e,holder,objects)) success=true;
             if(success && s.maxTriggers>0) ++triggerTotals[e.holder][id];
@@ -996,9 +1081,8 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
         if(it==skills.end() || suppressed(e.holder,id)) continue;
         const auto& skill=it->second;
         e.damage=damage;
-        if(damage<skill.minDamage || !meetsState(skill,e.state,e.hp,e.maxHp,e.ammo,e.passengers) || !meetsEventFormula(skill,e) ||
-           (!includes(skill.houses,"all") && !includes(skill.houses,e.relation)) ||
-           (!includes(skill.kinds,"all") && !includes(skill.kinds,e.kind))) continue;
+        if(!meetsState(skill,e.state,e.hp,e.maxHp,e.ammo,e.passengers) || !meetsEventFormula(skill,e,holder) ||
+           !matchesEventTarget(skill,e)) continue;
         if(skill.maxTriggers>0) {
             auto unit=triggerTotals.find(e.holder);
             if(unit!=triggerTotals.end()) {
@@ -1016,14 +1100,12 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
         int stacks=e.heldStacks(id);
         for(const auto& action:skill.actions) {
             if(action.action=="runscript") {
-                Objects live;
-                for(auto unit:TechnoClass::Array) if(alive(unit)) live.emplace(unit->UniqueID,unit);
                 e.damage=damage;
-                success|=runScript(action,e,live,stacks,&damage);
+                success|=invokeSkillScript(action,e,nullptr,stacks,&damage);
                 if(!damage) break;
                 continue;
             }
-            auto adjusted=pendingDamageAmount(action,e,damage,stacks);
+            auto adjusted=pendingDamageAmount(action,e,damage,stacks,holder);
             if(!adjusted) continue;
             damage=*adjusted;success=true;
             if(!damage) break;
@@ -1033,6 +1115,7 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
         progress.next=frame+skill.cooldown;
         auto animTarget=skill.animTarget=="target"?other:holder;
         if(skill.triggerAnim && animTarget) playSkillAnim(skill.triggerAnim,animTarget,animTarget->GetCenterCoords(),holder->Owner);
+        if(!skill.triggerSound.empty()) playActionSound(skill.triggerSound,holder->GetCenterCoords());
         if(!damage) break;
     }
     return damage;
@@ -1077,7 +1160,7 @@ void reset() {
     passiveTints.clear();
     activeTooltips.clear();
     bodyPalettes.clear();
-    rulesSkillNames.clear();
+    clearRulesSections();
     ++ActiveSkills::generation;
     ActiveSkills::specs.clear();
     mapPassiveBindings.clear();
@@ -1143,12 +1226,13 @@ void reset() {
     needMotion=false;
     nearbySamples.clear();
     weaponRules.clear();
-    ProjectileShield::active.clear();
+    ProjectileShield::clear();
     ProjectileShield::configured=false;
     volleyWeapons.clear();
     mountCopies.clear();
     buildingLookups.clear();
     anyIntervals=false;
+    anyMoveOrders=anyAttackOrders=false;
     periodic.clear();
     shots.clear();
     previousState.clear();
@@ -1166,6 +1250,8 @@ void reset() {
     Research::reset();
     counts.clear();
     pending.clear();
+    delayedResults.clear();
+    InfantryCastArt::playing.clear();
     bindings.clear();
     weaponFireScripts.clear();
     weaponScripts.clear();
@@ -1228,6 +1314,20 @@ bool CommandBarOrders::execute(int sender,unsigned index,int object,CellStruct c
     return UnitOrders::start(unit,entry.id,center,entry.radius);
 }
 #include "ActiveCast.inc"
+// Infantry's native SHP frame selector has already resolved the viewer's disguise.
+// Supply a display sequence offset and frame; it still applies native facing and shadow selection.
+DEFINE_HOOK(0x518E08,SF_InfantryCastArtFrame,7) {
+    if(InfantryCastArt::playing.empty()) return 0;
+    auto unit=R->EBP<InfantryClass*>();
+    if(!alive(unit) || R->ESI<InfantryTypeClass*>()!=unit->Type) return 0;
+    auto it=InfantryCastArt::playing.find(unit->UniqueID);
+    if(it==InfantryCastArt::playing.end()) return 0;
+    auto frame=InfantryCastArt::frame(it->second);
+    if(frame>=static_cast<unsigned>(InfantryCastArt::frameCount(unit,it->second.sequence))) return 0;
+    R->EBX(static_cast<unsigned>(it->second.sequence)*sizeof(SubSequenceStruct));
+    R->EDX(frame);
+    return 0x518E21;
+}
 #include "../modules/ActSp/ProjectileScript.inc"
 
 const PassiveRules::Skill* PassiveRules::findSkill(const string& id) {
@@ -1322,14 +1422,24 @@ DEFINE_HOOK(0x683549, SF_ScenarioStart, 9) {
 // New units (including aircraft born off-grid), and units lifted from a cell
 // between synchronous Lua calls, stay eligible even while no cell lists them.
 DEFINE_HOOK(0x6F3259,SF_NearbyUnitCreated,7) {
-    LuaNearby::moved(R->ESI<TechnoClass*>());
+    auto unit=R->ESI<TechnoClass*>();
+    ArtSp::TipsLabel::refresh(unit);
+    LuaNearby::moved(unit);
+    Piercing::targetMoved(unit->UniqueID);
+    return 0;
+}
+// RegisterGain also runs after in-place type conversions.
+DEFINE_HOOK(0x502A95,SF_TipsLabelRegisterGain,6) {
+    ArtSp::TipsLabel::refresh(R->ESI<TechnoClass*>());
     return 0;
 }
 DEFINE_HOOK(0x47EA90,SF_NearbyCellRemoval,8) {
-    if(LuaNearby::initialized) {
+    if(LuaNearby::initialized || Piercing::trackingTargets()) {
         auto obj=R->Stack<ObjectClass*>(4);
-        if(obj && (obj->AbstractFlags & AbstractFlags::Techno)!=AbstractFlags::None)
+        if(obj && (obj->AbstractFlags & AbstractFlags::Techno)!=AbstractFlags::None) {
             LuaNearby::moved(static_cast<TechnoClass*>(obj));
+            Piercing::targetMoved(obj->UniqueID);
+        }
     }
     return 0;
 }
@@ -1342,6 +1452,7 @@ DEFINE_HOOK(0x5F6625,SF_MountUninit,7) {
     return 0;
 }
 DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
+    ArtSp::TipsLabel::forget(R->ECX<TechnoClass*>());
     ArtSp::ContinuousBeam::forget(R->ECX<TechnoClass*>());
     splitTargets.erase(R->ECX<TechnoClass*>()->UniqueID);
     ProjectileShield::forget(R->ECX<TechnoClass*>());
@@ -1349,6 +1460,7 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     Taunt::forget(id);
     Mount::forget(id);
     LuaNearby::forget(id);
+    Piercing::targetRemoved(id);
     auto power=buildingPower.find(id);
     if(power!=buildingPower.end()) {
         if(auto owner=power->second.owner) owner->RecheckPower=true;
@@ -1373,6 +1485,7 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     BuildingResearch::forget(id);
     ForceMove::forget(id);ForceMove::settling.erase(id);
     LuaAnim::forget(id);scriptTimers.forget(id);
+    InfantryCastArt::playing.erase(id);
     if(activeObjects) activeObjects->erase(id);
     UnitOrders::forget(id);
     ActSp::forget(id);
@@ -1412,11 +1525,9 @@ DEFINE_HOOK(0x700C40,SF_ForceMoveControl,9) {
 DEFINE_HOOK(0x4C7225,SF_ApplyObjectOrder,5) {
     auto source=R->EDI<TechnoClass*>();
     auto event=R->ESI<EventClass*>();
-    if(!UnitMount::links.empty()) {
-        if(UnitMount::mounted(source)) return 0x4C8109;
-        Mount::order(source,event->MegaMission.Mission==static_cast<BYTE>(Mission::Attack)?event->MegaMission.Target.As_Techno():nullptr);
-    }
+    if(UnitMount::mounted(source)) return 0x4C8109;
     UnitOrders::cancel(source);
+    if(anyMoveOrders || anyAttackOrders || !UnitMount::links.empty()) handleObjectOrder(source,*event);
     BetterGarrison::applyOrder(source,event);
     return 0;
 }
@@ -1425,7 +1536,7 @@ DEFINE_HOOK(0x4C757D,SF_ApplyStopOrder,6) {
     auto source=R->ESI<TechnoClass*>();
     if(!UnitMount::links.empty()) {
         if(UnitMount::mounted(source)) return 0x4C8109;
-        Mount::order(source,nullptr);
+        Mount::order(source,nullptr,Mount::Command::Stop);
     }
     UnitOrders::cancel(source);
     ActSp::stopOrder(source);
@@ -1465,6 +1576,7 @@ DEFINE_HOOK(0x6D4684,SF_DrawRewardText,6) {
 }
 
 DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
+    InfantryCastArt::tick();
     LuaAnim::tick();
     LuaNearby::expire();
     SonicRipple::expire(Unsorted::CurrentFrame);
@@ -1567,6 +1679,6 @@ SYRINGE_HANDSHAKE(info) {
     if(!info || info->cbSize<sizeof(SyringeHandshakeInfo)) return E_INVALIDARG;
     if(info->exeCRC!=0x54CC0A13) return E_FAIL;
     if(info->Message && info->cchMessage>0)
-        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.40");
+        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.41");
     return S_OK;
 }

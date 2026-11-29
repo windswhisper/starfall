@@ -99,24 +99,26 @@ struct PassiveAction {
     ForceMove::JumpSpec jump;
     ForceMove::EjectSpec eject;
     CellStruct teleportCell{-1,-1};
-    bool destinationIsEventTarget=false;
+    enum class Destination { Cell, EventTarget, MoveDestination };
+    Destination destination=Destination::Cell;
     bool teleportInstant=false;
     bool landFirst=false;
     int searchRadius=3;
     bool targetIsEventTarget=false,stackOnReapply=false;
+    bool triggerDamagePassives=false;
     int amount=0, maxHealthPercent=0, duration=-1;
 };
 enum class DeployPosture { None, Undeployed, Deployed };
 
-constexpr std::array<std::string_view,7> stateMultiplierKeys={"modifier.speedmultiplier","modifier.firepowermultiplier",
+constexpr std::array<std::string_view,9> stateMultiplierKeys={"modifier.speedmultiplier","modifier.firepowermultiplier",
     "modifier.armormultiplier","modifier.weaponrangemultiplier","modifier.fireratemultiplier",
-    "modifier.powermultiplier","modifier.experiencemultiplier"};
+    "modifier.powermultiplier","modifier.experiencemultiplier","modifier.visualscale","modifier.projectilescale"};
 constexpr size_t powerMultiplierIndex=5;
 constexpr size_t experienceMultiplierIndex=6;
+constexpr size_t visualScaleMultiplierIndex=7, projectileScaleMultiplierIndex=8;
 struct Skill {
     DeployPosture deployPosture=DeployPosture::None;
-    int visualScale=100,projectileScale=100;
-    std::array<double,stateMultiplierKeys.size()> multipliers={1,1,1,1,1,1,1};
+    std::array<double,stateMultiplierKeys.size()> multipliers={1,1,1,1,1,1,1,1,1};
     ConfigFormula conditionFormula;
     bool passengerCombat=false;
     int extraShotCount=0;
@@ -133,6 +135,7 @@ struct Skill {
     ProjectileShield::Rules shield;
     AnimTypeClass* anim=nullptr;
     AnimTypeClass* triggerAnim=nullptr;
+    string triggerSound;
     AnimTypeClass* gainAnim=nullptr;
     bool animAlways=false;
     bool animWhileReady=false;
@@ -152,7 +155,8 @@ struct Skill {
     vector<int> randomActionWeights;
     int randomActionCount=0,randomActionTotal=0;
     vector<string> houses, kinds;
-    int count, chance, cooldown, minDamage, maxTriggers=0, stackMax=INT_MAX;
+    vector<TechnoTypeClass*> targetTypes;
+    int count, chance, cooldown, maxTriggers=0, stackMax=INT_MAX;
     int requiredMask=0,requiredBits=0;
     unsigned stateDelayFrames=0;
     int interval=0;

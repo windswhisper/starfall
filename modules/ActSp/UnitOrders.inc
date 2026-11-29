@@ -32,7 +32,6 @@ void readDefinitions() {
         def.name=readRaw(registryName,key.c_str());
         string id=lower(def.name);
         if(id.empty() || id.size()>127 || definitions.contains(id)) continue;
-        rulesSkillNames.try_emplace(id,def.name);
         const auto type=read(id,"Type");
         if(type!="areaattack" && type!="autoenter") {invalidField(id,"Type requires AreaAttack or AutoEnter");continue;}
         string interval=read(id,"ScanInterval","15");
@@ -74,7 +73,7 @@ void readDefinitions() {
                 invalidField(id,"CommandBar.Button requires a unique button name");continue;
             }
             auto image=read(id,"CommandBar.Image");
-            auto rawTip=readRaw(id,"CommandBar.Tooltip");
+            auto rawTip=readLiteral(id,"CommandBar.Tooltip");
             std::wstring tooltip=(def.enterKinds?L"自动进入 · ":L"区域锁定打击 · ")+std::to_wstring(radius)+L" 格";
             if(!_strnicmp(rawTip.c_str(),"TIP:",4)) tooltip=StringTable::TryFetchString(rawTip.c_str(),tooltip.c_str());
             else if(!rawTip.empty()) tooltip=ConfigText::displayText(rawTip);

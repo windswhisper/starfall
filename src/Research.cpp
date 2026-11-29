@@ -536,14 +536,20 @@ bool Research::slotUsed(int house,int slot) {
     auto it=refreshedSlots.find(house);
     return slot>=0 && slot<choices && it!=refreshedSlots.end() && (it->second & (1u<<slot))!=0;
 }
-bool Research::canRefresh(int house,const char* country,int slot) {
+unsigned Research::refreshableSlots(int house,const char* country) {
     ensureReady();
-    if(!allowCardRefresh || balance(house)<price || slot<0 || slot>=choices || slotUsed(house,slot)) return false;
+    if(!allowCardRefresh || balance(house)<price) return 0;
     const auto& rows=offers(house,country);
-    if(static_cast<size_t>(slot)>=rows.size()) return false;
+    unsigned slots=0;
+    for(int slot=0;slot<choices && slot<static_cast<int>(rows.size());++slot)
+        if(!slotUsed(house,slot)) slots|=1u<<slot;
+    if(!slots) return 0;
     const auto& seen=seenOffers[house];
     const auto& pool=offerCache.at(house).pool;
-    return std::any_of(pool.begin(),pool.end(),[&](int i){return !seen.contains(options[i].id);});
+    return std::any_of(pool.begin(),pool.end(),[&](int i){return !seen.contains(options[i].id);}) ? slots : 0;
+}
+bool Research::canRefresh(int house,const char* country,int slot) {
+    return slot>=0 && slot<choices && !slotUsed(house,slot) && (refreshableSlots(house,country)&(1u<<slot));
 }
 bool Research::refresh(int house,const char* country,int slot,int expected) {
     if(!canRefresh(house,country,slot)) return false;

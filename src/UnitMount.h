@@ -16,6 +16,12 @@ struct Link {
     int trackerIndex=-1;
     DWORD carrierId=0,orderId=0;
     TechnoClass* ordered=nullptr;
+    CellStruct groundOrder{-1,-1};
+    bool holdWhileMoving=false;
+    int interruptedFrame=-1;
+    void clearOrder() {
+        ordered=nullptr;orderId=0;groundOrder={-1,-1};holdWhileMoving=false;interruptedFrame=-1;
+    }
 };
 inline std::map<DWORD,Link> links;
 inline bool mounted(const AbstractClass* unit) {

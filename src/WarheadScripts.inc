@@ -26,7 +26,7 @@ void finishWarheadScript(DWORD frame) {
         for(auto unit:TechnoClass::Array) if(alive(unit)) live.emplace(unit->UniqueID,unit);
         activeObjects=&live;
     }
-    runScript(ActionSequence::warheadScripts.at(hit.wh)->actions.front(),event,*activeObjects,0,nullptr);
+    runScript(ActionSequence::warheadScripts.at(hit.wh)->actions.front(),event,*activeObjects,0);
     activeObjects=previous;
     ActionSequence::retire(id);
     runningWarheadScripts.erase(hit.wh);

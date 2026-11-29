@@ -3,13 +3,24 @@
 
 namespace PassiveRules {
 extern char configPath[MAX_PATH];
-extern std::map<string,string> rulesSkillNames;
 extern const std::pair<const string,ScriptFields>* parsingScript;
 
+void indexRulesSections();
+void clearRulesSections();
 const char* rulesName(const string& section);
 string readRaw(const string& section,const char* key,const char* fallback="");
+string readLiteral(const string& section,const char* key,const char* fallback="");
+std::wstring readDisplayText(const string& section,const char* key,const char* fallback="");
 string read(const string& section,const char* key,const char* fallback="");
 std::set<string> sectionKeys(const string& section);
+vector<string> standalonePassiveIds(const string& registry);
+bool validateRuleSectionCase(const string& owner,const char* field,const string& section);
+bool validateRuleKeyCase(const string& section,const char* key);
+bool validatePassiveRuleCase(const string& section);
+bool registerPassiveCase(const string& spelling);
+const string& passiveSectionName(const string& normalizedId);
+bool validatePassiveReferenceCase(const string& section,const char* key,const string& list);
+vector<string> readBoundPassiveIds(const string& section);
 bool invalidField(const string& id,const string& field);
 bool mountOffset(const string& text,CoordStruct& result);
 bool actionField(const string& key);

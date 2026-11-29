@@ -1,6 +1,6 @@
 # Starfall Lab Manual
 
-English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.40. Configuration and Lua references describe the repository implementation.
+English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.41. Configuration and Lua references describe the repository implementation.
 
 ## Find a task
 

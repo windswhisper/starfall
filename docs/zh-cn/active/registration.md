@@ -14,7 +14,7 @@
 Trigger=Active
 ; 将该配置定义为由玩家操作释放的主动技能。
 Action=(结果类型)
-; 执行主动技能支持的一次性结果，例如 RunScript。
+; 执行一个一次性结果。多个结果可改用 Actions 引用结果节。
 
 [单位类型 ID]
 Starfall.Passives=(被动或主动技能 ID 列表)
@@ -24,4 +24,4 @@ Starfall.Passives=(被动或主动技能 ID 列表)
 
 技能也可通过科研的 `GrantPassive` 结果或其他被动的授予结果获得。同一技能 ID 在混合选择中共用一个界面按钮；每个单位的冷却分别计算。
 
-主动技能不支持普通被动的筛选条件、`Chance`、`Actions`、持续状态条件或 `Stack.Max`。释放时使用单个受支持的结果，具体见[技能结果与脚本](results.md)。
+主动技能通过 `Active.*` 配置选点与目标筛选。可用结果及组合写法见[主动技能结果](results.md)。

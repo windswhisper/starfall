@@ -24,6 +24,12 @@ constexpr DWORD landingSaveTag=0x72504653;
 constexpr DWORD splitTargetsSaveTag=0x73504653;
 constexpr DWORD ejectSpeedSaveTag=0x78504653;
 constexpr DWORD researchCounterSaveTag=0x79504653;
+constexpr DWORD fractionalScaleSaveTag=0x7D504653;
+constexpr DWORD spawnedTargetsSaveTag=0x7E504653;
+constexpr DWORD mountOrdersSaveTag=0x80504653;
+constexpr DWORD delayedResultsSaveTag=0x81504653;
+constexpr DWORD infantryCastArtSaveTag=0x82504653;
+constexpr DWORD eventTargetTypesSaveTag=0x7F504653;
 constexpr DWORD repeatResearchSaveTag=0x7C504653;
 constexpr DWORD researchBondSaveTag=0x7B504653;
 constexpr DWORD researchStageSaveTag=0x7A504653;
@@ -151,7 +157,18 @@ bool loadFlightState(IStorage* storage) {
 
 bool saveState(IStream* stream) {
     if(!stream) return false;
-    const bool saveRepeats=!Research::repeatCounts.empty();
+    auto fractional=[](const auto& entry){return std::trunc(entry.second)!=entry.second;};
+    const bool saveCastArt=!InfantryCastArt::playing.empty();
+    const bool saveDelays=saveCastArt || !delayedResults.empty();
+    const bool saveMountOrders=saveDelays || std::any_of(UnitMount::links.begin(),UnitMount::links.end(),[](const auto& entry){
+        const auto& link=entry.second;
+        return link.groundOrder.X>=0 || link.holdWhileMoving || link.interruptedFrame==Unsorted::CurrentFrame;
+    });
+    const bool saveTargetTypes=saveMountOrders || (!pending.empty() && std::any_of(skills.begin(),skills.end(),[](const auto& entry){return !entry.second.targetTypes.empty();}));
+    const bool saveSpawned=saveTargetTypes || std::any_of(pending.begin(),pending.end(),[](const Event& e){return e.landing && !e.spawned.empty();});
+    const bool preciseScales=saveSpawned || std::any_of(VisualScale::base.begin(),VisualScale::base.end(),fractional) ||
+        std::any_of(projectileBase.begin(),projectileBase.end(),fractional);
+    const bool saveRepeats=preciseScales || !Research::repeatCounts.empty();
     const bool saveBonds=saveRepeats || !Research::bondProgress.empty();
     const bool saveStages=saveBonds || !Research::stageProgress.empty();
     const bool saveCounters=saveStages || !Research::counterValues.empty();
@@ -169,14 +186,27 @@ bool saveState(IStream* stream) {
         w.word(id); w.word(static_cast<DWORD>(entries.size()));
         for(const auto& [skill,p]:entries) { w.str(skill); w.word(p.count); w.word(p.next); }
     }
-    w.word(static_cast<DWORD>(pending.size()));
-    for(const Event& e:pending) {
+    w.word(static_cast<DWORD>(pending.size()+delayedResults.size()));
+    auto writeEvent=[&](const Event& e) {
+        if(saveDelays) {
+            w.word(e.delay.has_value());
+            if(e.delay) {
+                w.word(e.delay->due);w.str(e.delay->skill);w.word(e.delay->nextDraw);
+                w.word(e.castAim.X);w.word(e.castAim.Y);w.word(e.castOrigin.X);w.word(e.castOrigin.Y);
+            }
+        }
         if(saveLandings) {
             w.word(e.landing.has_value());
             if(e.landing) {
                 const auto& l=*e.landing;
                 w.word(l.unit);w.word(l.house);w.word(l.started);w.word(l.cell.X);w.word(l.cell.Y);
                 w.str(l.from);w.str(l.to);w.str(l.skill);w.word(l.nextDraw);
+            }
+            if(e.landing || e.delay) {
+                if(saveSpawned) {
+                    w.word(static_cast<DWORD>(e.spawned.size()));
+                    for(auto id:e.spawned) w.word(id);
+                }
                 w.word(e.consumedTarget);w.str(e.consumedKind);w.word(e.consumedOwner);
                 w.word(e.consumedPosition.X);w.word(e.consumedPosition.Y);w.word(e.consumedPosition.Z);
                 bool extraSnapshot=e.trigger!="onpassengerconsumed" && e.passengerPassives;
@@ -199,6 +229,9 @@ bool saveState(IStream* stream) {
         w.word(e.targetHp);w.word(e.targetMaxHp);
         w.optionalInt(e.targetCost);
         w.optionalInt(e.selfCost);
+        if(saveTargetTypes) {
+            for(auto type:{e.holderType,e.targetType,e.senderType,e.consumedType}) w.str(type?type->ID:"");
+        }
         if(saveDeathTypes && e.trigger=="ondeath") w.str(e.deathType);
         if(saveDeathTeams && e.trigger=="ondeath") w.word(e.deathTeam);
         if(e.trigger=="onpassengerconsumed") {
@@ -212,7 +245,9 @@ bool saveState(IStream* stream) {
             w.word(e.signalSenderPosition.X);w.word(e.signalSenderPosition.Y);w.word(e.signalSenderPosition.Z);
             w.real(e.signalValue);w.word(e.signalDepth);w.word(e.signalChain?e.signalChain->id:0);w.word(e.signalChain?e.signalChain->remaining:0);
         }
-    }
+    };
+    for(const auto& event:pending) writeEvent(event);
+    for(const auto& entry:delayedResults) writeEvent(entry.second);
     w.word(static_cast<DWORD>(Research::unlocked.size()));
     for(const auto& [house,ids]:Research::unlocked) {
         w.word(house); w.word(static_cast<DWORD>(ids.size()));
@@ -264,17 +299,24 @@ bool saveState(IStream* stream) {
     w.word(static_cast<DWORD>(Research::buildingRewards.size()));
     for(const auto& [id,state]:Research::buildingRewards) {w.word(id);w.word(state.owner);w.word(state.authorized);w.word(state.claimed);w.word(static_cast<DWORD>(state.source));}
     w.word(static_cast<DWORD>(VisualScale::base.size()));
-    for(const auto& [id,size]:VisualScale::base) {w.word(id);w.word(static_cast<DWORD>(size));w.word(static_cast<DWORD>(size>>32));}
+    for(const auto& [id,size]:VisualScale::base) {
+        w.word(id);
+        if(preciseScales) w.real(size);
+        else {w.word(static_cast<DWORD>(size));w.word(0);}
+    }
     w.word(static_cast<DWORD>(mirageUnits.size()));for(auto id:mirageUnits) w.word(id);
     w.word(static_cast<DWORD>(warheadGrants.size()));
     for(const auto& [unit,group]:warheadGrants) {
         w.word(unit);w.word(static_cast<DWORD>(group.skills.size()));
         for(const auto& [id,time]:group.skills) {w.str(id);w.word(time.start);w.word(time.duration);}
     }
-    for(const auto* values:{&projectileBase,&VisualScale::projectiles}) {
-        w.word(static_cast<DWORD>(values->size()));
-        for(auto [id,size]:*values) {w.word(id);w.word(size);}
+    w.word(static_cast<DWORD>(projectileBase.size()));
+    for(auto [id,size]:projectileBase) {
+        w.word(id);
+        if(preciseScales) w.real(size); else w.word(static_cast<DWORD>(size));
     }
+    w.word(static_cast<DWORD>(VisualScale::projectiles.size()));
+    for(auto [id,size]:VisualScale::projectiles) {w.word(id);w.word(size);}
     for(const auto* values:{&rangeBase,&fireRateBase}) {
         w.word(static_cast<DWORD>(values->size()));
         for(auto [id,percent]:*values) {w.word(id);w.real(percent);}
@@ -443,6 +485,10 @@ bool saveState(IStream* stream) {
             w.word(id);w.word(l.parentId);w.str(l.slot);
             w.word(l.offset.X);w.word(l.offset.Y);w.word(l.offset.Z);
             w.word(l.turret);w.word(l.transportFire);w.word(l.carrierId);w.word(l.orderId);
+            if(saveMountOrders) {
+                w.word(l.groundOrder.X);w.word(l.groundOrder.Y);
+                w.word(l.holdWhileMoving);w.word(l.interruptedFrame==Unsorted::CurrentFrame);
+            }
             w.word(static_cast<DWORD>(l.excluded.size()));
             for(const auto& value:l.excluded) w.str(value);
         }
@@ -511,8 +557,18 @@ bool saveState(IStream* stream) {
         }
         if(w.bytes.size()>64*1024*1024) return false;
     }
-    DWORD header[]={saveRepeats?repeatResearchSaveTag:saveBonds?researchBondSaveTag:saveStages?researchStageSaveTag:saveCounters?researchCounterSaveTag:saveEject?ejectSpeedSaveTag:saveJumps?jumpEffectSaveTag:!Taunt::controls.empty()?tauntSaveTag:saveSplits?splitTargetsSaveTag:saveLandings?landingSaveTag:saveMounts?mountSaveTag:saveDeathTeams?deathTeamSaveTag:saveDeathTypes?deathTypeSaveTag:saveReplacements?replacedResearchSaveTag:saveTickets?freeResearchSaveTag:!bombSnapshots.empty()?bombSnapshotSaveTag:!mapPassengersBySize.empty()?transportCapacitySaveTag:saveResearchRounds?researchRoundsSaveTag:
+    DWORD header[]={saveMountOrders?mountOrdersSaveTag:saveTargetTypes?eventTargetTypesSaveTag:saveSpawned?spawnedTargetsSaveTag:preciseScales?fractionalScaleSaveTag:saveRepeats?repeatResearchSaveTag:saveBonds?researchBondSaveTag:saveStages?researchStageSaveTag:saveCounters?researchCounterSaveTag:saveEject?ejectSpeedSaveTag:saveJumps?jumpEffectSaveTag:!Taunt::controls.empty()?tauntSaveTag:saveSplits?splitTargetsSaveTag:saveLandings?landingSaveTag:saveMounts?mountSaveTag:saveDeathTeams?deathTeamSaveTag:saveDeathTypes?deathTypeSaveTag:saveReplacements?replacedResearchSaveTag:saveTickets?freeResearchSaveTag:!bombSnapshots.empty()?bombSnapshotSaveTag:!mapPassengersBySize.empty()?transportCapacitySaveTag:saveResearchRounds?researchRoundsSaveTag:
         !groundPickups.empty()?pickupSaveTag:linkedGrants.empty()?forceMoveAirSaveTag:linkedSaveTag,static_cast<DWORD>(w.bytes.size())};
+    if(saveDelays) header[0]=delayedResultsSaveTag;
+    if(saveCastArt) {
+        w.word(static_cast<DWORD>(InfantryCastArt::playing.size()));
+        for(const auto& [id,pose]:InfantryCastArt::playing) {
+            w.word(id);w.word(static_cast<DWORD>(pose.sequence));w.word(pose.start);
+        }
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=infantryCastArtSaveTag;
+        header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -526,7 +582,7 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>repeatResearchSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>infantryCastArtSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
@@ -534,6 +590,8 @@ bool loadState(IStream* stream) {
     Reader r{data};
     Counts restored;
     vector<Event> events;
+    decltype(delayedResults) delays;
+    std::map<DWORD,std::shared_ptr<PassengerPassives>> consumedSnapshots;
     std::map<DWORD,std::shared_ptr<SignalChain>> signalChains;
     DWORD restoredNextSignalChain=1;
     for(DWORD n=r.word(); n && r.ok; --n) {
@@ -546,11 +604,30 @@ bool loadState(IStream* stream) {
     }
     for(DWORD n=r.word(); n && r.ok; --n) {
         std::optional<LandingOrder> landing;
+        std::optional<DelayedResults> delay;
+        CellStruct castAim{},castOrigin{};
+        if(header[0]>=delayedResultsSaveTag && r.word()) {
+            delay=DelayedResults{r.word(),r.str(),static_cast<int>(r.word())};
+            castAim={short(r.word()),short(r.word())};castOrigin={short(r.word()),short(r.word())};
+            if(delay->skill.empty() || delay->nextDraw<1) r.ok=false;
+        }
+        vector<DWORD> spawned;
         std::shared_ptr<PassengerPassives> landingSnapshot;
         DWORD consumed=0;string kind;int owner=-1;CoordStruct position{};
         if(header[0]>=landingSaveTag && r.word()) {
             auto unit=r.word(),house=r.word(),started=r.word(),x=r.word(),y=r.word();
             LandingOrder order{unit,house,started,{short(x),short(y)},r.str(),r.str(),r.str(),static_cast<int>(r.word())};
+            if(delay || !unit || house>=128 || x>=512 || y>=512 || order.nextDraw<1 || order.skill.empty() || order.from.empty() || order.to.empty()) r.ok=false;
+            landing=std::move(order);
+        }
+        if(landing || delay) {
+            if(header[0]>=spawnedTargetsSaveTag) {
+                for(auto count=r.word();count && r.ok;--count) {
+                    auto id=r.word();
+                    if(!id) r.ok=false;
+                    else spawned.push_back(id);
+                }
+            }
             consumed=r.word();kind=r.str();owner=r.word();position={int(r.word()),int(r.word()),int(r.word())};
             if(auto count=r.word()) {
                 landingSnapshot=std::make_shared<PassengerPassives>();
@@ -559,8 +636,6 @@ bool loadState(IStream* stream) {
                     if(id.empty() || layers<0 || !landingSnapshot->emplace(id,layers).second) r.ok=false;
                 }
             }
-            if(!unit || house>=128 || x>=512 || y>=512 || order.nextDraw<1 || order.skill.empty() || order.from.empty() || order.to.empty()) r.ok=false;
-            landing=std::move(order);
         }
         std::optional<CoordStruct> center;
         if(header[0]>=forceMoveSaveTag && r.word())
@@ -592,6 +667,12 @@ bool loadState(IStream* stream) {
         }
         if(header[0]>=targetCostSaveTag) e.targetCost=r.optionalInt();
         if(header[0]>=selfCostSaveTag) e.selfCost=r.optionalInt();
+        if(header[0]>=eventTargetTypesSaveTag) {
+            for(auto slot:{&e.holderType,&e.targetType,&e.senderType,&e.consumedType}) {
+                auto id=r.str();
+                if(!id.empty()) *slot=TechnoTypeClass::Find(id.c_str());
+            }
+        }
         if(header[0]>=deathTypeSaveTag && e.trigger=="ondeath") e.deathType=r.str();
         if(header[0]>=deathTeamSaveTag && e.trigger=="ondeath") e.deathTeam=r.word();
         if(e.trigger=="onpassengerconsumed") {
@@ -618,12 +699,23 @@ bool loadState(IStream* stream) {
                 if(id>=restoredNextSignalChain) restoredNextSignalChain=id+1;
             }
         }
-        if(landing) {
+        if(landing || delay) {
+            e.spawned=std::move(spawned);
             e.landing=std::move(landing);e.consumedTarget=consumed;e.consumedKind=std::move(kind);
             e.consumedOwner=owner;e.consumedPosition=position;
             if(landingSnapshot) e.passengerPassives=std::move(landingSnapshot);
         }
-        events.push_back(std::move(e));
+        if(header[0]>=delayedResultsSaveTag && e.consumedTarget && e.passengerPassives) {
+            auto [it,inserted]=consumedSnapshots.try_emplace(e.consumedTarget,e.passengerPassives);
+            if(!inserted) {
+                if(*it->second!=*e.passengerPassives) r.ok=false;
+                e.passengerPassives=it->second;
+            }
+        }
+        if(delay) {
+            e.delay=std::move(delay);e.castAim=castAim;e.castOrigin=castOrigin;
+            delays.emplace(e.delay->due,std::move(e));
+        } else events.push_back(std::move(e));
     }
     Research::Unlocks upgrades;
     if(r.ok && r.pos<data.size()) {
@@ -755,7 +847,12 @@ bool loadState(IStream* stream) {
     }
     decltype(VisualScale::base) sizes;
     if(header[0]>=0x3F504653) for(DWORD n=r.word();r.ok && n--;) {
-        DWORD id=r.word();uint64_t size=r.word();
+        DWORD id=r.word();
+        if(header[0]>=fractionalScaleSaveTag) {
+            if(!sizes.emplace(id,r.percent(true)).second) r.ok=false;
+            continue;
+        }
+        uint64_t size=r.word();
         if(header[0]>=0x41504653) size|=static_cast<uint64_t>(r.word())<<32;
         if(!size || size>INT64_MAX || !sizes.emplace(id,static_cast<int64_t>(size)).second) r.ok=false;
     }
@@ -772,12 +869,17 @@ bool loadState(IStream* stream) {
                !group.skills.emplace(id,GrantTime{start,duration}).second) r.ok=false;
         }
     }
-    std::map<DWORD,int> launchSizes,shotSizes;
-    if(header[0]>=0x44504653) for(auto* values:{&launchSizes,&shotSizes}) {
+    decltype(projectileBase) launchSizes;
+    decltype(VisualScale::projectiles) shotSizes;
+    if(header[0]>=0x44504653) {
+        for(DWORD n=r.word();r.ok && n--;) {
+            DWORD id=r.word();
+            if(!launchSizes.emplace(id,r.percent(header[0]>=fractionalScaleSaveTag)).second) r.ok=false;
+        }
         for(DWORD n=r.word();r.ok && n--;) {
             DWORD id=r.word();
             int size=static_cast<int>(r.word());
-            if(size<=0 || !values->emplace(id,size).second) r.ok=false;
+            if(size<=0 || !shotSizes.emplace(id,size).second) r.ok=false;
         }
     }
     decltype(rangeBase) weaponRanges,fireRates;
@@ -1095,6 +1197,14 @@ bool loadState(IStream* stream) {
         l.offset={static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
         auto turret=r.word(),fire=r.word();
         l.turret=turret!=0;l.transportFire=fire!=0;l.carrierId=r.word();l.orderId=r.word();
+        if(header[0]>=mountOrdersSaveTag) {
+            const int x=r.word(),y=r.word();
+            const auto moving=r.word(),interrupted=r.word();
+            if((x!=-1 || y!=-1) && (x<0 || x>=512 || y<0 || y>=512 || l.orderId || moving)) r.ok=false;
+            if(moving>1 || interrupted>1) r.ok=false;
+            l.groundOrder={static_cast<short>(x),static_cast<short>(y)};
+            l.holdWhileMoving=moving!=0;l.interruptedFrame=interrupted?static_cast<int>(Unsorted::CurrentFrame):-1;
+        }
         for(DWORD k=r.word();r.ok && k--;) l.excluded.push_back(r.str());
         if(!l.parentId || (!l.slot.empty() && !usedMountSlots.emplace(l.parentId,l.slot).second) ||
            std::max({l.offset.X,l.offset.Y,l.offset.Z})>16384 || std::min({l.offset.X,l.offset.Y,l.offset.Z})< -16384) r.ok=false;
@@ -1212,9 +1322,16 @@ bool loadState(IStream* stream) {
         for(auto [house,round]:restoredResearchRounds)
             if(round>extra[house]+upgrades.at(house).size()+(retired.contains(house)?retired.at(house).size():0)) r.ok=false;
     }
+    decltype(InfantryCastArt::playing) castArt;
+    if(header[0]>=infantryCastArtSaveTag) for(auto n=r.word();r.ok && n--;) {
+        auto id=r.word(),seq=r.word(),start=r.word();
+        if(!id || seq>=std::size(InfantryCastArt::sequences) ||
+           !castArt.emplace(id,InfantryCastArt::Playback{static_cast<Sequence>(seq),start}).second) r.ok=false;
+    }
     if(!r.ok || r.pos!=data.size()) return fail("invalid or trailing payload fields");
     // Parsing above must not mutate live state, including sequence and signal IDs.
     reset();
+    InfantryCastArt::playing.swap(castArt);
     // Older saves allocated a blank reward for every eligible building.
     std::erase_if(rewards,[](const auto& entry){return !entry.second.claimed && entry.second.authorized<0;});
     Research::counterValues.swap(restoredCounters);
@@ -1263,6 +1380,7 @@ bool loadState(IStream* stream) {
     if(r.ok && r.pos==data.size()) {triggerTotals.swap(restoredTotals);mindImmuneUnits.swap(restoredMindImmunes);volleyWeapons.swap(restoredVolleys);passiveStacks.swap(restoredStacks);}
     if(r.ok && r.pos==data.size()) { spawnGrants.swap(restoredSpawns);VisualScale::explosions.swap(explosions);Research::clearOfferCache();gainSeen.swap(acquired);UnitHealth::pools.swap(healthPools);Research::globalIncome.initialized=incomeInitialized!=0;Research::globalIncome.lastFrame=incomeLast; Research::refreshedSlots.swap(refreshes); immuneUnits.swap(immunes);fireRateBase.swap(fireRates);rangeBase.swap(weaponRanges);projectileBase.swap(launchSizes);VisualScale::projectiles.swap(shotSizes);warheadGrants.swap(grants); rebindGrants=!warheadGrants.empty(); mirageUnits.swap(mirages); VisualScale::base.swap(sizes); Research::buildingRewards.swap(rewards); attachedAnims.swap(attachments); activeAnimStates.swap(animStates); Research::unlockOrder.swap(order); nearbySamples.swap(samples); periodic.swap(clocks); previousState.swap(statesBefore);reportedDeaths.swap(deaths);removedPassives.swap(removed);passiveBullets.swap(bullets);stateTimers.swap(timers); applied.swap(states); Research::points.swap(points); Research::producers.swap(producers); Research::savedOffers.swap(offers); counts.swap(restored); pending.swap(events); Research::unlocked.swap(upgrades); }
     if(r.ok && r.pos==data.size()) {
+        delayedResults.swap(delays);
         VisualScale::attachedAnims.clear();
         for(const auto& [key,anim]:attachedAnims) VisualScale::attachedAnims[anim.id]=key.first;
     }

@@ -9,8 +9,8 @@
 Action=ChronoTeleport
 ; 将支持的地面移动单位传送到可用格子。
 
-Action.Destination=(X,Y 或 Target)
-; Target 取执行动作时事件目标所在的地图格。没有有效的在场目标时，本次动作失败。
+Action.Destination=(X,Y、Target 或 MoveDestination)
+; Target 取事件目标所在格；移动指令或对地攻击指令中取点选格。MoveDestination 取持有者当前移动命令的目的格。执行时无对应目标则本次动作失败。
 ; 填固定坐标时，每个坐标范围：0–511，且必须在可游玩地图内。
 
 Action.SearchRadius=(整数格数)

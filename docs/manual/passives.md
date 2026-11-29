@@ -66,6 +66,19 @@ Actions=(comma-separated action section IDs)
 
 Use `Action` for a single result or `Actions` for an ordered list. See [multiple actions](#multiple-actions). The default action target depends on the action and event. See [target names](#target-names). A visuals-only passive follows the rules in [passive visual fields](#passive-visual-fields).
 
+### Case validation
+
+```ini
+[Starfall]
+StrictCase=(boolean)
+; Checks the case of configuration section references, field names, and passive IDs.
+; Defaults to no. Set in the loaded rules or in Starfall.ini.
+```
+
+With `StrictCase=yes`, use the documented spelling of fields and match the spelling of passive IDs and result sections at every reference in the passive rules. This also covers active skills registered through the same registry, unit bindings, warhead grants, and passive grant presets. A mismatch disables the affected configuration and records both spellings in `Starfall.log`.
+
+Passive IDs that differ only in case conflict at registration. The check runs when loading configuration, and save files continue to use the existing internal IDs.
+
 ## Triggers, targets, and event execution
 
 ### Trigger catalog
@@ -97,6 +110,15 @@ Trigger=OnTakeDamage
 Trigger=OnDeath
 ; Holder is registered as destroyed; once per death.
 ; Killer, possibly absent.
+
+Trigger=OnMoveOrder
+; Once per unit receiving a synchronized move order. Event.Distance measures the horizontal
+; distance to the ordered cell before pathfinding. Action.Destination=Target uses that cell.
+
+Trigger=OnAttackOrder
+; Once per explicit attack order. Target is the ordered unit; force-firing at the ground
+; supplies a point instead. VictimLocation and Lua ctx.point retain the order-time position.
+; Automatic acquisition and subsequent shots do not issue another order.
 
 Trigger=OnFire
 ; A standard shot is emitted, including supported spawned missiles. Burst shots count individually.
@@ -172,16 +194,19 @@ Newly created veteran/elite units and rank restored from a save do not count as 
 | Name | Ordinary event meaning |
 | --- | --- |
 | `Self` | Holder. For death actions, the saved owner/location remains usable by appropriate actions. |
-| `Self.Occupants` | Each direct member of the living holder: transport passengers (including carried vehicles), infantry in a native or BetterGarrison building, and the fully parked tank in a tank bunker. |
+| `Occupants` | Each direct member of the living holder: transport passengers (including carried vehicles), infantry in a native or BetterGarrison building, and the fully parked tank in a tank bunker. |
 | `Target` | Counterpart: victim for outgoing damage/kill; attacker for incoming damage/death; aimed unit for firing/interval; attached unit for signals. |
 | `Attacker` | Recorded attacker. It need not be alive when the queued action executes. |
 | `Victim` | Recorded victim. Positional actions can fall back to its recorded location. |
 | `VictimLocation` | Recorded impact/victim position; only positional actions accept this. |
+| `Spawned` | Each still-living unit placed by the most recent `SpawnUnit` in this action chain, in placement order. A new spawn replaces the batch, even if every placement fails. An empty batch skips the action. |
 | `Sender` | Signal sender; allowed only in `OnSignal`. |
 
 For deploy, promotion, and passive-acquisition actions, `Target` resolves to `Self`, although their event counterpart for filtering/formulas is absent. Building-upgrade events explicitly use the host as both holder and counterpart.
 
 Default `Action.Target` is `Target` for `ConsumeTarget`, `StealPassive` and `OnBeforeDealDamage`; otherwise it is `Self`. `SelfDestruct` and `ReplaceWeapon` require `Self`. Damage-interception targeting is more restrictive than ordinary targeting.
+
+For example, follow `SpawnUnit` with `Promote` and set `Action.Target=Spawned` on the promotion to promote each new unit. Ordinary `Target` and formula variables keep their event meanings. Each passive activation starts with an empty batch.
 
 **Example. Heal each occupant by 10 every 30 game frames.** Register this passive in `[Starfall.PassiveTypes]` and add it to the transport or building’s `Starfall.Passives` list.
 
@@ -190,7 +215,7 @@ Default `Action.Target` is `Target` for `ConsumeTarget`, `StealPassive` and `OnB
 Trigger=OnInterval
 Interval=30
 Action=Heal
-Action.Target=Self.Occupants
+Action.Target=Occupants
 Action.Amount=10
 ```
 
@@ -229,7 +254,9 @@ Action.Amount=$(Event.Damage * 50%)
 
 ### Synchronous weapon replacement
 
-`OnBeforeFire` requires exactly one `ReplaceWeapon` action and a valid `Action.Weapon`. It rejects `Actions`, non-default count/probability/cooldown/trigger limits/minimum damage, and `TriggerAnim`. Use default `Condition.Count=1`, `Chance=100%`, `Cooldown=0`, `MaxTriggers=0`, and `Condition.MinDamage=0`.
+`OnBeforeFire` accepts a single `ReplaceWeapon` action or a `RandomActions` list of `ReplaceWeapon` sections. Every action needs a valid `Action.Weapon`. The list uses `RandomActions.Weights` and makes one draw per volley. Omit `RandomActions.Count` or set it to `1`. The remaining shots use the same weapon. An incompatible or out-of-range choice falls back to the original weapon without a second draw.
+
+Use default `Condition.Count=1`, `Chance=100%`, `Cooldown=0`, and `MaxTriggers=0`. `Actions`, `TriggerAnim` and `TriggerSound` are unavailable for this trigger.
 
 The first qualifying replacement is considered. If it cannot fire at the target, the original weapon is used; subsequent replacements are not tried. Original targeting/pursuit does not gain the replacement weapon's longer range. The selected weapon remains fixed through the volley and is saved mid-burst. Standard primary/secondary slots are the supported scope; unusual extension-specific firing paths require separate validation.
 
@@ -249,9 +276,10 @@ Filter.TargetKind=(list)
 ; List: All,Infantry,Vehicle,Aircraft,Building,Other,None.
 ; Default: All
 
-Condition.MinDamage=(number)
-; Nonnegative integer. Actual lost health for damage events; pending loss for interception.
-; Default: 0
+Filter.TargetTypes=(unit type ID list)
+; Example: MTNK,HTNK. Match any listed rules ID at the time of the event.
+; Omit for any type. A configured list excludes events with no unit counterpart.
+; The house, kind and type filters must all pass before the event counts.
 
 Condition.Count=(number)
 ; Positive integer; per unit and passive.
@@ -278,7 +306,8 @@ Stack.Max=(number)
 ; Default: 2147483647
 
 Condition.Formula=(formula)
-; $(...); nonzero means true. See formula restrictions.
+; Nonzero means true. For example, $(Event.Damage >= 20) requires at least 20 damage.
+; Before damage, Event.Damage is the pending health loss. After damage, it is the actual health lost.
 ; Default: none
 
 ```
@@ -404,13 +433,13 @@ Modifier.PowerMultiplier=(number or formula)
 ; This building's supply or drain; zero is allowed.
 ; Accepted value: Number or formula, 0 <= value <= 100
 
-Modifier.VisualScale=(decimal multiplier)
+Modifier.VisualScale=(number or formula)
 ; Unit/building drawing scale, not footprint. Building body, voxel turret and native owned animations follow the same scale. Set voxel turret offsets (TurretAnimX, TurretAnimY) in ordinary-size pixels. The renderer scales the mounting point and barrel with the body. Configure the foundation and fire offsets separately in art.
-; Accepted value: Fixed number 0.01..2.00
+; Accepted value: 0.01..2.00, e.g. $(2 - Self.Health / Self.MaxHealth)
 
-Modifier.ProjectileScale=(decimal multiplier)
+Modifier.ProjectileScale=(number or formula)
 ; Projectile, impact explosion, and existing CellSpread scale at launch.
-; Accepted value: Fixed number 0.50..2.00
+; Accepted value: 0.50..2.00, e.g. $(min(2, 1 + This.Stack * 10%))
 
 MultiShot.PreferSameLayer=(boolean)
 ; With MultiShot, prefer targets matching the primary target’s current air/ground status. A cell target counts as ground. Fill remaining slots from the other layer. Within each layer, retain each branch’s eligible target and fill vacancies by distance. An active passive contributing at least one extra target enables this preference for the shot.
@@ -475,10 +504,10 @@ Modifier.Immune=(boolean)
 ; Accepted value: yes / no
 
 Modifier.ProjectileShield.Radius=(number)
-; Required. Sphere radius in map cells, greater than 0 and at most 512.
+; Required. Sphere radius in map cells, greater than 0 and at most 8 (maximum diameter 16). Fractions are allowed.
 
 Modifier.ProjectileShield.HeightOffset=(number)
-; Vertical offset of the center from the holder in map cells, -512 to 512. Default 0.
+; Vertical offset of the center from the holder in map cells, from -8 to 8 inclusive. Default 0.
 
 Modifier.ProjectileShield.BlockInviso=(boolean)
 ; Include instant Inviso projectiles. Default no.
@@ -760,11 +789,11 @@ Action=ChangeFireRate
 ; Permanently change standard fire-rate base.
 
 Action=ChangeScale
-; Nonzero signed integer percentage points in Action.Percent; no formula.
+; Action.Percent accepts signed nonzero integer percentage points or an event formula. $(This.Stack * 1.5%) adds 1.5 points per stack, retaining fractions across triggers and saves.
 ; Permanently change mobile-unit drawing size.
 
 Action=ChangeProjectileScale
-; Nonzero signed integer percentage points in Action.Percent; no formula.
+; Action.Percent accepts signed nonzero integer percentage points or an event formula. $(This.Stack * 1.5%) adds 1.5 points per stack, retaining fractions across triggers and saves.
 ; Change future projectile/explosion/spread scale.
 
 Action=SpawnUnit
@@ -842,6 +871,14 @@ Action=Promote
 ; Optional Action.Levels=1, allowed 1 or 2.
 ; Promote a trainable unit, capped at elite.
 
+Action=ChangeExperience
+; Action.Target selects a trainable unit. Action.Amount is required.
+; Signed nonzero integer kill-value points, or a $(...) formula truncated toward zero.
+; One rank costs the recipient's actual cost for its current house times VeteranRatio.
+; Positive awards respect VeteranCap. Deductions stop at zero and can demote the unit.
+; Upward rank changes use the usual promotion triggers. Direct awards do not affect
+; kill score and do not use Modifier.ExperienceMultiplier.
+
 Action=RunScript
 ; Action.Script, Action.Function.
 ; Invoke a discovered Lua module callback.
@@ -852,11 +889,16 @@ Action=SendSignal
 
 Action=ReplaceWeapon
 ; Action.Weapon, target Self.
-; Replace one volley; OnBeforeFire only.
+; Replace one volley. OnBeforeFire only, including its RandomActions entries.
 
 Action=FireWeapon
-; Action.Weapon.
-; Emit the specified weapon toward a unit or position.
+; Action.Weapon. Emit the specified weapon toward a unit or position.
+; Uses the unit's primary muzzle by default and plays the configured Report sound.
+
+Action.FireWeapon.TriggerDamagePassives=(yes or no)
+; Allow this shot's hit to trigger damage-related passives such as retaliation.
+; OnFire only. Default: yes. Set no to suppress damage passives for this shot.
+; FireWeapon on other triggers suppresses damage passives to prevent chains.
 
 Action=DetonateWarhead
 ; Action.Warhead; optional nonnegative integer Action.Amount=0.
@@ -883,7 +925,7 @@ Action=ForceMove
 ; Schedule forced ground-unit movement/lift.
 
 Action=ChronoTeleport
-; Action.Destination=X,Y or Target. Optional Action.SearchRadius=3, Action.Instant=no.
+; Action.Destination=X,Y, Target, or MoveDestination. Optional Action.SearchRadius=3, Action.Instant=no.
 ; Teleport a supported on-map ground mobile unit to an available cell.
 
 ```
@@ -981,7 +1023,7 @@ The sample installs one child when the passive is first gained. To install two o
 
 Each node uses `AttachNode.<name>.FLH` and optionally `AttachNode.<name>.Anchor`. An entry in `AttachSlots` with no node fields defaults to the body origin. For a free turret-relative placement, omit `Action.Node` and `Action.Slot` and set `Action.Anchor=Turret`, `Action.FLH=100,0,64`.
 
-The child follows its parent's position, rotation and ownership. It aims independently and prioritizes a reachable, legal target from a player attack order to its parent (or the open-topped carrier). A transported parent and its attachments use only the parent's normal seat cost. The child hides with its cloaked or disguised parent. Destroying one child frees its slot. Removing the parent removes its attachments.
+The child follows its parent's position, rotation and ownership. It aims independently and prioritizes a reachable, legal target from a player attack order to its parent (or the open-topped carrier). A force-fire order against terrain directs each child to fire at that cell if its weapon can reach it. Stop interrupts the current attack. A normal move interrupts fire until movement ends, then independent targeting resumes. The same orders apply through an open-topped carrier. A transported parent and its attachments use only the parent's normal seat cost. The child hides with its cloaked or disguised parent. Destroying one child frees its slot. Removing the parent removes its attachments.
 
 The child keeps its native type passives. Only its direct parent can grant, remove or change its passives and stacks. Parent state inheritance shares eligible firepower, armor, fire rate, range, multishot, visual and projectile scale, tint, weapon-slot disabling, EMP and berserk effects. Conditions and formulas use the parent as the source. The same passive ID is evaluated once. Movement speed, power output, weapon replacement, attached animations and passive distribution stay with their original holder. Every attachment resists mind control. Damage immunity applies while either the parent or the child is immune, regardless of the exclusion list.
 
@@ -1082,7 +1124,13 @@ Action.LandFirst=(boolean)
 The destination must be a compatible Drive locomotor vehicle. A pending landing can defer subsequent results in the INI action list. Lua action calls are synchronous and reject `LandFirst`; use the INI result list for this behavior.
 
 ### Multiple actions
+An ordered `Actions` list may pause before a subsequent step. For example, use `Actions=WindUp,HealSelf` with `Action=Delay` and `Action.Frames=15` in `[WindUp]`. Frames must be a positive integer. Each delay counts from the time that step is reached. Queuing the continuation counts as success for cooldown and cast feedback. No trigger checks or earlier steps are repeated.
+
+Each invocation keeps its original event snapshot, target IDs, cast point and most recent `Spawned` batch across the wait and save/load. Removing the holder cancels ordinary continuations. Death and kill events retain positional and owner effects. Delay requires a following ordered step and cannot be used in a random pool or synchronous damage/weapon interception.
+
 `RandomActions` selects action sections by weight. `RandomActions.Weights` provides nonnegative integer weights matching the list (equal by default, not all zero); `RandomActions.Count` defaults to 1 and permits 1–256 independent draws with replacement. Failed actions are not retried. Cooldown starts if any action succeeds. `Action`, `Actions`, and `RandomActions` are mutually exclusive.
+
+`OnBeforeFire` accepts only `ReplaceWeapon` entries and a draw count of `1`.
 
 ```ini
 [SF_RandomReward]
@@ -1146,7 +1194,7 @@ One order selects the infantry directly aboard at cast time. The first eligible 
 
 For a single unit already on the map, use `Action=EjectUnit` with an infantry or ground-vehicle target and the same destination, range, speed and opening height. See the [Lua action example](lua.md#queries-and-action-calls). and a 120-frame cooldown. Cooldown starts with the first successful launch. Vehicles in the hold and infantry without a legal landing slot stay aboard. Units that board after the command wait for the next cast. If the transport is lost, airborne passengers continue independently. Pending launches, airborne infantry and parachute landing reservations survive saving and loading.
 
-For both ejection actions, use `Action.Destination=X,Y` for a fixed cell or `Action.Destination=Target` for the event target’s cell at execution time. An absent or off-map target makes the action fail. Set the maximum distance with `Action.Eject.Range` (1–128 cells, default 8). Without a destination it uses the event impact point.
+For both ejection actions, use `Action.Destination=X,Y` for a fixed cell, `Action.Destination=Target` for the event target’s cell, or `Action.Destination=MoveDestination` for the holder’s current move destination at execution time. An absent or off-map target makes the action fail. Set the maximum distance with `Action.Eject.Range` (1–128 cells, default 8). Without a destination it uses the event impact point.
 
 ### Vehicle jump
 
@@ -1181,7 +1229,7 @@ The four optional presentation fields work independently. `Action.Jump.TakeoffAn
 
 With `Active.CastMode=All`, selected vehicles reserve distinct landing cells within two cells of the click on its connected landing surface. Flight can cross water, cliffs or walls when the arc clears the obstacle. Bridge decks and raised platform decks are eligible landing surfaces. Only the clicked cell permits landing on enemies the vehicle can normally crush. If an ally moves into a reserved cell during the flight, the jumper looks for another landing cell. Saving in flight preserves the reservation.
 
-Use `Action.Destination=X,Y` for a fixed cell or `Action.Destination=Target` to jump toward the event target’s cell at execution time. An absent or off-map target makes the jump fail. Set the maximum distance with `Action.Jump.Range` (default 6). With no explicit destination the action needs an event impact point. For Lua see [action arguments](lua.md#active-skills).
+Use `Action.Destination=X,Y` for a fixed cell, `Action.Destination=Target` for the event target’s cell, or `Action.Destination=MoveDestination` for the holder’s current move destination at execution time. An absent or off-map target makes the jump fail. Set the maximum distance with `Action.Jump.Range` (default 6). With no explicit destination the action needs an event impact point. For Lua see [action arguments](lua.md#active-skills).
 
 ### ForceMove fields
 
@@ -1265,7 +1313,7 @@ Action.ForceMove.IgnoreCollision=no
 Action.ForceMove.BlowWeight=5
 ```
 
-`ChronoTeleport` is a separate action. `Action.Target` selects the unit to teleport. Set `Action.Destination=X,Y` for a fixed cell (integer coordinates 0–511), or `Action.Destination=Target` for the event target’s cell at execution time. For example, with `OnTakeDamage` this is the attacker. An absent or off-map target makes the action fail. `Action.SearchRadius` is an integer `0..32`, default 3. It tries the center then the nearest valid cell in the circular search, avoiding reserved teleport destinations. Zero radius only tries the exact cell. Failure leaves the unit in place.
+`ChronoTeleport` is a separate action. `Action.Target` selects the unit to teleport. Set `Action.Destination=X,Y` for a fixed cell (integer coordinates 0–511), `Action.Destination=Target` for the event target’s cell (the attacker for `OnTakeDamage`), or `Action.Destination=MoveDestination` for the holder’s current move destination at execution time. An absent or off-map target makes the action fail. `Action.SearchRadius` is an integer `0..32`, default 3. It tries the center then the nearest valid cell in the circular search, avoiding reserved teleport destinations. Zero radius only tries the exact cell. Failure leaves the unit in place.
 
 `Action.Instant=yes` uses the same landing validation but relocates immediately, without native chronosphere freezing or warp-weapon triggers. It clears current movement/orders, updates cell occupancy, threat/sensor registration, and resumes Guard with the same unit identity, health and effects. Incompatible borrowed locomotion and parasite victims are rejected. Default `no` preserves native `ChronoWarpTo` behavior. Lua uses `Instant=true`. Do not relocate inside synchronous damage interception; schedule it for a later frame.
 
@@ -1326,9 +1374,10 @@ Formulas are a small expression language, not Lua. Wrap the complete expression 
 | Supported location | Interpretation |
 | --- | --- |
 | `Condition.Formula` | Nonzero true, zero false. |
-| `Modifier.SpeedMultiplier`, `Modifier.FirepowerMultiplier`, `Modifier.ArmorMultiplier`, `Modifier.WeaponRangeMultiplier`, `Modifier.FireRateMultiplier`, `Modifier.PowerMultiplier`, `Modifier.ExperienceMultiplier` | Multiplier result within the field's allowed range. |
-| `Action.Percent` for speed/firepower/armor/range/fire rate | Fraction converted to percentage-point change: `$(10%)` adds 10 points. No formula for Scale/ProjectileScale. |
+| `Modifier.SpeedMultiplier`, `Modifier.FirepowerMultiplier`, `Modifier.ArmorMultiplier`, `Modifier.WeaponRangeMultiplier`, `Modifier.FireRateMultiplier`, `Modifier.PowerMultiplier`, `Modifier.ExperienceMultiplier`, `Modifier.VisualScale`, `Modifier.ProjectileScale` | Multiplier result within the field's allowed range. |
+| `Action.Percent` for speed/firepower/armor/range/fire rate | Fraction converted to percentage-point change: `$(10%)` adds 10 points. This also applies to ChangeScale and ChangeProjectileScale. |
 | `Action.Amount` for Heal/Damage/GiveCredits/GiveResearchPoints/SetDamage | Nonnegative finite amount, floored to integer; range overflow or negative result fails. |
+| `Action.Amount` for ChangeExperience | Signed kill-value points, truncated toward zero. A zero result leaves experience unchanged. |
 | `MultiShot` / `Modifier.MultiShot` | Extra-target count, floored; negative contributes zero. |
 | `Action.Signal.Value` | Finite numeric payload. |
 
@@ -1342,6 +1391,7 @@ Comparisons bind less tightly than arithmetic and return 0 or 1. Chained compari
 | --- | --- |
 | `Self.Health`, `Self.MaxHealth` | Holder health and extended current maximum. |
 | `Research.ProjectID.CounterName` | Current value for the state holder’s house or the event owner captured at trigger time. |
+| `Self.DestinationDistance` | Horizontal straight-line distance in cells to the holder’s current move destination at evaluation time. Unavailable without a valid movement order. |
 | `Self.Cost` | Holder type's base Cost, before country/factory/research discounts. |
 | `Self.Ammo` | Ammo count; unlimited ammo is `-1`. |
 | `Self.Passengers` | Direct passenger count. |
@@ -1425,8 +1475,14 @@ TriggerAnim.Target=(Self or Target)
 ; Self or Target; unavailable target/location skips playback.
 ; Default: Self
 
+TriggerSound=(sound ID or wav:file path)
+; Play once at the holder after trigger checks, or after a successful damage interception.
+; WhileState plays once on entry after its delay and can play again after leaving the state.
+; Default: none
+
 Tint.Color=(red,green,blue integers)
 ; Target RGB color. Each component is an integer from 0 to 255. Use 0,0,0 for black or 255,255,255 for white.
+; Building animation slots, including active, turret and upgrade animations, inherit the building's color and strength.
 ; Default: none
 
 Tint.Strength=(number)
@@ -1435,7 +1491,7 @@ Tint.Strength=(number)
 
 ```
 
-Registered animation IDs must exist. A visuals-only passive can omit Trigger when its section contains only supported Anim/GainAnim/Tint/Stack.Max fields. A conditional visuals-only passive can use WhileState with a condition. An event can omit actions when TriggerAnim supplies the visual result. For an action-bearing event, animation playback alone does not replace the action-success cooldown rule.
+Registered animation IDs must exist. A visuals-only passive can omit Trigger when its section contains only supported Anim/GainAnim/Tint/Stack.Max fields. A conditional visuals-only passive can use WhileState with a condition. An ordinary event can omit actions when TriggerAnim or TriggerSound supplies the effect. When actions are present, their success determines cooldown.
 
 Attached animations hide while cloaked/off-map and disappear when ownership is lost. The strongest active tint wins. Ties use the first passive ID in case-insensitive lexical order. Cloaking hides the tint, and iron curtain or force shield takes visual precedence. Tint does not alter damage or ownership. Passive visuals, state-entry tracking, and supported animation state persist across saves.
 

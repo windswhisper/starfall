@@ -22,6 +22,10 @@ struct BarAppearance {
     bool operator==(const BarAppearance&) const=default;
 };
 struct State {
+    struct DescriptionTip {
+        int index=-1,width=0,height=0,lineWidth=0;
+        std::vector<std::wstring> lines;
+    } tip;
     unsigned generation=0;
     HouseClass* house=nullptr;
     int aiming=-1,pressed=nothing,page=0;
@@ -91,7 +95,7 @@ std::vector<Group> groups() {
             int left=ActiveSkills::remaining(unit,ActiveSkills::specs[index]);
             trackCooldown(g,left);
             if(!ActiveSkills::readyCaster(unit,ui.house) || ui.awaiting.contains({index,unit->UniqueID})) continue;
-            if(!left) g.ready.push_back(unit);
+            if(!left && ActiveSkills::conditionsMet(unit,ActiveSkills::specs[index],true)) g.ready.push_back(unit);
         }
     }
     std::sort(ids.begin(),ids.end());
@@ -285,12 +289,12 @@ void drawButtonArt(const ActiveSkills::Spec& spec,RectangleStruct rect,bool enab
     // Enlarge the subject, then crop to the solid rim so opaque image corners cannot escape.
     RectangleStruct icon{rect.X+5,rect.Y+4,54,54},clip{rect.X+10,rect.Y+9,44,44};
     int opacity=enabled?255:112;
-    if(spec.icon.empty() || !blit(spec.icon.c_str(),icon,0,std::nullopt,opacity,&clip))
-        blit("sfactive_default.png",icon,0,std::nullopt,opacity,&clip);
+    if(spec.icon.empty() || !blit(spec.icon.c_str(),icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled))
+        blit("sfactive_default.png",icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled);
     blit("sfframe.png",rect);
 }
 void drawButtonLabel(const ActiveSkills::Spec& spec,RectangleStruct rect,bool enabled) {
-    RectangleStruct label{rect.X+13,rect.Y+39,38,10};
+    RectangleStruct label{rect.X+8,rect.Y+39,48,10};
     ColorStruct shade{5,12,22};DSurface::Composite->FillRectTrans(&label,&shade,65);
     centered(spec.name,label,label.Y,enabled?color(224,240,245):color(150,160,170),9);
 }
@@ -346,14 +350,28 @@ void draw() {
     }
     if(aiming && !hover && inside(DSurface::ViewBounds,mouse)) preview(*aiming,mouse);
     auto info=hover?hover:aiming;
-    if(info) {
-        const auto& s=ActiveSkills::specs[info->index];
-        std::wstring text=s.name+(s.all?L" · 全体施放":L" · 单人施放");
-        if(int seconds=cooldownSeconds(*info)) text+=L" · 冷却 "+std::to_wstring(seconds)+L" 秒";
-        if(info==aiming) text+=s.kind==Kind::Unit?L" · 选择单位，右键取消":s.kind==Kind::Direction?L" · 选择方向，右键取消":L" · 选择位置，右键取消";
-        auto rect=button(0);rect.Y-=26;rect.Height=24;
-        rect.Width=std::min(DSurface::ViewBounds.Width-16,ResearchText::maskFor(text.c_str(),14).w+16);
-        surface->FillRect(&rect,color(13,25,37));ResearchText::draw(text.c_str(),rect.X+8,rect.Y+3,color(207,229,238),14,rect.Width-12);
+    if(!info) return;
+    const auto& description=ActiveSkills::specs[info->index].description;
+    if(description.empty()) return;
+    auto rect=button(0);
+    const auto& view=DSurface::ViewBounds;
+    const int width=std::min(360,view.Width-16),height=rect.Y-view.Y-2;
+    if(width<32 || height<24) return;
+    auto& tip=ui.tip;
+    if(tip.index!=info->index || tip.width!=width || tip.height!=height) {
+        tip.index=info->index;tip.width=width;tip.height=height;tip.lineWidth=0;
+        tip.lines=tooltipLines(description,width,height);
+        for(const auto& line:tip.lines)
+            tip.lineWidth=std::max(tip.lineWidth,ResearchText::maskFor(line.c_str(),15).w);
+    }
+    rect.Width=std::min(width,tip.lineWidth+16);
+    rect.Height=static_cast<int>(tip.lines.size())*20+4;
+    rect.Y-=rect.Height+2;
+    surface->FillRect(&rect,color(13,25,37));
+    int y=rect.Y+2;
+    for(const auto& line:tip.lines) {
+        ResearchText::draw(line.c_str(),rect.X+8,y,color(207,229,238),15,rect.Width-16);
+        y+=20;
     }
 }
 bool command(EventClass* event) {

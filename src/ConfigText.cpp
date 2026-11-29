@@ -1,4 +1,5 @@
 #include "ConfigText.h"
+#include <CCINIClass.h>
 #include <Windows.h>
 #include <algorithm>
 #include <charconv>
@@ -46,6 +47,19 @@ std::optional<std::array<int,3>> rgb(const string& value) {
         start=comma+1;
     }
     return channels;
+}
+std::optional<string> readIniLiteral(INIClass& ini,const char* section,const char* key) {
+    // The engine's ReadString can discard UTF-8 bytes from merged INI values.
+    auto native=ini.GetSection(section);
+    if(!native) return {};
+    for(auto node=native->Entries.GenericList::First();node && node->IsValid();node=node->Next()) {
+        auto entry=static_cast<INIClass::INIEntry*>(node);
+        if(entry->Key && entry->Value && !_stricmp(entry->Key,key)) {
+            string value=entry->Value;
+            return trim(value.substr(0,value.find(';')));
+        }
+    }
+    return {};
 }
 std::wstring displayText(const string& value) {
     if(value.empty()) return {};

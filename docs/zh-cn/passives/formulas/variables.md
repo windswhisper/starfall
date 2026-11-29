@@ -8,6 +8,7 @@
 | --- | --- |
 | `Self.Health`、`Self.MaxHealth`、`Self.Cost` | 持有者生命、最大生命和类型基础价格。 |
 | `Self.Ammo`、`Self.Passengers` | 弹药数（无限弹药为 -1）、直接载员数。 |
+| `Self.DestinationDistance` | 持有者到当前移动命令目的格的水平直线距离，以格为单位，可含小数。无有效移动目的地时无值。 |
 | `Self.Rank` | 等级：0 新兵、1 老兵、2 精英；仅持续状态。 |
 | `Self.GattlingStage`、`Self.MaxGattlingStage` | 当前盖特阶段及总阶段数；仅持续状态；未配置盖特阶段时均为 0。 |
 | `Owner.PowerOutput`、`Owner.PowerDrain`、`Owner.PowerSurplus` | 所属玩家的总发电、耗电和剩余电力；仅持续状态。 |
@@ -21,4 +22,3 @@
 
 事件公式通常读取事件快照，持续状态读取当前值。缺少变量、除以零、结果超出目标字段范围或产生非有限数值时，该次计算失败；公式语法错误会使被动失效。
 
-并非每个参数都支持公式；体型和弹体体型的永久变化使用固定百分比。

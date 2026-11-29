@@ -20,6 +20,67 @@ bool readyCaster(TechnoClass* unit,HouseClass* house) {
     return alive(unit) && unit->Owner==house && unit->IsOnMap && !unit->InLimbo && !unit->Transporter &&
            !ForceMove::locked(unit) && !empLocked(unit) && !Taunt::targetOf(unit) && !unit->Deactivated && !unit->IsUnderEMP() && !unit->IsSinking && !unit->IsBeingWarpedOut();
 }
+// The same availability check serves the button preview and the synchronized cast.
+bool casterAnimation(TechnoClass* unit,const Spec& spec,bool play) {
+    if(!alive(unit) || unit->InLimbo || !unit->IsOnMap || unit->Transporter) return false;
+    if(auto infantry=abstract_cast<InfantryClass*>(unit)) {
+        const auto sequence=spec.infantrySequence;
+        if(!InfantryCastArt::frameCount(infantry,sequence)) return false;
+        if(play) {
+            InfantryCastArt::playing[infantry->UniqueID]={sequence,static_cast<DWORD>(Unsorted::CurrentFrame)};
+            infantry->MarkForRedraw();
+        }
+        return true;
+    }
+    if(auto vehicle=abstract_cast<UnitClass*>(unit)) {
+        if(!spec.vehicleFire) return false;
+        const auto type=vehicle->Type;
+        if(!type->Voxel) {
+            if(type->Turret || type->FiringFrames<=0) return false;
+            // The native SHP firing counter counts down once per tick, two ticks per art frame.
+            if(play && vehicle->CurrentFiringFrame<0) vehicle->CurrentFiringFrame=2*type->FiringFrames-1;
+            return true;
+        }
+        if(!type->Turret || !type->TurretRecoil) return false;
+        bool available=false;
+        for(auto recoil:{&vehicle->TurretRecoil,&vehicle->BarrelRecoil}) {
+            if(!recoil->Turret.Travel) continue;
+            available=true;
+            if(play) {
+                recoil->TravelSoFar=0.0f;
+                recoil->Fire();
+            }
+        }
+        return available;
+    }
+    if(auto building=abstract_cast<BuildingClass*>(unit); building && spec.buildingSlot!=BuildingAnimSlot::None) {
+        const auto slot=spec.buildingSlot;
+        const auto& art=building->Type->GetBuildingAnim(slot);
+        const bool damaged=!building->IsGreenHP(),garrisoned=building->GetOccupantCount()>0;
+        const char* name=damaged?art.Damaged:garrisoned?art.Garrisoned:art.Anim;
+        if(!*name || !AnimTypeClass::Find(name)) return false;
+        if(!play) return true;
+        if(building->GetAnim(slot)) building->DestroyNthAnim(slot);
+        building->PlayNthAnim(slot,damaged,garrisoned,0);
+        return building->GetAnim(slot)!=nullptr;
+    }
+    return false;
+}
+bool conditionsMet(TechnoClass* unit,const Spec& spec,bool displayOnly) {
+    if(spec.casterAnimationOnly && !casterAnimation(unit,spec,false)) return false;
+    if(!spec.hasConditions) return true;
+    const auto& skill=skills.at(spec.id);
+    auto hp=displayOnly?UnitHealth::snapshot(unit):UnitHealth::read(unit);
+    if(!matchesHolderState(unit,skill,skill.requiredMask?stateOf(unit):0,hp,displayOnly)) return false;
+    // Sampling and duration clocks advance in simulation even when nobody selects the unit.
+    if(skill.nearby.range) {
+        auto sample=nearbySamples.find({unit->UniqueID,skill.id});
+        if(sample==nearbySamples.end() || !sample->second.matches || sample->second.owner!=unit->Owner->ArrayIndex) return false;
+    }
+    if(!skill.stateDelayFrames) return true;
+    auto timer=stateTimers.find({unit->UniqueID,skill.id});
+    return timer!=stateTimers.end() && static_cast<unsigned>(Unsorted::CurrentFrame)-timer->second.start>=skill.stateDelayFrames;
+}
 int remaining(TechnoClass* unit,const Spec& spec) {
     auto owner=counts.find(unit->UniqueID);
     if(owner==counts.end()) return 0;
@@ -74,22 +135,60 @@ bool execute(int sender,int index,unsigned long casterId,unsigned long targetId,
     for(auto unit:TechnoClass::Array) if(alive(unit)) live.emplace(unit->UniqueID,unit);
     auto caster=findLive(live,casterId);
     const auto& spec=specs[index];
-    if(!readyCaster(caster,house) || !ownsPassive(caster,spec.id) || remaining(caster,spec)>0) return false;
+    if(!readyCaster(caster,house) || !ownsPassive(caster,spec.id) || remaining(caster,spec)>0 || !conditionsMet(caster,spec,false)) return false;
     auto target=spec.kind==Kind::Unit?findLive(live,targetId):nullptr;
     CellStruct end{};
     if(!aim(spec,caster,target,cursor,end)) return false;
-    const auto& action=skills.at(spec.id).actions.front();
-    if(action.action=="startunitorder" || action.action=="cancelunitorder") {
-        bool ok=action.action=="startunitorder"?UnitOrders::start(caster,action.order,end,spec.radius):UnitOrders::cancel(caster,action.order);
-        if(ok) counts[casterId][spec.id].next=static_cast<unsigned>(Unsorted::CurrentFrame)+skills.at(spec.id).cooldown;
-        return ok;
+    const auto& skill=skills.at(spec.id);
+    const auto origin=caster->GetCenterCoords();
+    const auto impact=target?target->GetCenterCoords():MapClass::Instance.GetCellAt(end)->GetCoordsWithBridge();
+    std::optional<DirStruct> heading;
+    if(spec.interruptOrders && spec.kind!=Kind::None) {
+        if(target) {
+            if(origin.X!=impact.X || origin.Y!=impact.Y) heading=caster->GetTargetDirection(target);
+        } else {
+            const auto chosen=spec.kind==Kind::Direction?cursor:end;
+            if(chosen!=caster->GetMapCoords()) heading=caster->GetTargetDirection(MapClass::Instance.GetCellAt(chosen));
+        }
+    }
+    auto finish=[&]() {
+        auto ownerUnit=findLive(live,casterId);
+        if(spec.hasCasterAnimation()) {
+            if(!casterAnimation(ownerUnit,spec,true) && spec.casterAnimationOnly) return false;
+        }
+        if(heading && ownerUnit && ownerUnit->IsOnMap && !ownerUnit->InLimbo && !ownerUnit->Transporter &&
+           (ownerUnit->WhatAmI()!=AbstractType::Building || ownerUnit->HasTurret())) {
+            auto face=[&](FacingClass& facing) {
+                facing.SetDesired(*heading);
+                facing.SetCurrent(*heading);
+            };
+            face(ownerUnit->PrimaryFacing);
+            face(ownerUnit->SecondaryFacing);
+            if(auto foot=abstract_cast<FootClass*>(ownerUnit); foot && foot->Locomotor) {
+                if(auto jumpjet=locomotion_cast<JumpjetLocomotionClass*>(foot->Locomotor))
+                    face(jumpjet->LocomotionFacing);
+            }
+            ownerUnit->MarkForRedraw();
+        }
+        if(skill.triggerAnim) {
+            const bool atTarget=skill.animTarget=="target" && spec.kind!=Kind::None;
+            auto unit=atTarget?(spec.kind==Kind::Unit?findLive(live,targetId):nullptr):ownerUnit;
+            playSkillAnim(skill.triggerAnim,unit,atTarget?impact:origin,house);
+        }
+        if(!skill.triggerSound.empty()) playActionSound(skill.triggerSound,ownerUnit?ownerUnit->GetCenterCoords():origin);
+        if(ownerUnit) counts[casterId][spec.id].next=static_cast<unsigned>(Unsorted::CurrentFrame)+skill.cooldown;
+        return true;
+    };
+    if(!skill.actions.empty()) {
+        const auto& action=skill.actions.front();
+        if(action.action=="startunitorder") return UnitOrders::start(caster,action.order,end,spec.radius) && finish();
+        if(action.action=="cancelunitorder") return UnitOrders::cancel(caster,action.order) && finish();
     }
     if(spec.jump || spec.eject) {
         const bool started=spec.jump?ForceMove::jump(caster,end,*spec.jump):ForceMove::eject(caster,end,*spec.eject);
         if(!started) return false;
         UnitOrders::orders.erase(casterId);
-        counts[casterId][spec.id].next=static_cast<unsigned>(Unsorted::CurrentFrame)+skills.at(spec.id).cooldown;
-        return true;
+        return finish();
     }
     if(spec.interruptOrders) {
         UnitOrders::cancel(caster);
@@ -102,15 +201,15 @@ bool execute(int sender,int index,unsigned long casterId,unsigned long targetId,
         caster->SetTarget(nullptr);
         caster->ForceMission(Mission::Stop);
     }
-    auto& skill=skills.at(spec.id);
+    if(skill.actions.empty()) return finish();
     auto e=eventSnapshot("oncast",caster,target,caster,target,0);
     e.hasImpact=true;e.impact=MapClass::Instance.GetCellAt(end)->GetCoordsWithBridge();
-    e.castAim=cursor;
+    e.castAim=cursor;e.castOrigin=caster->GetMapCoords();
+    if(spec.kind!=Kind::None && !target) e.distance=distanceCells(e.origin,e.impact);
+    e.stackSnapshot[spec.id]=unitStacks(caster,spec.id);
     auto prev=activeObjects;activeObjects=&live;
-    bool success=runScript(skill.actions.front(),e,live,unitStacks(caster,spec.id));
+    bool success=applyResults(skill,e,caster,live);
     activeObjects=prev;
-    if(success && findLive(live,casterId))
-        counts[casterId][spec.id].next=static_cast<unsigned>(Unsorted::CurrentFrame)+skill.cooldown;
-    return success;
+    return success && finish();
 }
 }

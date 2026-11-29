@@ -260,7 +260,7 @@ Action.Percent=(非零有符号整数百分比或公式)
 Action=ChangeScale
 ; 永久修改移动单位绘制体型的累计值。
 
-Action.Percent=(非零有符号整数百分比)
+Action.Percent=(非零有符号整数百分比或公式)
 ; 以百分比点数增加或减少。
 ; 必填。
 ```
@@ -272,12 +272,12 @@ Action.Percent=(非零有符号整数百分比)
 Action=ChangeProjectileScale
 ; 永久修改后续弹体、爆炸和溅射范围的体型的累计值。
 
-Action.Percent=(非零有符号整数百分比)
+Action.Percent=(非零有符号整数百分比或公式)
 ; 以百分比点数增加或减少。
 ; 必填。
 ```
 
-属性累计值按百分比点数相加，并受[被动属性上下限](../continuous/limits.md)限制。
+例如 `Action.Percent=$(This.Stack * 1.5%)` 在触发时每层增加 1.5 个百分点。小数可以累计，负数可缩小体型。属性累计值按百分比点数相加，并受[被动属性上下限](../continuous/limits.md)限制。
 
 ### 晋升等级
 
@@ -291,12 +291,33 @@ Action.Levels=(整数)
 ; 默认值：1；可填 1 或 2；最高精英。
 ```
 
+### 修改经验值
+
+修改可训练单位的经验值。经验按击杀价值点数计算，每一级所需点数等于目标单位在当前所属方的实际造价乘以 `VeteranRatio`。
+
+```ini
+[被动 ID 或结果节 ID]
+Action=ChangeExperience
+; 增加或扣除目标单位的经验值。
+
+Action.Target=(目标名称)
+; 指定接收经验值变化的单位。
+; 默认值：Self；目标必须可晋升。
+
+Action.Amount=(非零有符号整数或公式)
+; 指定增加或扣除的击杀价值点数，正数增加，负数扣除。
+; 必填；公式结果向零取整，结果为 0 时不生效。
+```
+
+经验最低为零，增加时受全局 `VeteranCap` 限制。跨过门槛可晋升或降级，晋升沿用现有晋升事件。直接授予的点数独立于击杀经验倍率，不增加击杀数或战绩。
+
 ## 单位、乘客与拾取物
 
 这些结果管理单位的生成、变形、所属方与移除。
 
 ### 生成单位
 可以生成一个指定单位，或从一个列表中按对应权重随机抽取单位生成。
+后续结果填写 `Action.Target=Spawned` 即可依次选中这次成功生成的单位，见[多结果](multiple.md)。
 ```ini
 [被动 ID 或结果节 ID]
 Action=SpawnUnit
@@ -568,25 +589,6 @@ Action.Target=(目标名称)
 ; 指定接收者或广播中心单位。
 ; 默认值：Self。
 
-Action.Signal.Range=(整数格数)
-; 0 直接发送；1–128 为局部广播；-1 为全地图。
-; 默认值：0。
-
-Action.Signal.Houses=(所属关系列表)
-; 相对发送者，可填 Self、Allies、Enemies、Neutral、All。
-; 默认值：Self。
-
-Action.Signal.IncludeSelf=(布尔值)
-; 广播时是否包含发送者；直接发送给自身不受此项限制。
-; 默认值：no。
-
-Action.Signal.Target=(单位目标名称)
-; 附带单位，可填 Self、Target、Attacker、Victim；OnSignal 中还可填 Sender。
-; 默认值：无。
-
-Action.Signal.Value=(数字或公式)
-; 发送时计算的数值。
-; 默认值：0。
 ```
 
 发送参数和接收方式详见[自定义信号](../events/signals.md)。
@@ -617,6 +619,7 @@ Action.Function=(函数名)
 [被动 ID 或结果节 ID]
 Action=ReplaceWeapon
 ; 替换本轮射击使用的武器。
+; 可直接配置，或作为 OnBeforeFire 的 RandomActions 列表中的一项。
 
 Action.Weapon=(武器 ID)
 ; 指定已注册的武器。
@@ -632,12 +635,19 @@ Action.Target=(Self)
 ```ini
 [被动 ID 或结果节 ID]
 Action=FireWeapon
-; 向目标单位或位置发射指定武器。
+; 向目标单位或位置发射指定武器，并播放武器的 Report 开火音效（如有配置）。
+; 默认从持有者的主武器炮口发射；武器或脚本可指定发射位置。
 
 Action.Weapon=(武器 ID)
 ; 指定已注册的武器。
 ; 必填。
+
+Action.FireWeapon.TriggerDamagePassives=(布尔值)
+; 允许本次武器命中触发伤害相关的被动，例如目标的受伤反击。
+; 仅用于 OnFire，默认值：yes。填 no 可关闭本次发射对伤害被动的触发。
 ```
+
+其他触发时机发射的武器会阻止伤害被动连锁，例如 `OnTakeDamage` 的反击。
 
 ### 引爆弹头
 
@@ -739,8 +749,8 @@ Action.ForceMove.Mode=(Push、Pull 或 Launch)
 Action=ChronoTeleport
 ; 将支持的地面移动单位传送到可用格子。
 
-Action.Destination=(X,Y 或 Target)
-; Target 取执行动作时事件目标所在的地图格。没有有效的在场目标时，本次动作失败。
+Action.Destination=(X,Y、Target 或 MoveDestination)
+; Target 取事件目标所在格；移动指令或对地攻击指令中取点选格。MoveDestination 取持有者当前移动命令的目的格。执行时无对应目标则本次动作失败。
 ; 填固定坐标时，每个坐标范围：0–511，且必须在可游玩地图内。
 ```
 参数详见[超时空传送](teleport.md)。
@@ -800,3 +810,5 @@ Action.Order=(指令 ID)
 ; 只取消指定 ID 的指令。
 ; 默认值：不限制指令 ID。
 ```
+
+指令注册、区域打击与自动进驻的配置见[特殊行为 → 持续单位指令](../../actsp/orders.md)。

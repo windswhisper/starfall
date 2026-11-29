@@ -25,8 +25,8 @@
   - [持续状态专用条件](passives/events/continuous-state.md)
 - 一次性结果
   - [结果概述](passives/actions/index.md)
-  - [结果目标](passives/events/targets.md)
   - [一次性结果参数](passives/actions/catalog.md)
+  - [结果目标](passives/events/targets.md)
   - [多结果](passives/actions/multiple.md)
   - [随机结果](passives/actions/random.md)
   - [强制位移](passives/actions/force-move.md)

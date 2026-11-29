@@ -26,9 +26,9 @@ DEFINE_HOOK(0x70750B,SF_PassiveTintVoxel,8) {
 DEFINE_HOOK(0x4235D3,SF_PassiveTintBuildingAnim,6) {
     if(passiveTints.empty()) return 0;
     auto anim=R->ESI<AnimClass*>();
-    if(anim->IsBuildingAnim && anim->OwnerObject && anim->OwnerObject->WhatAmI()==AbstractType::Building) {
+    if(auto building=VisualScale::buildingAnimationOwner(anim)) {
         auto source=R->Stack<ConvertClass*>(0x30);
-        R->Stack<ConvertClass*>(0x30,bodyPalette(static_cast<BuildingClass*>(anim->OwnerObject),source,R->EBP<int>()));
+        R->Stack<ConvertClass*>(0x30,bodyPalette(building,source,R->EBP<int>()));
     }
     return 0;
 }
@@ -325,6 +325,11 @@ DEFINE_HOOK(0x6FDD7D,SF_StartFiring,5) {
     auto u=R->ESI<TechnoClass*>(); auto key=R->EBP();shots.erase(key);
     int slot=R->Base<int>(12);
     if(ForceMove::locked(u) || empLocked(u)) return 0x6FDE03;
+    if(!UnitMount::links.empty()) {
+        auto it=UnitMount::links.find(u->UniqueID);
+        if(it!=UnitMount::links.end() && (it->second.holdWhileMoving || it->second.interruptedFrame==Unsorted::CurrentFrame))
+            return 0x6FDE03;
+    }
     if(auto it=UnitOrders::orders.find(u->UniqueID);it!=UnitOrders::orders.end() && !Taunt::targetOf(u) &&
        (!it->second.target || it->second.target!=R->Base<AbstractClass*>(8) || !UnitOrders::fixedPosition(u))) return 0x6FDE03;
     if(auto lock=Taunt::targetOf(u)) {
@@ -348,11 +353,12 @@ DEFINE_HOOK(0x6FDD7D,SF_StartFiring,5) {
                 auto event=eventSnapshot("onbeforefire",u,other,u,other,0);
                 for(const auto& id:ids) {
                     const auto& s=skills.at(id);
-                    if(!meetsState(s,event.state,event.hp,event.maxHp,event.ammo,event.passengers) || !meetsEventFormula(s,event) ||
-                       (!includes(s.houses,"all") && !includes(s.houses,event.relation)) ||
-                       (!includes(s.kinds,"all") && !includes(s.kinds,event.kind))) continue;
-                    auto candidate=WeaponTypeClass::Find(s.actions[0].weapon.c_str());
+                    if(!meetsState(s,event.state,event.hp,event.maxHp,event.ammo,event.passengers) || !meetsEventFormula(s,event,u) ||
+                       !matchesEventTarget(s,event)) continue;
                     volleyWeapons[u->UniqueID]={slot,nullptr,static_cast<unsigned>(Unsorted::CurrentFrame)};
+                    const size_t index=s.randomActionCount?drawRandomAction(s):0;
+                    if(index>=s.actions.size()) break;
+                    auto candidate=WeaponTypeClass::Find(s.actions[index].weapon.c_str());
                     if(!candidate || !candidate->Projectile || !candidate->Warhead || candidate->NeverUse) break;
                     volleyWeapons[u->UniqueID].replacement=candidate;
                     bool air=other && other->IsInAir();

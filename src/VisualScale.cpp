@@ -61,6 +61,39 @@ static int projectileRaster(DWORD id) {
     auto it=projectiles.find(id);
     return it==projectiles.end()?100:rasterPercent(it->second);
 }
+// Array indices survive across draws without retaining pointers to destroyed buildings.
+// Recheck the actual slot in case the array moved or the building changed animations.
+struct BuildingAnimSlotIndex {int building,slot;};
+static std::map<DWORD,BuildingAnimSlotIndex> buildingAnimSlots;
+BuildingClass* buildingAnimationOwner(AnimClass* anim) {
+    if(!anim->IsBuildingAnim) return nullptr;
+    if(anim->OwnerObject && anim->OwnerObject->WhatAmI()==AbstractType::Building)
+        return static_cast<BuildingClass*>(anim->OwnerObject);
+    auto& buildings=BuildingClass::Array;
+    auto cached=buildingAnimSlots.find(anim->UniqueID);
+    if(cached!=buildingAnimSlots.end()) {
+        const auto [index,slot]=cached->second;
+        if(index<buildings.Count && buildings.Items[index]->Anims[slot]==anim)
+            return buildings.Items[index];
+        buildingAnimSlots.erase(cached);
+    }
+    // Most components occupy their host's cell. Verify the slot because an
+    // offset component may land on a neighbouring building's foundation.
+    if(auto cell=anim->GetCell()) if(auto host=cell->GetBuilding()) {
+        auto& slots=host->Anims;
+        if(std::find(std::begin(slots),std::end(slots),anim)!=std::end(slots)) return host;
+    }
+    for(int i=0;i<buildings.Count;++i) {
+        auto building=buildings.Items[i];
+        auto& slots=building->Anims;
+        auto slot=std::find(std::begin(slots),std::end(slots),anim);
+        if(slot!=std::end(slots)) {
+            buildingAnimSlots.emplace(anim->UniqueID,BuildingAnimSlotIndex{i,static_cast<int>(slot-std::begin(slots))});
+            return building;
+        }
+    }
+    return nullptr;
+}
 static int animationPercent(ObjectClass* object) {
     auto id=object->UniqueID;
     if(auto it=attachedAnims.find(id);it!=attachedAnims.end()) return percent(it->second);
@@ -69,13 +102,7 @@ static int animationPercent(ObjectClass* object) {
         auto anim=static_cast<AnimClass*>(object);
         if(anim->IsBuildingAnim) {
             if(anim->OwnerObject) return percent(anim->OwnerObject->UniqueID);
-            // Native building animations live in their building's slot array,
-            // often without OwnerObject. Resolve once, also after a save load.
-            for(auto building:BuildingClass::Array)
-                for(auto slot:building->Anims) if(slot==anim) {
-                    attachedAnims[id]=building->UniqueID;
-                    return percent(building->UniqueID);
-                }
+            if(auto building=buildingAnimationOwner(anim)) return percent(building->UniqueID);
         }
     } else if(object->WhatAmI()==AbstractType::Building) return percent(id);
     return 100;
@@ -226,7 +253,7 @@ SHPStruct* framePair(SHPStruct* source,int index,int scale,bool cleanBody=false)
     return reinterpret_cast<SHPStruct*>(cached->second.data());
 }
 }
-void clearSprites() { sprites.clear();cacheBytes=0;placementScales.clear(); }
+void clearSprites() { sprites.clear();cacheBytes=0;placementScales.clear();buildingAnimSlots.clear(); }
 }
 
 // Phobos draws its placement ghost directly through CC_Draw_Shape, before the
@@ -331,6 +358,7 @@ DEFINE_HOOK(0x4228EB, SF_ExplosionDestroyed, 6) {
     auto id=R->ESI<ObjectClass*>()->UniqueID;
     VisualScale::explosions.erase(id);
     VisualScale::attachedAnims.erase(id);
+    VisualScale::buildingAnimSlots.erase(id);
     return 0;
 }
 

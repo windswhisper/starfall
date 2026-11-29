@@ -21,6 +21,20 @@ template<class T> T* place(TechnoTypeClass* type,HouseClass* house,short x,short
     return u;
 }
 }
+namespace {
+void checkDamageLookup(TechnoClass* victim, TechnoClass* attacker, const string& callback, bool needsArea) {
+    const auto& skill=skills.at("damagescript");
+    auto& module=scriptModules.at(skill.actions.front().script);
+    int damage=20;
+    auto event=eventSnapshot("onbeforetakedamage",victim,attacker,attacker,victim,damage);
+    ScriptActions::Frame frame{skill,event,nullptr,1,&damage};
+    ScriptRuntime::Call call{&module,nullptr,&callback,ScriptActions::invoke,&frame};
+    string error;
+    check(ScriptRuntime::run(call,error) && frame.changed && damage==19,callback.c_str());
+    check(frame.nearbySnapshot.has_value()==needsArea,"world snapshot only for area query");
+}
+}
+
 DEFINE_HOOK(0x6FF66C,SF_TestLuaOrderShot,6) {
     auto firer=R->ESI<TechnoClass*>();
     if(orderTank && firer->UniqueID==orderTank && firer->Target) {
@@ -84,6 +98,10 @@ DEFINE_HOOK(0x55B4EB,SF_TestLuaSkills,5) {
         params["points"]=std::to_string(Research::balance(human->ArrayIndex));
         params["enemycredits"]=std::to_string(foe->Available_Money());
         params["enemypoints"]=std::to_string(Research::balance(foe->ArrayIndex));
+        checkDamageLookup(nearTank,enemy,"damageOnly",false);
+        checkDamageLookup(nearTank,enemy,"damageParticipants",false);
+        checkDamageLookup(nearTank,nullptr,"damageParticipants",false);
+        checkDamageLookup(nearTank,enemy,"damageArea",true);
         check(adjustPendingDamage("onbeforedealdamage",nearTank,enemy,nearTank,enemy,31)==15,"synchronous damage");
         capture("ontakedamage",nearTank,enemy,enemy,nearTank,1);dispatch();
         std::ifstream log("Starfall.log");string errors((std::istreambuf_iterator<char>(log)),{});

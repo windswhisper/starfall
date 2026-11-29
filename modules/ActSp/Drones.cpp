@@ -29,6 +29,8 @@ struct Rules {
     GroundGuards::Config ground;
 };
 std::map<const TechnoTypeClass*,Rules> profiles;
+int checkedGuardTypes=0;
+bool groundGuardsConfigured=false;
 
 std::string field(const char* type,const char* key,const char* fallback="") {
     char value[96]{};
@@ -86,8 +88,7 @@ Rules readRules(const char* type) {
     }
     return rules;
 }
-const Rules& rulesFor(TechnoClass* owner) {
-    auto type=owner->GetTechnoType();
+const Rules& rulesFor(const TechnoTypeClass* type) {
     auto [it,added]=profiles.try_emplace(type);
     if(added) it->second=readRules(type->ID);
     return it->second;
@@ -98,7 +99,7 @@ BuildingClass* dockHost(SpawnManagerClass* manager,AircraftClass* child) {
     if(!host || !host->IsAlive || host->Health<=0 || host->InLimbo || !host->IsOnMap || !CCINIClass::INI_Rules ||
        !child || !child->IsAlive || child->Health<=0 || child->IsCrashing || child->SpawnOwner!=host || child->Owner!=host->Owner ||
        child->Type->MissileSpawn || host->Type->NumberOfDocks<=0 || child->Type->Dock.FindItemIndex(host->Type)<0 ||
-       !rulesFor(host).useBuildingDocks) return nullptr;
+       !rulesFor(host->Type).useBuildingDocks) return nullptr;
     return host;
 }
 
@@ -149,7 +150,7 @@ const Rules* profile(SpawnManagerClass* manager,int slot) {
        child->Owner!=owner->Owner || !owner->IsAlive || !owner->IsOnMap || owner->InLimbo || owner->Transporter)
         return nullptr;
     if(!CCINIClass::INI_Rules) return nullptr;
-    const auto& rules=rulesFor(owner);
+    const auto& rules=rulesFor(owner->GetTechnoType());
     if(rules.mode==Mode::Native || owner->Deactivated || owner->IsUnderEMP() ||
        owner->IsBeingWarpedOut() || owner->CurrentMission==Mission::Selling ||
        (owner->WhatAmI()==AbstractType::Building && !owner->IsPowerOnline())) return nullptr;
@@ -252,10 +253,23 @@ bool patrol(AircraftClass* child,CellClass* point,int guardRange) {
 }
 }
 
-void GuardPoints::clearProfiles() { profiles.clear(); }
+void GuardPoints::clearProfiles() {
+    profiles.clear();
+    checkedGuardTypes=0;
+    groundGuardsConfigured=false;
+}
+bool GroundGuards::anyConfigured() {
+    if(!CCINIClass::INI_Rules) return false;
+    const auto& types=BuildingTypeClass::Array;
+    while(!groundGuardsConfigured && checkedGuardTypes<types.Count) {
+        const auto type=types.Items[checkedGuardTypes++];
+        if(type && rulesFor(type).ground.type) groundGuardsConfigured=true;
+    }
+    return groundGuardsConfigured;
+}
 const GroundGuards::Config* GroundGuards::config(BuildingClass* building) {
     if(!CCINIClass::INI_Rules || building->SpawnManager) return nullptr;
-    const auto& ground=rulesFor(building).ground;
+    const auto& ground=rulesFor(building->Type).ground;
     return ground.type?&ground:nullptr;
 }
 bool GuardPoints::eligible(TechnoClass* owner) {
@@ -264,7 +278,7 @@ bool GuardPoints::eligible(TechnoClass* owner) {
     auto manager=owner->SpawnManager;
     if(!manager) return owner->WhatAmI()==AbstractType::Building && GroundGuards::config(static_cast<BuildingClass*>(owner));
     return manager->Owner==owner && manager->SpawnCount>0 && manager->SpawnType && !manager->SpawnType->MissileSpawn &&
-           rulesFor(owner).mode==Mode::Guard;
+           rulesFor(owner->GetTechnoType()).mode==Mode::Guard;
 }
 
 // Only relax the absent-target gate. Native launch timing, placement and node setup follow.

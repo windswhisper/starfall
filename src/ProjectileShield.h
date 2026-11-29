@@ -9,6 +9,8 @@ class WarheadTypeClass;
 class WeaponTypeClass;
 
 namespace ProjectileShield {
+inline constexpr int maxRadiusCells=8;
+inline constexpr int maxHeightOffsetCells=8;
 struct Rules {
     double radius=0; // map cells, in all three dimensions
     double heightOffset=0; // map cells above the holder's world position
@@ -18,6 +20,7 @@ struct Rules {
 struct Provider { TechnoClass* unit; Rules rules; };
 inline std::vector<Provider> active;
 inline bool configured=false;
+void clear();
 void forget(TechnoClass* unit);
 struct Hit {
     TechnoClass* guard=nullptr;

@@ -59,3 +59,8 @@ Action.ForceMove.AffectsIronCurtain=(布尔值)
 ```
 
 水平位移或高度至少有一项有效且非零。位移过程更新实际水平坐标；高度达到阈值后使用防空目标规则，下降到阈值以下恢复地面目标。忽略碰撞时落地可能碾压单位，撞到建筑或落在不可通行地形也可能导致死亡。
+
+示例中的狂兽人命中并造成伤害后，会把目标向外击飞。水平击退距离为 2 格，最高抬升 1 格。
+
+![命中击飞：狂兽人将命中的目标击飞](../media/brute-knockback.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#BRUTE,SFDemo_BruteKnockback)

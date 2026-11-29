@@ -2,7 +2,8 @@
 
 [返回目录](../../index.md)
 
-每项被动选择一种 `Trigger`。以下各项是可选值，并非同时填写。
+每项被动选择一种 `Trigger`。以在指定的时机做出响应行为。
+以下各项是可选值，不可同时填写。
 
 ```ini
 [被动 ID]
@@ -15,6 +16,12 @@ Trigger=OnKill
 
 Trigger=OnDeath
 ; 持有者死亡时触发一次；事件对方是击杀者，可能不存在。
+
+Trigger=OnMoveOrder
+; 持有者收到移动指令时触发一次。Event.Distance 为下令时到指令目的格的水平距离。
+
+Trigger=OnAttackOrder
+; 持有者收到攻击指令时触发一次。攻击单位时 Target 为该单位；强制攻击地面时只记录点选格。
 
 Trigger=OnFire
 ; 标准武器实际发射时；连发的每一发分别判定。
@@ -48,10 +55,15 @@ Trigger=OnBuilt
 ```ini
 [被动 ID]
 Trigger=OnBeforeFire
-; 标准一轮射击的第一发之前触发；仅支持 ReplaceWeapon 结果。
+; 在标准射击的第一发之前选择本轮使用的武器，仅支持 ReplaceWeapon。
 ```
 
-`OnBeforeFire` 必须使用单个 `ReplaceWeapon`，并指定 `Action.Weapon`；不支持结果列表和非默认计数、概率、冷却、触发上限或触发动画。替换武器无法攻击时回退原武器。
+可直接填写一个 `ReplaceWeapon`，也可用 [随机结果](../actions/random.md) 按权重选择。随机列表中的每一项都须为 `ReplaceWeapon`，并指定 `Action.Weapon`。每轮只抽一次，后续连发沿用同一把武器。抽中的武器无法攻击当前目标时，本轮使用原武器。
+
+`RandomActions.Count` 只接受 `1`。触发计数、概率、冷却、触发上限和最小伤害需使用默认值。`Actions`、`TriggerAnim` 和 `TriggerSound` 不适用于此触发时机。
+
+![百变武器：多功能步兵车在开火前随机替换武器](../media/ifv-random-weapon.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#FV,SFDemo_IFVRandomWeapon,sfdemo_ifvmachinegun,sfdemo_ifvmissile,sfdemo_ifvlaser,sfdemo_ifvbolt)
 
 ## 伤害触发
 
@@ -73,6 +85,11 @@ Trigger=OnTakeDamage
 ```
 
 伤害拦截按攻击方 `OnBeforeDealDamage`、受害方 `OnBeforeTakeDamage`、扣血、实际损血事件的顺序执行。拦截阶段只允许 `SetDamage`、`BlockDamage` 和使用拦截接口的 `RunScript`；不能通过延迟事件修改已经发生的伤害。
+
+![临时护盾：超时空采矿车抵挡一次伤害](../media/temporary-shield.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#Animations,CMIN,SFDemo_MirageShield)
+
+护盾动画使用示例目录下的 `hxshield.shp` 和 `hxshblk.shp`，并需要加载[美术配置](../../../../examples/Passive&Active/example_art_1.ini)。
 
 ## 自定义信号
 
@@ -97,6 +114,9 @@ Interval=(正整数帧)
 ```
 
 持有者符合条件且在地图上时，按 `Interval` 指定的帧数定时触发。
+
+![定时产钱：奴隶定时为所有者增加资金](../media/interval-credits.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#SLAV,SFDemo_ProductTimer)
 
 ## 持续状态
 

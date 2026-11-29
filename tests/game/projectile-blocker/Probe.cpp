@@ -1,4 +1,6 @@
 #include "../../../src/Starfall.cpp"
+#include "../../../modules/ActSp/ProjectileShieldGrid.h"
+#include <chrono>
 #include <fstream>
 
 namespace BlockerTest {
@@ -119,6 +121,7 @@ void launch(const char* id,AbstractClass* destination,CoordStruct from,BulletVel
     if(weapon->Projectile==BulletTypeClass::Find("PBMissile")) missileID=b->UniqueID;
     check(b->MoveTo(from,velocity),id);
 }
+#include "ShieldGridCheck.inc"
 }
 DEFINE_HOOK(0x54FE60,ObserveShieldLaser,6) {
     BlockerTest::lastLaser=R->ECX<LaserDrawClass*>();
@@ -267,6 +270,11 @@ DEFINE_HOOK(0x55B4EB,CheckProjectileBlocker,5) {
         }
     }
     if(stage==8 && f==started+2) {
+        check(skills.contains("maxradiusshield") && skills.at("maxradiusshield").shield.radius==8 &&
+              !skills.contains("oversizedshield"),"shield radius accepts 8 cells and rejects 8.01");
+        check(skills.at("maxradiusshield").shield.heightOffset==8 && skills.contains("minheightshield") &&
+              skills.at("minheightshield").shield.heightOffset==-8 && !skills.contains("toohighshield") &&
+              !skills.contains("toolowshield"),"shield height accepts both endpoints and rejects offsets beyond them");
         check(!skills.contains("invalidshield") && ProjectileShield::configured &&
             std::any_of(ProjectileShield::active.begin(),ProjectileShield::active.end(),[](const auto& p){
                 return p.unit==guard && p.rules.radius==2 && p.rules.heightOffset==0.25 &&
@@ -282,6 +290,7 @@ DEFINE_HOOK(0x55B4EB,CheckProjectileBlocker,5) {
             !ProjectileShield::first(probe,center,right).guard,"crossing enters shield and outgoing shot passes");
         left.Z+=513;right.Z+=513;
         check(!ProjectileShield::first(probe,left,right).guard,"overhead shot clears sphere");
+        checkShieldGrid(probe);
         probe->UnInit();
         weapon->Warhead->CellSpread=2.5f;
         splashHP=bystander->Health;

@@ -1,4 +1,6 @@
 #include "../../../src/Starfall.cpp"
+#include <DisplayClass.h>
+#include <WWKeyboardClass.h>
 
 namespace {
 void check(bool success,const char* label) {
@@ -10,6 +12,40 @@ TechnoClass* place(TechnoTypeClass* type,HouseClass* owner,CellStruct p) {
     auto cell=MapClass::Instance.TryGetCellAt(p);
     check(u && cell && u->Unlimbo(cell->GetCoordsWithBridge(),DirType::North),"place fixture");
     return u;
+}
+void checkMoveDestination(HouseClass* owner) {
+    auto tank=UnitTypeClass::Find("MTNK");
+    auto mover=static_cast<UnitClass*>(place(tank,owner,{70,82}));
+    auto aim=place(tank,owner,{72,82});
+    auto& map=MapClass::Instance;
+    auto order=[&](CellStruct cell) {
+        mover->SetDestination(map.GetCellAt(cell),true);
+        mover->ForceMission(Mission::Move);
+    };
+    auto fireInterval=[&]() {capture("oninterval",mover,aim,mover,aim,0);};
+    check(skills.contains("warptomovegoal"),"movement destination rule parsed");
+    grantToUnit(mover,PassiveGrant{{"warptomovegoal"},-1});
+    const auto& skill=skills.at("warptomovegoal");
+    auto origin=mover->GetMapCoords();
+    order({73,86});
+    auto distance=moveDistance(skill.conditionFormula,mover);
+    check(distance && std::abs(*distance-5.0)<0.01,"horizontal distance to movement destination");
+    fireInterval();dispatch();
+    check(mover->GetMapCoords()==origin,"short move skips teleport");
+    order({87,82});
+    fireInterval();
+    mover->ForceMission(Mission::Guard);
+    dispatch();
+    auto e=eventSnapshot("oninterval",mover,aim,mover,aim,0);
+    Objects objects{{mover->UniqueID,mover},{aim->UniqueID,aim}};
+    check(!moveDistance(skill.conditionFormula,mover) && mover->GetMapCoords()==origin &&
+        !apply(skill.actions.front(),e,mover,objects,1),"canceled move ignores stale destination and aim");
+    order({87,82});
+    fireInterval();
+    const CellStruct revised{90,80};
+    order(revised);
+    dispatch();
+    check(mover->GetMapCoords()==revised,"teleport follows revised move order");
 }
 void checkObjectDestinations(HouseClass* owner) {
     const CellStruct center{70,74};
@@ -46,17 +82,77 @@ void checkObjectDestinations(HouseClass* owner) {
     check(run("ejecttounit",ejectee) && flightNear(ejectee),"unit ejects toward event target");
     check(run("passengerstounit",carrier) && flightNear(passenger),"passengers eject toward event target");
 }
+const CellStruct island{84,90};
+UnitClass* orderTester=nullptr;
+bool forceFireHeld=false;
+void startOrderTest(HouseClass* house) {
+    check(skills.contains("orderwarp") && skills.contains("attackmark"),"parsed order triggers");
+    orderTester=static_cast<UnitClass*>(place(UnitTypeClass::Find("MTNK"),house,{66,90}));
+    orderTester->Health=orderTester->EstimatedHealth=20000;
+    auto enemy=place(UnitTypeClass::Find("HTNK"),HouseClass::FindByPlayerAt(HouseClass::PlayerAtB),{64,90});
+    grantToUnit(orderTester,PassiveGrant{{"orderwarp","attackmark"},-1});
+    auto attack=[&](TargetClass target) {
+        EventClass command(house->ArrayIndex,TargetClass(orderTester),Mission::Attack,target,TargetClass{},TargetClass{});
+        command.IsExecuted=false;
+        reinterpret_cast<void(__thiscall*)(EventClass*)>(0x4C6CB0)(&command);
+    };
+    auto count=[&]() {return std::count_if(pending.begin(),pending.end(),[](const Event& e){return e.trigger=="onattackorder";});};
+    auto before=count();
+    attack(TargetClass(enemy));
+    check(count()==before+1 && pending.back().victim==enemy->UniqueID && pending.back().hasImpact,"attack order captures unit once");
+    CellStruct ground{60,90};
+    attack(TargetClass(ground));
+    check(count()==before+2 && !pending.back().victim && CellClass::Coord2Cell(pending.back().impact)==ground,"force attack captures ground once");
+    dispatch();
+    for(short dy=-1;dy<=1;++dy) for(short dx=-1;dx<=1;++dx) if(dx || dy)
+        place(BuildingTypeClass::Find("GAPILL"),house,{short(island.X+dx),short(island.Y+dy)});
+    MapClass::Instance.Update_Pathfinding_1();
+    ObjectClass::CurrentObjects.Clear();orderTester->Select();
+    auto cell=MapClass::Instance.GetCellAt(island);
+    DisplayClass::Instance.LeftMouseButtonUp(cell->GetCoordsWithBridge(),island,nullptr,Action::Move,0);
+}
+}
+DEFINE_HOOK(0x53EC90,SF_TestOrderForceFireKey,5) {
+    if(!forceFireHeld || R->ECX<int>()!=(GameOptionsClass::Instance.KeyForceFire1&0xff)) return 0;
+    R->EAX(0x8000);
+    return 0x53ECA0;
 }
 DEFINE_HOOK(0x55B4EB,SF_TestChronoTeleport,5) {
     if(GetFileAttributesA("Starfall.test")==INVALID_FILE_ATTRIBUTES) return 0;
     int f=Unsorted::CurrentFrame;
     auto house=HouseClass::CurrentPlayer;
     bool loading=GetFileAttributesA("reload.flag")!=INVALID_FILE_ATTRIBUTES;
+    if(!loading && f==35) startOrderTest(house);
+    if(!loading && f==65) check(orderTester && orderTester->GetMapCoords()==island,"map click teleports into enclosed unreachable cell");
+    if(!loading && f==66) {
+        CellStruct clicked{62,89},nearby{83,92};
+        check(orderTester->CellClickedAction(Action::Move,&clicked,&nearby,false),"native order accepts different cell arguments");
+    }
+    if(!loading && f==95) check(orderTester->GetMapCoords()==CellStruct{62,89},"split cell order retains clicked cell");
+    if(!loading && f==96) {
+        auto opponent=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
+        auto enemy=place(UnitTypeClass::Find("HTNK"),opponent,{64,86});
+        enemy->Health=enemy->EstimatedHealth=10000;
+        check(orderTester->ObjectClickedAction(Action::Attack,enemy,false),"native click attacks unit");
+    }
+    if(!loading && f==130) {
+        check(triggerTotals[orderTester->UniqueID]["attackmark"]==3,"one attack event despite native firing");
+        CellStruct ground{61,86};
+        forceFireHeld=true;
+        auto action=orderTester->MouseOverCell(&ground);
+        check(action==Action::Attack,"native force-fire cursor");
+        DisplayClass::Instance.LeftMouseButtonUp(MapClass::Instance.GetCellAt(ground)->GetCoords(),ground,nullptr,action,0);
+        forceFireHeld=false;
+    }
+    if(!loading && f==170) {
+        check(triggerTotals[orderTester->UniqueID]["attackmark"]==4,"one attack event for native ground click");
+    }
     if(f==20 && !loading) {
         Research::ensureReady();
         check(skills.contains("fixedwarp") && skills.contains("scriptwarp") &&
               !skills.contains("badcoordinates") && !skills.contains("badradius"),"config validation");
         checkObjectDestinations(house);
+        checkMoveDestination(house);
         auto carrier=static_cast<UnitClass*>(place(UnitTypeClass::Find("BFRT"),house,{46,72}));
         auto peer=place(UnitTypeClass::Find("MTNK"),house,{49,74});
         auto passenger=static_cast<FootClass*>(InfantryTypeClass::Find("E1")->CreateObject(house));

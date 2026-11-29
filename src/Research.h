@@ -167,6 +167,7 @@ extern bool mixedRarityPool;
 extern bool announceSelection;
 extern std::map<int,unsigned> refreshedSlots;
 bool slotUsed(int house,int slot);
+unsigned refreshableSlots(int house,const char* country);
 bool canRefresh(int house,const char* country,int slot);
 bool refresh(int house,const char* country,int slot,int expected);
 constexpr int price=100;

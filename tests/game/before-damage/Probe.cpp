@@ -73,7 +73,6 @@ DEFINE_HOOK(0x55B4EB,SF_TestBeforeDamage,5) {
         check(hit(targetFormula,enemy,80)==1,"attacker health formula");
         auto stacked=friendly[9];
         grantToUnit(stacked,PassiveGrant{{"stackdamage"},-1});
-        passiveStacks[stacked->UniqueID]["stackdamage"]=1;
         check(hit(stacked,enemy,80)==baseline/2,"stack damage formula");
         auto type=BuildingTypeClass::Find("GAPOWR");
         auto building=type?static_cast<BuildingClass*>(type->CreateObject(human)):nullptr;

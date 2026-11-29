@@ -333,6 +333,11 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiplayer,5) {
                   "placed network garrison target");
             target->Deactivate();
             targetHealth=target->Health;
+            guard->Type->CanPassiveAquire=true;
+        }
+        if(frame==835) {
+            check(guard->Target==target && target->Health<targetHealth,"both peers acquired and hit the garrison target before any attack order");
+            targetHealth=target->Health;
             if(HouseClass::CurrentPlayer==players[0]) {
                 const auto action=bunker->MouseOverObject(target,true);
                 check(action==Action::Attack && bunker->ObjectClickedAction(action,target,false),"owner issued garrison attack in building type bonus range");

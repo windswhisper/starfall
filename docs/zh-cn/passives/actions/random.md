@@ -22,3 +22,5 @@ RandomActions.Count=(整数)
 ```
 
 抽中的结果执行失败时不重新抽取。至少一个结果成功即可触发冷却。
+
+[开火前替换武器](../events/triggers.md#开火前替换武器)也可使用 `RandomActions`。每项须为 `ReplaceWeapon`，`RandomActions.Count` 只接受 `1`。抽中的武器无法攻击当前目标时，该轮使用原武器。

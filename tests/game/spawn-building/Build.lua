@@ -8,6 +8,8 @@ return {
             BuildingType="GAPOWR", Target=site, SearchRadius=0,
         }))
         assert(ctx:runAction("BuildResult", {Target=site}))
+        assert(ctx:action("SpawnUnit", {UnitType="MTNK", Target={x=92,y=78}}))
+        assert(ctx:action("Promote", {Target="Spawned", Levels=2}))
         ctx.state.done = 1
     end,
 }

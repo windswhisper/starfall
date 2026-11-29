@@ -1,4 +1,5 @@
 #include "Piercing.h"
+#include "PiercingTargets.h"
 #include "ProjectileScript.h"
 #include "EntityWalls.h"
 #include "../../src/ConfigText.h"
@@ -20,6 +21,7 @@
 #include <vector>
 
 namespace Piercing {
+using Targets::coverage;
 namespace {
 struct Rules {bool enabled=false; int life=0; double radius=0,falloff=1,floor=0; WarheadTypeClass* endWarhead=nullptr;};
 struct Flight {
@@ -111,8 +113,15 @@ double firstContact(TechnoClass* unit,Point from,Point delta,double radius) {
 }
 }
 
-void reset() { types.clear();flights.clear(); }
-void forget(DWORD id) { flights.erase(id); }
+void reset() { types.clear();flights.clear();coverage={}; }
+void forget(DWORD id) {
+    if(flights.erase(id) && flights.empty()) coverage={};
+}
+bool trackingTargets() {return coverage.active;}
+void targetMoved(DWORD id) {if(coverage.active) coverage.dirty.insert(id);}
+void targetRemoved(DWORD id) {
+    if(coverage.active) {coverage.dirty.erase(id);coverage.offGrid.erase(id);}
+}
 bool enabled(BulletTypeClass* type) { return type && rules(type).enabled; }
 void startScripted(BulletClass* bullet,int scriptLife) {
     if(!enabled(bullet->Type)) return;
@@ -136,6 +145,7 @@ double interceptionFactor(BulletClass* bullet,DWORD target) {
 }
 
 void sweep(BulletClass* bullet,const CoordStruct& next,double stop,TechnoClass* blocker) {
+    if(stop<=0) return;
     auto& flight=flights.at(bullet->UniqueID);
     const auto& s=rules(bullet->Type);
     auto house=EntityWalls::firingHouse(bullet);
@@ -148,11 +158,11 @@ void sweep(BulletClass* bullet,const CoordStruct& next,double stop,TechnoClass* 
     Point start{double(p.X),double(p.Y),double(p.Z)},delta{double(next.X)-p.X,double(next.Y)-p.Y,double(next.Z)-p.Z};
     struct Candidate { double time; DWORD id; TargetClass ref; };
     std::vector<Candidate> targets;
-    for(auto u:TechnoClass::Array) {
-        if(!u || u==blocker || !u->IsOnMap || u->InLimbo || flight.hit.contains(u->UniqueID)) continue;
+    Targets::visitTargets(start,delta,std::min(stop,1.0),s.radius,[&](TechnoClass* u) {
+        if(u==bullet->Owner || u==blocker || !u->IsOnMap || u->InLimbo || flight.hit.contains(u->UniqueID)) return;
         double t=firstContact(u,start,delta,s.radius);
         if(t<=1 && t<stop && eligible(u)) targets.push_back({t,u->UniqueID,TargetClass(u)});
-    }
+    });
     std::sort(targets.begin(),targets.end(),[](const auto& a,const auto& b){return a.time==b.time?a.id<b.id:a.time<b.time;});
     for(auto& hit:targets) {
         auto u=hit.ref.As_Techno();

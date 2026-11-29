@@ -67,6 +67,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestBeforeFireFrame,5) {
     check(replacement && skills.contains("beforereplace") && skills.contains("beforefallback") &&
         skills.contains("beforerange") && !skills.contains("badbefore"),"config");
     if(frame==22 && !loading) {
+        auto ini=CCINIClass::INI_Rules;
+        auto virusUnit=ini->GetSection("VIRUS");
+        auto virusWarhead=ini->GetSection("Virus");
+        check(virusUnit && virusWarhead && virusUnit!=virusWarhead &&
+              !strcmp(rulesName("VIRUS"),"VIRUS") && !strcmp(rulesName("Virus"),"Virus"),
+              "case-distinct native sections retain their names");
+        check(!skills.contains("badbeforerandomcount") && !skills.contains("badbeforerandomaction"),
+              "invalid random weapon lists rejected");
         check(replacement->Burst==3,"burst fixture");
         grantToUnit(tank,PassiveGrant{{"beforereplace","firereward"},-1});
         grantToUnit(peer,PassiveGrant{{"beforefallback"},-1});
@@ -89,6 +97,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestBeforeFireFrame,5) {
         for(auto [weapon,index]:shotsPeer) log<<"peer "<<weapon<<" burst "<<index<<"\n";}
         {std::ofstream log("before-fire.log",std::ios::app);for(auto [weapon,index]:shotsAfterRemoval) log<<"after "<<weapon<<" burst "<<index<<"\n";}
         check(shotsShooter.size()>=3 && std::any_of(shotsShooter.begin(),shotsShooter.end(),[](const auto& shot){return !_stricmp(shot.first.c_str(),"120mm");}),"replacement fired");
+        check(!shotsShooter.empty() && shotsShooter.front().first=="120mm","weighted random replacement skips zero weight");
         check(std::any_of(shotsShooter.begin(),shotsShooter.end(),[](const auto& shot){return !_stricmp(shot.first.c_str(),"120mm") && shot.second>0;}),"burst maintained");
         check(shotsAfterRemoval.size()>=2 && !_stricmp(shotsAfterRemoval[0].first.c_str(),"120mm") && !_stricmp(shotsAfterRemoval[1].first.c_str(),"120mm"),"remaining burst retained");
         auto fallback=std::find_if(shotsAfterRemoval.begin(),shotsAfterRemoval.end(),[](const auto& shot){return !_stricmp(shot.first.c_str(),"105mm");});

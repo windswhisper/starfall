@@ -7,7 +7,9 @@
 #include <CellClass.h>
 #include <HouseClass.h>
 #include <TacticalClass.h>
+#include <algorithm>
 #include <unordered_map>
+#include <vector>
 
 namespace ArtSp::TipsLabel {
 namespace {
@@ -16,6 +18,49 @@ struct Label {
     std::unique_ptr<BSurface,GameDeleter> image;
 };
 std::unordered_map<TechnoTypeClass*,Label> labels;
+struct LabeledUnit {
+    TechnoClass* unit;
+    TechnoTypeClass* type;
+    Label* label;
+};
+std::vector<LabeledUnit> candidates;
+// The constructor runs before the concrete type is ready. Resolve changes at
+// draw time, when creation, conversion and deferred destruction have finished.
+enum class Change { Refresh, Remove };
+std::unordered_map<TechnoClass*,Change> changes;
+bool rebuild=false;
+
+Label* labelFor(TechnoTypeClass* type) {
+    auto it=labels.find(type);
+    return it==labels.end() ? nullptr : &it->second;
+}
+
+void updateCandidates() {
+    if(rebuild) {
+        for(auto unit:TechnoClass::Array) {
+            if(!unit) continue;
+            auto type=unit->GetTechnoType();
+            if(auto label=labelFor(type)) candidates.push_back({unit,type,label});
+        }
+        rebuild=false;
+        return;
+    }
+    if(changes.empty()) return;
+    std::erase_if(candidates,[](const LabeledUnit& entry){return changes.contains(entry.unit);});
+    const auto previousSize=candidates.size();
+    for(auto [unit,change]:changes) {
+        if(change==Change::Remove) continue;
+        auto type=unit->GetTechnoType();
+        if(auto label=labelFor(type)) candidates.push_back({unit,type,label});
+    }
+    changes.clear();
+    if(candidates.size()>previousSize) {
+        auto byCreation=[](const LabeledUnit& a,const LabeledUnit& b){return a.unit->UniqueID<b.unit->UniqueID;};
+        auto added=candidates.begin()+previousSize;
+        std::sort(added,candidates.end(),byCreation);
+        if(previousSize && byCreation(*added,*(added-1))) std::stable_sort(candidates.begin(),candidates.end(),byCreation);
+    }
+}
 
 bool visible(TechnoClass* unit,HouseClass* viewer) {
     auto cell=unit->GetCell();
@@ -59,32 +104,43 @@ void paint(Label& label,Point2D anchor,DSurface* target,int width,int height) {
 }
 }
 
-void clear() {labels.clear();}
+void clear() {
+    candidates.clear();
+    changes.clear();
+    labels.clear();
+    rebuild=false;
+}
+void refresh(TechnoClass* unit) {
+    if(!labels.empty() && !rebuild) changes[unit]=Change::Refresh;
+}
+void forget(TechnoClass* unit) {
+    if(!labels.empty() && !rebuild) changes[unit]=Change::Remove;
+}
 void readRules() {
     clear();
     for(auto type:TechnoTypeClass::Array) {
-        auto raw=PassiveRules::readRaw(type->ID,"TipsLabel");
+        auto raw=PassiveRules::readLiteral(type->ID,"TipsLabel");
         if(auto section=ActionSequence::mapFields.find(ConfigText::lower(type->ID));section!=ActionSequence::mapFields.end()) {
             if(auto field=section->second.find("tipslabel");field!=section->second.end()) raw=field->second;
         }
         auto text=ConfigText::displayText(raw);
         if(!text.empty()) labels[type].text=std::move(text);
     }
+    rebuild=!labels.empty();
 }
 void draw() {
     auto surface=DSurface::Temp;
     auto tactical=TacticalClass::Instance;
     auto viewer=HouseClass::CurrentPlayer;
     if(labels.empty() || !surface || !tactical || !viewer) return;
+    updateCandidates();
+    if(candidates.empty()) return;
     const int width=std::min(surface->GetWidth(),DSurface::ViewBounds.Width);
     const int height=std::min(surface->GetHeight(),DSurface::ViewBounds.Height);
-    for(auto unit:TechnoClass::Array) {
-        if(!unit || !unit->IsAlive || unit->Health<=0 || !unit->IsOnMap || unit->InLimbo || unit->Transporter || unit->Absorbed) continue;
-        auto type=unit->GetTechnoType();
-        auto it=labels.find(type);
-        if(it==labels.end() || type->Invisible) continue;
+    for(auto [unit,type,label]:candidates) {
+        if(!unit->IsAlive || unit->Health<=0 || !unit->IsOnMap || unit->InLimbo || unit->Transporter || unit->Absorbed || type->Invisible) continue;
         auto [point,nearView]=tactical->CoordsToClient(unit->GetCoords());
-        if(nearView && visible(unit,viewer)) paint(it->second,aboveBracket(unit,type,point),surface,width,height);
+        if(nearView && visible(unit,viewer)) paint(*label,aboveBracket(unit,type,point),surface,width,height);
     }
 }
 }

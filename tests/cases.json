@@ -168,7 +168,7 @@
       "Name": "landing-transform", "Kind": "game", "Map": "maps/Starfall_TestRange.map",
       "Save": "Landing.sav", "Log": "landing.log", "Standalone": false,
       "Phases": ["fresh","load"],
-      "Expected": {"fresh":["PASS queued without reward","PASS saved","PASS converted then rewarded","PASS blocked landing cancels remaining actions"],"load":["PASS converted then rewarded","PASS blocked landing cancels remaining actions"]}
+      "Expected": {"fresh":["PASS queued without reward","PASS saved","PASS converted then rewarded","PASS spawned target retained across landing","PASS blocked landing cancels remaining actions"],"load":["PASS converted then rewarded","PASS spawned target retained across landing","PASS blocked landing cancels remaining actions"]}
     },
     {
       "Name": "jumpjet-transform",
@@ -184,9 +184,10 @@
       "Kind": "game",
       "Map": "maps/Starfall_RewardText.map",
       "Log": "reward-text-map.log",
-      "Phases": ["fresh"],
+      "Save": "TipsLabel.sav",
+      "Phases": ["fresh","load"],
       "Standalone": false,
-      "Expected": {"fresh": ["PASS configured Chinese label rendered above the tank", "PASS cash phase", "PASS research phase", "PASS silent phase", "PASS cycle repeats"]}
+      "Expected": {"fresh": ["PASS configured Chinese label rendered above the tank", "PASS cash phase", "PASS research phase", "PASS silent phase", "PASS cycle repeats", "PASS new tank label", "PASS conversion removes label", "PASS conversion restores label", "PASS removed tank label disappears", "PASS saved label fixture"], "load": ["PASS restored tank label after load"]}
     },
     {
       "Name":"example-starters","Kind":"game","Map":"maps/Starfall_TestRange.map",
@@ -196,14 +197,14 @@
     {
       "Name":"weapon-script","Kind":"game","Map":"maps/Starfall_TestRange.map",
       "Save":"WeaponScript.sav","Log":"weapon-script.log","Phases":["fresh","load"],"Standalone":false,
-      "Expected":{"fresh":["PASS live target and snapshot","PASS one volley and full rearm","PASS Lua origin overrides weapon rules per shot for direct list and preset calls","PASS casterless Lua laser renders at its explicit origin","PASS ground and lost targets","PASS saved pending volley","PASS repeated attack orders","PASS direct-only warhead uses map parameters and suppresses synchronous self-recursion"],
+      "Expected":{"fresh":["PASS live target and snapshot","PASS one volley and full rearm","PASS Lua origin overrides weapon rules per shot for direct list and preset calls","PASS casterless Lua laser renders at its explicit origin","PASS ground and lost targets","PASS saved pending volley","PASS repeated attack orders","PASS direct-only warhead uses map parameters and suppresses synchronous self-recursion","PASS passive laser renders at the default muzzle","PASS passive electric bolt renders at the default muzzle","PASS passive machine gun draws its muzzle flash"],
                   "load":["PASS restored callbacks and positions","PASS repeated attack orders"]}
     },
     {
       "Name":"unit-mount","Kind":"game","Map":"maps/Starfall_TestRange.map",
       "Save":"UnitMount.sav","Log":"mount.log","Phases":["fresh","load"],"Standalone":false,
-      "Expected":{"fresh":["PASS Count All clears only the selected parent","PASS Lua filters counts and failed sequence","PASS mounted save","PASS transport fires","PASS parent removal","PASS turret rotates relative to fixed foundation","PASS sold building clears child"],
-                  "load":["PASS restored slots and references","PASS recycle last installed gun inside saved transport","PASS parent removal","PASS saved building roof restored","PASS sold building clears child"]}
+      "Expected":{"fresh":["PASS Count All clears only the selected parent","PASS Lua filters counts and failed sequence","PASS mounted save","PASS transport fires","PASS mount follows synchronized ground attack","PASS stop interrupts ground attack immediately","PASS move interrupts unit attack immediately","PASS transport mount fires at ordered ground cell","PASS carrier stop interrupts virtual passenger","PASS ground order survives save","PASS outside transport mounted gun fires at ground","PASS mounted Initiate fires at Lasher ground target","PASS mounted gun holds fire during move","PASS parent removal","PASS turret rotates relative to fixed foundation","PASS sold building clears child"],
+                  "load":["PASS restored slots and references","PASS ground order survives save","PASS outside transport mounted gun fires at ground","PASS mounted Initiate fires at Lasher ground target","PASS mounted gun holds fire during move","PASS recycle last installed gun inside saved transport","PASS parent removal","PASS saved building roof restored","PASS sold building clears child"]}
     },
     {
       "Name": "hex-economy",
@@ -404,6 +405,9 @@
         "fresh": [
           "PASS INI configuration",
           "PASS superweapon point and owner aliases",
+          "PASS spawn batch scope and original targets",
+          "PASS empty spawned skips consumption and continues",
+          "PASS Lua targets the newly spawned unit",
           "PASS exact anchor and owner",
           "PASS blocked radius fails without leaked objects",
           "PASS nearest deterministic fallback preserves blocker",
@@ -537,7 +541,36 @@
           "PASS INI binding overrides legacy",
           "PASS INI display and parameters",
           "PASS indicator configuration parsed",
+          "PASS no tooltip without configured description",
+          "PASS tooltip fits only configured Chinese description",
+          "PASS Chinese display text, icon path and script parameter from native INI include",
+          "PASS active preview does not start sampling",
+          "PASS unavailable button consumes click without order",
+          "PASS mixed selection queues only eligible caster",
+          "PASS order rechecks health before casting",
+          "PASS conditional cast at inclusive boundary",
+          "PASS regaining condition preserves cooldown",
+          "PASS queued delay starts cooldown once",
+          "PASS delays resume on exact frames with original spawned unit",
+          "PASS invalid caster visuals rejected",
+          "PASS engineer plays native cast gesture",
+          "PASS FireUp cast preserves orders and native weapon state",
+          "PASS interrupting cast faces point and plays default firing pose",
+          "PASS FireUp restores native drawing",
+          "PASS engineer resumes normal sequence",
+          "PASS vehicle plays own attack without firing",
+          "PASS vehicle firing frames return to idle",
+          "PASS voxel turret uses native recoil",
+          "PASS building plays its native special slot",
+          "PASS recast restarts the building slot",
+          "PASS unavailable caster visual preserves orders and cooldown",
           "PASS shared script variant",
+          "PASS full health keeps active repair ready",
+          "PASS failed active skips animation and sound",
+          "PASS successful active plays animation and sound once",
+          "PASS animation-only active at selected cell",
+          "PASS targeted INI repair and cooldown",
+          "PASS spawned unit at cast point receives follow-up",
           "PASS independent skill parameters",
           "PASS canceled without orders",
           "PASS single nearest caster",
@@ -550,6 +583,11 @@
         ],
         "load": [
           "PASS cooldown after load",
+          "PASS nearby active delay resumes after load",
+          "PASS FireUp draw advances on original timeline",
+          "PASS visual firing keeps simulation and ammo intact",
+          "PASS FireUp restores native drawing",
+          "PASS delays resume on exact frames with original spawned unit",
           "PASS resumed barrage"
         ]
       }
@@ -680,6 +718,9 @@
       "Expected": {
         "fresh": [
           "PASS replacement fired",
+          "PASS weighted random replacement skips zero weight",
+          "PASS invalid random weapon lists rejected",
+          "PASS case-distinct native sections retain their names",
           "PASS burst maintained",
           "PASS remaining burst retained",
           "PASS next volley restores original",
@@ -784,6 +825,16 @@
           "PASS config validation",
           "PASS exact destination",
           "PASS teleport near incoming attacker",
+          "PASS horizontal distance to movement destination",
+          "PASS short move skips teleport",
+          "PASS canceled move ignores stale destination and aim",
+          "PASS teleport follows revised move order",
+          "PASS attack order captures unit once",
+          "PASS force attack captures ground once",
+          "PASS map click teleports into enclosed unreachable cell",
+          "PASS split cell order retains clicked cell",
+          "PASS one attack event despite native firing",
+          "PASS one attack event for native ground click",
           "PASS vehicle jumps toward event target",
           "PASS unit ejects toward event target",
           "PASS passengers eject toward event target",
@@ -877,6 +928,9 @@
         "fresh": [
           "PASS configuration",
           "PASS below stack threshold",
+          "PASS removed damage key disables passive",
+          "PASS pending loss threshold",
+          "PASS below actual loss threshold",
           "PASS inclusive stack threshold",
           "PASS stack withdrawal",
           "PASS ammo passengers health true",
@@ -889,10 +943,14 @@
           "PASS lost target false",
           "PASS event condition snapshot",
           "PASS event numeric formula snapshot",
+          "PASS incoming type checks attacker",
+          "PASS type kind house and absent target filtered before count",
+          "PASS first listed type counted",
           "PASS saved"
         ],
         "load": [
-          "PASS stack and condition loaded"
+          "PASS stack and condition loaded",
+          "PASS removed target type preserved across save"
         ]
       }
     },
@@ -1551,6 +1609,10 @@
           "PASS deploy promotion and filters",
           "PASS promotion event",
           "PASS synchronous damage",
+          "PASS damageOnly",
+          "PASS damageParticipants",
+          "PASS damageArea",
+          "PASS world snapshot only for area query",
           "PASS error isolation",
           "PASS Lua movement destination accepted",
           "PASS saved"
@@ -1789,6 +1851,11 @@
           "PASS lost passive clears tint",
           "PASS configuration",
           "PASS initial visibility",
+          "PASS sound waits for event count",
+          "PASS sound-only event position and cooldown",
+          "PASS state sound waits for delay",
+          "PASS one sound on delayed state entry",
+          "PASS active state sound does not repeat",
           "PASS condition and delay",
           "PASS delayed activation and scale",
           "PASS animation raster scales",
@@ -1802,6 +1869,8 @@
           "PASS infantry body tint",
           "PASS aircraft body tint",
           "PASS building body tint",
+          "PASS upgrade component pixels inherit tint",
+          "PASS upgrade component pixels restore",
           "PASS combined tint without invulnerability",
           "PASS saved"
         ],
@@ -1958,10 +2027,12 @@
       "Standalone": false,
       "Expected": {
         "fresh": [
+          "PASS fractional permanent body and shot scales",
           "live Cannon 300",
           "live BlimpBombP 300",
           "completed 150",
           "PASS triple explosion width",
+          "PASS independent health scale formulas",
           "unit model 100",
           "created 100 at distance 480",
           "damage 0 restored 1 stack 0",
@@ -1969,11 +2040,12 @@
           "saved 1"
         ],
         "load": [
+          "PASS fractional permanent body and shot scales",
           "live Cannon 300",
           "live BlimpBombP 300",
           "completed 150",
           "PASS triple explosion width",
-          "boot 27 base 1 shots 2"
+          "boot 27 base 2 shots 2"
         ]
       }
     },
@@ -1999,10 +2071,19 @@
             "PASS zero experience preserves score",
             "PASS experience restored after removal",
           "PASS specific only",
+          "PASS target receives kill-value points despite zero kill multiplier",
+          "PASS signed experience formula",
+          "PASS experience loss demotes",
+          "PASS experience floor",
+          "PASS experience cap",
+          "PASS untrainable target ignores award",
+          "PASS experience award crosses rank threshold",
+          "PASS promotion and deployment event order",
           "PASS saved"
         ],
         "load": [
           "PASS queued promotion after load",
+          "PASS fractional experience after load",
           "PASS no repeated promotion"
         ]
       }
@@ -2284,7 +2365,7 @@
       "Phases": ["fresh","load"],
       "Standalone": false,
       "Expected": {
-        "fresh": ["PASS one hit each and falloff floor beyond aim","PASS out of lifetime range","PASS saved overlapping first target"],
+        "fresh": ["PASS short sweep excludes distant ground objects","PASS closed foundation corner included exactly once","PASS new target visible in same frame","PASS target removed from ground grid remains visible","PASS large sweep uses full candidate set","PASS one hit each and falloff floor beyond aim","PASS out of lifetime range","PASS saved overlapping first target"],
         "load": ["PASS restored direction lifetime hit history and falloff","PASS restored expiry detonates end warhead once at last step","PASS shield detonates end warhead once at contact","PASS shield takes attenuated hit and protects rear","PASS native weapon launches piercing projectile","PASS continues past destroyed aim","PASS expires at configured lifetime","PASS wall detonates at its face without duplicate damage","PASS full shield plays end animation without damage"]
       }
     },
@@ -2297,7 +2378,7 @@
       "Phases": ["fresh","load"],
       "Standalone": false,
       "Expected": {
-        "fresh": ["PASS legal shot hit front face", "PASS real arc cleared low wall", "PASS vertical shot hit roof", "PASS ally filter", "PASS instant shot passed", "PASS explicit wall gates", "PASS original warhead splashed beside contact", "PASS shield 0.3 deals 30 once and splashes at entry", "PASS opt-in Inviso deals 30 to guard", "PASS Inviso passes default shield", "PASS default multiplier deals 100 once", "PASS zero absorbs direct hit splash and detonation", "PASS zero absorbs Inviso", "PASS absorbed physical shot plays one warhead animation", "PASS absorbed Inviso shot plays one warhead animation", "PASS zero shield absorbs laser damage", "PASS electric bolt drawn", "PASS radiation beam drawn", "PASS beam ends on incoming shield face", "PASS beam damages guard once at configured multiplier", "PASS unblocked beam damages original target", "PASS beam travels from overhead to the top of the shield", "PASS overhead damage matches the shield contact", "PASS homing missile keeps original target and firer at slanted launch", "PASS stock arcing shot reaches original aim", "PASS saved homing missile"],
+        "fresh": ["PASS legal shot hit front face", "PASS real arc cleared low wall", "PASS vertical shot hit roof", "PASS ally filter", "PASS instant shot passed", "PASS explicit wall gates", "PASS original warhead splashed beside contact", "PASS shield height accepts both endpoints and rejects offsets beyond them", "PASS shield grid agrees with linear intersections", "PASS relocated shield is indexed in same frame", "PASS removed shield disappears from warm grid", "PASS shield 0.3 deals 30 once and splashes at entry", "PASS opt-in Inviso deals 30 to guard", "PASS Inviso passes default shield", "PASS default multiplier deals 100 once", "PASS zero absorbs direct hit splash and detonation", "PASS zero absorbs Inviso", "PASS absorbed physical shot plays one warhead animation", "PASS absorbed Inviso shot plays one warhead animation", "PASS zero shield absorbs laser damage", "PASS electric bolt drawn", "PASS radiation beam drawn", "PASS beam ends on incoming shield face", "PASS beam damages guard once at configured multiplier", "PASS unblocked beam damages original target", "PASS beam travels from overhead to the top of the shield", "PASS overhead damage matches the shield contact", "PASS homing missile keeps original target and firer at slanted launch", "PASS stock arcing shot reaches original aim", "PASS saved homing missile"],
         "load": ["PASS restored missile hit ordinary building"]
       }
     },
@@ -2334,6 +2415,7 @@
       "Standalone": false,
       "Expected": {
         "fresh": [
+          "PASS single-cell building leaves terrain unchanged",
           "PASS mixed interior fails placement and preview",
           "PASS ordinary land building rejects the water",
           "PASS land-only platform rejects the water",

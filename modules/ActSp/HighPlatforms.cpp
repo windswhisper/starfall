@@ -31,7 +31,6 @@
 
 namespace HighPlatforms {
 namespace {
-constexpr CellStruct legacyDeck{4,4};
 constexpr int lift=4;
 constexpr int maxLevel=14;
 constexpr unsigned mapSide=512;
@@ -40,7 +39,6 @@ constexpr DWORD streamVersion=5;
 
 struct Geometry {
     CellStruct deck{};
-    bool nativeRim=false;
     bool allowWater=false;
     bool allowLand=true;
 
@@ -54,11 +52,12 @@ struct Platform {
     int level;
     Geometry geometry;
     std::vector<SeaTile> seaFloor;
+    bool savedSingleCell=false; // Only old saves can supply a single-cell support.
 
     CellStruct start() const {
-        if(geometry.nativeRim) return {static_cast<short>(anchor.X+1),static_cast<short>(anchor.Y+1)};
+        if(!savedSingleCell) return {static_cast<short>(anchor.X+1),static_cast<short>(anchor.Y+1)};
         // Legacy platforms used a single occupied cell at the front corner.
-        return {static_cast<short>(anchor.X-legacyDeck.X),static_cast<short>(anchor.Y-legacyDeck.Y+1)};
+        return {static_cast<short>(anchor.X-geometry.deck.X),static_cast<short>(anchor.Y-geometry.deck.Y+1)};
     }
     bool contains(CellStruct cell) const {
         const auto top=start();
@@ -123,7 +122,6 @@ bool validDeckSize(CellStruct deck) {
 Geometry readLayout(const BuildingTypeClass* type) {
     const auto foundation=type->GetFoundationData(true);
     if(!foundation) return {};
-    if(*foundation==CellStruct{0,0} && foundation[1]==foundationEnd) return {legacyDeck,false};
     const int width=type->GetFoundationWidth(),height=type->GetFoundationHeight(true);
     if(width<3 || height<3 || width>static_cast<int>(mapSide) || height>static_cast<int>(mapSide)) return {};
     const int rimLength=2*(width+height)-4;
@@ -134,7 +132,7 @@ Geometry readLayout(const BuildingTypeClass* type) {
            (x>0 && x<width-1 && y>0 && y<height-1) || !cells.insert(y*width+x).second) return {};
     }
     if(foundation[rimLength]!=foundationEnd) return {};
-    return {{static_cast<short>(width-2),static_cast<short>(height-2)},true};
+    return {{static_cast<short>(width-2),static_cast<short>(height-2)}};
 }
 
 Geometry layout(const BuildingTypeClass* type) {
@@ -163,7 +161,7 @@ int groundDrawOrder(const FootClass* unit,int order) {
     const int tile=Unsorted::LeptonsPerCell;
     const int horizontal=location.X-location.Y;
     for(const auto& [id,platform]:platforms) {
-        if(!platform.geometry.nativeRim || location.Z>=(platform.level+lift)*Unsorted::LevelHeight) continue;
+        if(platform.savedSingleCell || location.Z>=(platform.level+lift)*Unsorted::LevelHeight) continue;
         const int backX=platform.anchor.X*tile;
         const int backY=platform.anchor.Y*tile;
         if(location.X>=backX && location.Y>=backY) continue;
@@ -180,7 +178,7 @@ int groundDrawOrder(const FootClass* unit,int order) {
 int foregroundSceneryDepthOffset(CellStruct cell) {
     constexpr int frontRows=3;
     for(const auto& [id,platform]:platforms) {
-        if(!platform.geometry.nativeRim) continue;
+        if(platform.savedSingleCell) continue;
         const int x=cell.X-platform.anchor.X;
         const int y=cell.Y-platform.anchor.Y;
         const int width=platform.geometry.deck.X+2;
@@ -460,7 +458,7 @@ void refreshSavedPlatformCover() {
     auto& map=MapClass::Instance;
     std::vector<std::pair<BuildingClass*,CellStruct>> supports;
     for(const auto& [id,platform]:platforms) {
-        if(!platform.geometry.nativeRim) continue;
+        if(platform.savedSingleCell) continue;
         auto building=objectReference(id).As_Building();
         auto cell=playable(platform.anchor);
         if(building && building->IsAlive && building->IsOnMap && !building->InLimbo &&
@@ -471,7 +469,7 @@ void refreshSavedPlatformCover() {
     // Types are shared, so change the flag only after removing all old registrations.
     for(auto& [building,at]:supports) map.RemoveContentAt(&at,building);
     for(auto type:BuildingTypeClass::Array)
-        if(type && type->CanHideThings && layout(type).nativeRim) type->CanHideThings=false;
+        if(type && type->CanHideThings && layout(type)) type->CanHideThings=false;
     for(auto& [building,at]:supports) map.AddContentAt(&at,building);
     if(!supports.empty()) map.MarkNeedsRedraw(2);
 }
@@ -571,7 +569,7 @@ bool saveState(IStream* stream) {
     if(!write(stream,streamVersion) || !write(stream,static_cast<DWORD>(platforms.size()))) return false;
     for(const auto& [id,platform]:platforms) {
         if(!write(stream,id) || !write(stream,platform.anchor) || !write(stream,platform.level) ||
-           !write(stream,static_cast<BYTE>(platform.geometry.nativeRim)) || !write(stream,platform.geometry.deck) ||
+           !write(stream,static_cast<BYTE>(!platform.savedSingleCell)) || !write(stream,platform.geometry.deck) ||
            !write(stream,static_cast<DWORD>(platform.seaFloor.size()))) return false;
         for(const auto& tile:platform.seaFloor)
             if(!write(stream,tile.index) || !write(stream,tile.subTile)) return false;
@@ -598,12 +596,15 @@ bool loadState(IStream* stream) {
         DWORD id=0;
         Platform platform{};
         BYTE nativeRim=0;
-        auto deck=legacyDeck;
+        // Before v4 the save format omitted the size of its fixed 4x4 deck.
+        constexpr CellStruct oldSaveDeck{4,4};
+        auto deck=oldSaveDeck;
         if(!read(stream,id) || !id || !read(stream,platform.anchor) || !playable(platform.anchor) ||
            !read(stream,platform.level) || platform.level<0 || platform.level>maxLevel-lift ||
            (version>=2 && (!read(stream,nativeRim) || nativeRim>1)) ||
-           (version>=4 && (!read(stream,deck) || !validDeckSize(deck) || (!nativeRim && deck!=legacyDeck)))) return false;
-        platform.geometry={deck,nativeRim!=0};
+           (version>=4 && (!read(stream,deck) || !validDeckSize(deck) || (!nativeRim && deck!=oldSaveDeck)))) return false;
+        platform.geometry.deck=deck;
+        platform.savedSingleCell=!nativeRim;
         if(version>=5) {
             DWORD tiles=0;
             if(!read(stream,tiles) || (tiles && tiles!=static_cast<DWORD>(deck.X*deck.Y))) return false;
@@ -675,7 +676,7 @@ CellClass* arcingWallCell(const AbstractClass* target,const BulletTypeClass* pro
     const auto it=platforms.find(target->UniqueID);
     if(it==platforms.end()) return nullptr;
     const auto& platform=it->second;
-    if(!platform.geometry.nativeRim) return playable(platform.anchor);
+    if(platform.savedSingleCell) return playable(platform.anchor);
 
     const auto from=CellClass::Coord2Cell(source);
     const auto left=platform.anchor.X, back=platform.anchor.Y;
@@ -695,7 +696,7 @@ int deckDepthOffset(const TechnoClass* object) {
     if(platforms.empty() || !object->IsOnMap || object->InLimbo || object->IsInAir()) return 0;
     const auto coords=object->GetCoords();
     const auto platform=deckAt(CellClass::Coord2Cell(coords));
-    if(!platform || !platform->geometry.nativeRim || coords.Z<(platform->level+lift)*Unsorted::LevelHeight) return 0;
+    if(!platform || platform->savedSingleCell || coords.Z<(platform->level+lift)*Unsorted::LevelHeight) return 0;
     // The ground gradient advances one depth row per screen row. Account
     // for the roof moving up the screen as well as closer in depth.
     return 2*TacticalClass::AdjustForZ(lift*Unsorted::LevelHeight);
@@ -703,7 +704,7 @@ int deckDepthOffset(const TechnoClass* object) {
 
 bool drawsPlatformBody(TechnoClass* object) {
     const auto building=abstract_cast<BuildingClass*>(object);
-    return building && layout(building->Type).nativeRim;
+    return building && layout(building->Type);
 }
 
 void tick() {
@@ -714,7 +715,7 @@ void tick() {
     for(auto it=platforms.begin();it!=platforms.end();) {
         auto support=objectReference(it->first).As_Building();
         if(support && support->IsAlive && support->Health>0 && support->IsOnMap && !support->InLimbo &&
-           support->GetMapCoords()==it->second.anchor && layout(support->Type)) {
+           support->GetMapCoords()==it->second.anchor && (it->second.savedSingleCell || layout(support->Type))) {
             ++it;
             continue;
         }
@@ -962,7 +963,7 @@ DEFINE_HOOK(0x440D01,ActSp_RaisePlatform,6) {
 
 DEFINE_HOOK(0x449410,ActSp_PlatformRenderOrder,8) {
     auto building=R->ECX<BuildingClass*>();
-    if(building->Type && layout(building->Type).nativeRim) {
+    if(building->Type && layout(building->Type)) {
         R->EAX(platformDrawOrder(building->GetMapCoords()));
         return 0x44943D;
     }

@@ -8,8 +8,8 @@
 Action=JumpTo
 ; 使支持的地面载具跳向目标格。
 
-Action.Destination=(X,Y 或 Target)
-; Target 取执行动作时事件目标所在的地图格。没有有效的在场目标时，本次动作失败。
+Action.Destination=(X,Y、Target 或 MoveDestination)
+; Target 取事件目标所在格；移动指令或对地攻击指令中取点选格。MoveDestination 取持有者当前移动命令的目的格。执行时无对应目标则本次动作失败。
 ; 指定目标地图格；省略时使用事件命中点。
 ; 坐标范围：0–511，且须位于可游玩地图内。
 
@@ -44,3 +44,8 @@ Action.Jump.LandSound=(音效 ID 或 WAV 路径)
 载具跳跃落地时会发动单位原生的碾压能力，可以摧毁目标点的步兵或载具，若目标格被占据又无法碾压时会改为寻找附近空地着陆。
 
 作为主动技能使用时，目标类型须为 Point，跳跃距离由 `Active.Range` 配置；不应在主动技能节中填写 `Action.Destination` 或 `Action.Jump.Range`。
+
+给恐怖机器人下达移动指令时，如果点选格距它大于 3 格且小于 10 格，它会跳向该格。示例同时演示跳到对岸。
+
+![短距跳跃：恐怖机器人跳向移动指令点选的格子](../media/terror-drone-jump.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#DRON,SFDemo_TerrorDroneJump)

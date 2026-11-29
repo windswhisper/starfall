@@ -23,12 +23,16 @@ DEFINE_HOOK(0x55B4EB,SF_TestConditionFormula,5) {
     if(!loading) {
         check(skills.contains("stackgate") && skills.contains("valuesgate") && skills.contains("snapshotgate") &&
               !skills.contains("badsyntax") && !skills.contains("oldhealth") && !skills.contains("baddamagestate"),"configuration");
-        grantToUnit(u,PassiveGrant{{"stackgate","valuesgate","snapshotgate","eventdamagegate","targetgate"},-1});
-        passiveStacks[u->UniqueID]["stackgate"]=4;tickStates();
+        check(!skills.contains("removeddamagegate"),"removed damage key disables passive");
+        grantToUnit(u,PassiveGrant{{"stackgate","valuesgate","snapshotgate","eventdamagegate","targetgate","pendingdamagegate"},-1});
+        for(int damage : {9,10,11}) {
+            check(adjustPendingDamage("onbeforetakedamage",u,enemy,enemy,u,damage)==(damage<10?damage:0),"pending loss threshold");
+        }
+        changeStacks(u->UniqueID,"stackgate",3,5);tickStates();
         check(u->FirepowerMultiplier==1.0,"below stack threshold");
-        passiveStacks[u->UniqueID]["stackgate"]=5;tickStates();
+        changeStacks(u->UniqueID,"stackgate",1,5);tickStates();
         check(u->FirepowerMultiplier==2.0,"inclusive stack threshold");
-        passiveStacks[u->UniqueID]["stackgate"]=4;tickStates();
+        changeStacks(u->UniqueID,"stackgate",-1,5);tickStates();
         check(u->FirepowerMultiplier==1.0,"stack withdrawal");
         auto oldAmmoType=u->Type->Ammo, oldAmmo=u->Ammo, oldPassengers=u->Passengers.NumPassengers;
         int max=UnitHealth::read(u).maximum;
@@ -47,11 +51,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestConditionFormula,5) {
         u->Ammo=0;u->Passengers.NumPassengers=0;UnitHealth::heal(u,max);dispatch();
         check(Research::balance(house->ArrayIndex)==points+3,"event condition snapshot");
         u->Ammo=3;u->Passengers.NumPassengers=1;
-        points=Research::balance(house->ArrayIndex);capture("ontakedamage",u,enemy,enemy,u,10);
+        points=Research::balance(house->ArrayIndex);
+        capture("ontakedamage",u,enemy,enemy,u,9);dispatch();
+        check(Research::balance(house->ArrayIndex)==points,"below actual loss threshold");
+        capture("ontakedamage",u,enemy,enemy,u,10);
         u->Ammo=0;u->Passengers.NumPassengers=0;dispatch();
         check(Research::balance(house->ArrayIndex)==points+4,"event numeric formula snapshot");
         u->Type->Ammo=oldAmmoType;u->Ammo=oldAmmo;u->Passengers.NumPassengers=oldPassengers;
-        passiveStacks[u->UniqueID]["stackgate"]=5;tickStates();
+        changeStacks(u->UniqueID,"stackgate",1,5);tickStates();
         check(skills.contains("resetclock") && skills.contains("resetonkill"),"reset configuration");
         grantToUnit(u,PassiveGrant{{"resetclock","resetonkill"},-1});
         auto hp=UnitHealth::read(u);auto bits=stateOf(u);unsigned t=static_cast<unsigned>(Unsorted::CurrentFrame);
@@ -60,9 +67,31 @@ DEFINE_HOOK(0x55B4EB,SF_TestConditionFormula,5) {
         capture("onkill",u,enemy,u,enemy,0);dispatch();
         check(!stateActive(u,clock,bits,hp,t),"event reset timer");
         check(stateActive(u,clock,bits,hp,t+15),"timer charges after reset");
-        std::ofstream("condition-formula.id")<<u->UniqueID;
+        check(skills.contains("killtypes") && skills.contains("incomingtype") && !skills.contains("unknowntype"),"target type registration");
+        auto recruit=spawnUnit(UnitTypeClass::Find("MTNK"),house,u->Location);
+        auto grizzly=spawnUnit(UnitTypeClass::Find("MTNK"),foe,enemy->Location);
+        auto rhino=spawnUnit(UnitTypeClass::Find("HTNK"),foe,enemy->Location);
+        auto flak=spawnUnit(UnitTypeClass::Find("HTK"),foe,enemy->Location);
+        auto soldier=spawnUnit(InfantryTypeClass::Find("E1"),foe,enemy->Location);
+        check(recruit && grizzly && rhino && flak && soldier,"target type fixtures");
+        grantToUnit(recruit,PassiveGrant{{"killtypes","incomingtype"},-1});
+        check(adjustPendingDamage("onbeforetakedamage",recruit,rhino,rhino,recruit,10)==0 &&
+              adjustPendingDamage("onbeforetakedamage",recruit,flak,flak,recruit,10)==10,"incoming type checks attacker");
+        for(auto other:std::array<TechnoClass*,4>{u,flak,soldier,nullptr})
+            capture("onkill",recruit,other,recruit,other,0);
+        dispatch();
+        check(!counts[recruit->UniqueID].contains("killtypes"),"type kind house and absent target filtered before count");
+        capture("onkill",recruit,grizzly,recruit,grizzly,0);dispatch();
+        check(counts[recruit->UniqueID]["killtypes"].count==1,"first listed type counted");
+        int before=Research::balance(house->ArrayIndex);
+        capture("onkill",recruit,rhino,recruit,rhino,0);
+        rhino->UnInit();
+        std::ofstream("condition-formula.id")<<u->UniqueID<<" "<<before;
         check(ScenarioClass::SaveGame("Saved Games\\ConditionFormula.sav",L"Condition Formula"),"saved");
     } else {
+        int before=0;std::ifstream("condition-formula.id")>>id>>before;
+        dispatch();
+        check(Research::balance(house->ArrayIndex)==before+17,"removed target type preserved across save");
         tickStates();
         check(stateTimers.contains({id,"resetclock"}),"reset timer survives save");
         check(stackCount(id,"stackgate")==5 && u->FirepowerMultiplier==2.0,"stack and condition loaded");

@@ -220,6 +220,11 @@ if ($Case -eq 'research-hud') {
     Copy-Item -LiteralPath (Join-Path $fixture 'ui-test.wav') -Destination $run
 }
 Copy-Item -LiteralPath $map -Destination (Join-Path $run 'spawnmap.ini')
+if ($Case -eq 'active-skills') {
+    Copy-Item -LiteralPath (Join-Path $fixture 'ActiveText.rules.ini') -Destination $run
+    [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'),"`r`n[#include]`r`n0=ActiveText.rules.ini`r`n")
+    [IO.File]::WriteAllLines((Join-Path $run 'rules_include.ini'),@('[#include]','1=rules_triumph.ini','2=ActiveText.rules.ini'))
+}
 if ($Case -eq 'unit-orders') {
     $scenarioFile=Join-Path $run 'spawnmap.ini'
     $scenarioText=[IO.File]::ReadAllText($scenarioFile).Replace('0=Neutral,V3,','0=Neutral,DRED,')
@@ -234,7 +239,7 @@ if ($Case -eq 'taunt-team') {
 if ($Case -eq 'hex-gameplay') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'EnemyTeam.ini')))
 }
-if ($Case -eq 'building-upgrade') {
+if ($Case -in 'building-upgrade','passive-animations') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[GAPOWR]`r`nUpgrades=3`r`n[GAPILE]`r`nPowersUpBuilding=GAPOWR`r`n")
 }
 if ($Case -eq 'action-sequence') {

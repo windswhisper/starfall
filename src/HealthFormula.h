@@ -10,11 +10,12 @@
 
 // The INI reader already lowercases values. Compile once when rules are loaded.
 class HealthFormula {
-    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter };
+    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, DestinationDistance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter };
     struct Instruction { Op op; double number; };
     static constexpr size_t limit=96;
     std::vector<Instruction> code;
     std::vector<std::string> counters;
+    bool readsDestination=false;
 
     struct Parser {
         std::string_view input;
@@ -105,6 +106,7 @@ class HealthFormula {
             if(name=="self.cost") return emit(Op::SelfCost);
             if(name=="self.ammo") return emit(Op::SelfAmmo);
             if(name=="self.passengers") return emit(Op::SelfPassengers);
+            if(name=="self.destinationdistance") return emit(Op::DestinationDistance);
             if(name=="self.rank") return emit(Op::SelfRank);
             if(name=="self.gattlingstage") return emit(Op::GattlingStage);
             if(name=="self.maxgattlingstage") return emit(Op::MaxGattlingStage);
@@ -145,6 +147,7 @@ public:
     struct LiveState { int rank; std::optional<int> powerOutput{},powerDrain{}; int gattlingStage=0,maxGattlingStage=0; };
     bool usesLiveState() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::SelfRank || i.op==Op::GattlingStage || i.op==Op::MaxGattlingStage || i.op==Op::PowerOutput || i.op==Op::PowerDrain || i.op==Op::PowerSurplus;}); }
     bool empty() const { return code.empty(); }
+    bool usesDestinationDistance() const { return readsDestination; }
     bool usesDamage() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::Damage;}); }
     bool usesDistance() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::Distance;}); }
     bool usesTargetValues() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::TargetHealth || i.op==Op::TargetMaxHealth || i.op==Op::TargetCost;}); }
@@ -167,17 +170,20 @@ public:
             std::nullopt,std::nullopt,std::nullopt,std::nullopt,house,readCounter);
     }
     bool compile(std::string_view text) {
-        code.clear();counters.clear();
+        code.clear();counters.clear();readsDestination=false;
         if(text.size()>512 || !text.starts_with("$(")) return false;
         Parser parser{text.substr(2),code,counters};
         if(parser.comparison(0) && parser.take(')')) {
             parser.spaces();
-            if(parser.input.empty()) return true;
+            if(parser.input.empty()) {
+                readsDestination=std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::DestinationDistance;});
+                return true;
+            }
         }
         code.clear();
         return false;
     }
-    std::optional<double> evaluate(int hp,int maximum,int damage=0,std::optional<double> distance=std::nullopt,int stacks=0,std::optional<Values> target=std::nullopt,bool* missing=nullptr,std::optional<int> selfCost=std::nullopt,std::optional<int> selfAmmo=std::nullopt,std::optional<int> selfPassengers=std::nullopt,std::optional<Values> sender=std::nullopt,std::optional<double> signalValue=std::nullopt,std::optional<LiveState> live=std::nullopt,int house=-1,CounterReader readCounter=nullptr) const {
+    std::optional<double> evaluate(int hp,int maximum,int damage=0,std::optional<double> distance=std::nullopt,int stacks=0,std::optional<Values> target=std::nullopt,bool* missing=nullptr,std::optional<int> selfCost=std::nullopt,std::optional<int> selfAmmo=std::nullopt,std::optional<int> selfPassengers=std::nullopt,std::optional<Values> sender=std::nullopt,std::optional<double> signalValue=std::nullopt,std::optional<LiveState> live=std::nullopt,int house=-1,CounterReader readCounter=nullptr,std::optional<double> destinationDistance=std::nullopt) const {
         if(missing) *missing=false;
         if(empty()) return {};
         std::array<double,limit> stack;
@@ -231,6 +237,9 @@ public:
                 case Op::Stack: stack[used++]=std::max(0,stacks); break;
                 case Op::Damage: stack[used++]=std::max(0,damage); break;
                 case Op::Distance: if(!distance || !std::isfinite(*distance) || *distance<0) {if(missing) *missing=true;return {};} stack[used++]=*distance; break;
+                case Op::DestinationDistance:
+                    if(!destinationDistance) {if(missing) *missing=true;return {};}
+                    stack[used++]=*destinationDistance;break;
                 case Op::JumpIfFalse: if(stack[--used]==0) pc=static_cast<size_t>(ins.number); break;
                 case Op::Jump: pc=static_cast<size_t>(ins.number); break;
                 case Op::Neg: stack[used-1]=-stack[used-1]; break;

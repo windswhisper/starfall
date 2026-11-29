@@ -34,6 +34,13 @@ DEFINE_HOOK(0x55B4EB, SF_IntegrationTestFrame, 5) {
         if(!shooter || !victim || !control) return 0;
         std::ofstream log("probe.log",std::ios::app);
         if(f==25) {
+            auto hp=shooter->Health;
+            shooter->Health=shooter->Type->Strength/2;
+            tickStates();
+            if(VisualScale::percent(shooter->UniqueID)==150 && std::abs(projectileState[shooter->UniqueID]-0.75)<0.01)
+                log<<"PASS independent health scale formulas\n";
+            shooter->Health=hp;
+            tickStates();
             capture("onkill",shooter,victim,shooter,victim,0);
             dispatch();
             log<<"shooter "<<shooter->UniqueID<<" state "<<projectileState[shooter->UniqueID]<<" base "<<projectileBase[shooter->UniqueID]<<" unit model "<<VisualScale::percent(shooter->UniqueID)<<"\n";
@@ -77,6 +84,9 @@ DEFINE_HOOK(0x55B4EB, SF_IntegrationTestFrame, 5) {
                 b->DrawIt(&pos,&bounds);
                 if(t->Voxel) vxl=true;else shp=true;
             }
+            grantToUnit(control,PassiveGrant{{"probemodelchange","probeshotchange"},-1});
+            capture("onpromote",control,nullptr,control,control,0);
+            dispatch();
             log<<"saved "<<ScenarioClass::SaveGame("Saved Games\\ProjectileScale.sav",L"ProjectileScale")<<"\n";
         }
     }
@@ -84,6 +94,13 @@ DEFINE_HOOK(0x55B4EB, SF_IntegrationTestFrame, 5) {
     if(boot) {std::ofstream("probe.log",std::ios::app)<<"boot "<<f<<" base "<<projectileBase.size()<<" shots "<<VisualScale::projectiles.size()<<"\n";boot=false;}
     if(f==28) {
         std::ofstream log("probe.log",std::ios::app);
+        for(auto u:UnitClass::Array) {
+            auto body=VisualScale::base.find(u->UniqueID);
+            auto shot=projectileBase.find(u->UniqueID);
+            if(body!=VisualScale::base.end() && shot!=projectileBase.end() &&
+               std::abs(body->second-101.5)<0.00001 && std::abs(shot->second-97.75)<0.00001)
+                log<<"PASS fractional permanent body and shot scales\n";
+        }
         for(auto anim:AnimClass::Array) {
             auto saved=VisualScale::explosions.extract(anim->UniqueID);
             if(saved.empty()) continue;

@@ -12,8 +12,8 @@
 Action=EjectPassengers
 ; 依次弹射运输工具中的合格步兵乘客。
 
-Action.Destination=(X,Y 或 Target)
-; Target 取执行动作时事件目标所在的地图格。没有有效的在场目标时，本次动作失败。
+Action.Destination=(X,Y、Target 或 MoveDestination)
+; Target 取事件目标所在格；移动指令或对地攻击指令中取点选格。MoveDestination 取持有者当前移动命令的目的格。执行时无对应目标则本次动作失败。
 ; 指定目的地；省略时使用事件命中点。
 ; 坐标范围：0–511，且须位于可游玩地图内。
 
@@ -34,6 +34,11 @@ Action.Eject.Interval=(正整数帧)
 ; 默认值：9；范围：1–3600。
 ```
 
+示例中的防空履带车收到攻击指令时，会把步兵乘客依次弹射到目标格附近。最大弹射距离为 12 格。
+
+![攻击指令弹射：防空履带车向攻击目标附近投送步兵](../media/attack-order-ejection.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#HTK,SFDemo_FortressEjectOnAttack)
+
 ## 弹射单位
 
 ```ini
@@ -41,8 +46,8 @@ Action.Eject.Interval=(正整数帧)
 Action=EjectUnit
 ; 将一个已在地图上的合格步兵或地面载具弹射到目的地。
 
-Action.Destination=(X,Y 或 Target)
-; Target 取执行动作时事件目标所在的地图格。没有有效的在场目标时，本次动作失败。
+Action.Destination=(X,Y、Target 或 MoveDestination)
+; Target 取事件目标所在格；移动指令或对地攻击指令中取点选格。MoveDestination 取持有者当前移动命令的目的格。执行时无对应目标则本次动作失败。
 ; 指定目的地；省略时使用事件命中点。
 ; 坐标范围：0–511，且须位于可游玩地图内。
 

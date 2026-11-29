@@ -2,9 +2,7 @@
 
 [返回目录](../../index.md)
 
-这些条件专供持续状态使用，可判断部署姿态、持续时间和附近单位。
-
-以下字段用于 `Trigger=WhileState`。
+以下字段用于判断部署姿态、状态持续时间和附近单位。它们可用于 `Trigger=WhileState`，也可用于控制[主动技能是否可用](../../active/targeting.md)。
 
 ```ini
 [被动 ID]
@@ -46,3 +44,6 @@ Condition.Nearby.ScanInterval=(正整数帧)
 ```
 
 附近计数不包含持有者。`WhileState` 不接受事件专用的 `Action.*`、`Actions`、`Filter.*`、`Chance` 或 `Condition.Count`。
+
+![靠近变亮：礼车接近时国旗变亮](../media/nearby-flag-tint.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#CASKFGL,SFDemo_NearbyTint)

@@ -4,6 +4,11 @@
 
 弹头可以在命中符合条件的单位时授予被动，并按所属关系和单位类型筛选。
 
+示例中的病毒狙击手命中后会使目标的火力和体型降低 40%，持续 3 游戏秒。
+
+![病毒狙击手命中后临时弱化目标](../media/virus-warhead-shrink.webp)
+[查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#VIRUS,Virus,SFDemo_VirusShrink)
+
 ```ini
 [弹头 ID]
 Starfall.GrantPassives=(被动 ID 列表)

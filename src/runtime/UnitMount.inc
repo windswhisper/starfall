@@ -125,21 +125,38 @@ bool removeAttached(TechnoClass* parent,const PassiveAction& action) {
     }
     return removed>0;
 }
-void order(TechnoClass* source,TechnoClass* target) {
+void interruptAttack(FootClass* child) {
+    ArtSp::ContinuousBeam::stop(child);
+    child->SetTarget(nullptr);
+    child->LastTarget=nullptr;
+    child->CurrentBurstIndex=0;
+    child->QueuedMission=Mission::None;
+    child->ForceMission(Mission::Sleep);
+}
+enum class Command { Engage, Move, Stop, Release };
+void order(TechnoClass* source,AbstractClass* target,Command command=Command::Engage) {
     if(!source) return;
+    bindLoaded();
     for(auto& [id,l]:links) {
         if(!l.parent) continue;
         auto controller=l.parent->Transporter?l.parent->Transporter:l.parent;
         if(source!=controller) continue;
-        l.ordered=target;l.orderId=target?target->UniqueID:0;
+        l.ordered=abstract_cast<TechnoClass*>(target);l.orderId=l.ordered?l.ordered->UniqueID:0;
+        l.groundOrder=target && target->WhatAmI()==AbstractType::Cell?static_cast<CellClass*>(target)->MapCoords:CellStruct{-1,-1};
+        l.holdWhileMoving=command==Command::Move;
+        l.interruptedFrame=!target && command!=Command::Release?static_cast<int>(Unsorted::CurrentFrame):-1;
+        if(command!=Command::Release && alive(l.child) && (!target || l.child->Target!=target)) interruptAttack(l.child);
         l.carrierId=l.parent->Transporter?controller->UniqueID:0;
     }
 }
-bool usable(FootClass* child,TechnoClass* target) {
-    if(!alive(target) || !target->Owner || target->InLimbo || !target->IsOnMap || child==target) return false;
-    if(target->Disguised && !target->IsClearlyVisibleTo(child->Owner)) return false;
-    if(target->CloakState!=CloakState::Uncloaked && !child->Owner->IsAlliedWith(target->Owner)) {
-        auto cell=target->GetCell();
+bool usable(FootClass* child,AbstractClass* target) {
+    if(!target) return false;
+    auto unit=abstract_cast<TechnoClass*>(target);
+    if(!unit && target->WhatAmI()!=AbstractType::Cell) return false;
+    if(unit && (!alive(unit) || !unit->Owner || unit->InLimbo || !unit->IsOnMap || child==unit)) return false;
+    if(unit && unit->Disguised && !unit->IsClearlyVisibleTo(child->Owner)) return false;
+    if(unit && unit->CloakState!=CloakState::Uncloaked && !child->Owner->IsAlliedWith(unit->Owner)) {
+        auto cell=unit->GetCell();
         auto house=child->Owner->ArrayIndex;
         if(!cell || house<0 || house>=24 || !cell->Sensors_InclHouse(house)) return false;
     }
@@ -149,32 +166,50 @@ bool usable(FootClass* child,TechnoClass* target) {
     return error==FireError::OK || error==FireError::REARM || error==FireError::ROTATING || error==FireError::FACING;
 }
 TechnoClass* acquire(FootClass* child);
+AbstractClass* aimFor(Link& l) {
+    auto child=l.child;
+    if(l.groundOrder.X>=0) {
+        auto cell=MapClass::Instance.TryGetCellAt(l.groundOrder);
+        return usable(child,cell)?cell:nullptr;
+    }
+    if(usable(child,l.ordered)) return l.ordered;
+    auto current=abstract_cast<TechnoClass*>(child->Target);
+    if(usable(child,current)) return current;
+    return (Unsorted::CurrentFrame+child->UniqueID)%8==0?acquire(child):nullptr;
+}
 void update(Link& l) {
     auto child=l.child;auto parent=l.parent;
     if(child->Owner!=parent->Owner) {
         child->SetOwningHouse(parent->Owner,false);
         child->SetTarget(nullptr);
-        l.ordered=nullptr;l.orderId=0;
+        l.clearOrder();
     }
     if(child->IsSelected) child->Deselect();
     auto carrier=parent->Transporter;
     const DWORD carrierId=carrier?carrier->UniqueID:0;
-    if(l.carrierId!=carrierId) {l.carrierId=carrierId;l.orderId=0;l.ordered=nullptr;child->SetTarget(nullptr);}
+    if(l.carrierId!=carrierId) {
+        l.carrierId=carrierId;l.clearOrder();child->SetTarget(nullptr);
+    }
+    const bool justInterrupted=l.interruptedFrame==Unsorted::CurrentFrame;
+    if(!justInterrupted) l.interruptedFrame=-1;
+    if(l.holdWhileMoving && !justInterrupted) {
+        auto controller=carrier?carrier:parent;
+        const auto mission=controller->QueuedMission==Mission::None?controller->CurrentMission:controller->QueuedMission;
+        l.holdWhileMoving=mission==Mission::Move || mission==Mission::QMove;
+    }
+    const bool hold=justInterrupted || l.holdWhileMoving;
+    if(hold && child->Target) interruptAttack(child);
     bool hidden=carrier || !parent->IsOnMap || parent->InLimbo || parent->CloakState!=CloakState::Uncloaked || parent->Disguised;
     if(hidden) {
         trackAir(l,false);
         if(!child->InLimbo) child->Limbo();
-        if(!carrier || parent->CloakState!=CloakState::Uncloaked || parent->Disguised || !l.transportFire || !carrier->GetTechnoType()->OpenTopped || carrier->InLimbo ||
+        if(hold || !carrier || parent->CloakState!=CloakState::Uncloaked || parent->Disguised || !l.transportFire || !carrier->GetTechnoType()->OpenTopped || carrier->InLimbo ||
            carrier->CloakState!=CloakState::Uncloaked || carrier->Disguised || child->Deactivated || child->IsUnderEMP()) return;
         // A virtual passenger occupies no seat. Reuse the transport's firing
         // origin for target checks and the native Fire call only.
         child->Location=carrier->Location;
         child->Transporter=carrier;child->InOpenToppedTransport=true;
-        auto aim=l.ordered;
-        if(!usable(child,aim)) aim=abstract_cast<TechnoClass*>(child->Target);
-        if(!usable(child,aim) && (Unsorted::CurrentFrame+child->UniqueID)%8==0)
-            aim=acquire(child);
-        if(usable(child,aim)) {
+        if(auto aim=aimFor(l)) {
             if(child->Target!=aim) child->SetTarget(aim);
             auto slot=child->SelectWeapon(aim);
             auto facing=child->GetTargetDirection(aim);
@@ -196,15 +231,13 @@ void update(Link& l) {
         child->Mark(MarkType::Down);ForceMove::syncCellRegistration(child);
     }
     trackAir(l,parent->IsInAir());
-    TechnoClass* aim=l.ordered;
-    if(!usable(child,aim)) {
-        aim=abstract_cast<TechnoClass*>(child->Target);
-        if(!usable(child,aim)) aim=(Unsorted::CurrentFrame+child->UniqueID)%8==0?acquire(child):nullptr;
-    }
+    if(hold) return;
+    auto aim=aimFor(l);
     if(aim && child->Target!=aim) {
         child->SetTarget(aim);child->QueueMission(Mission::Attack,false);
     } else if(!aim && child->Target) {
-        child->SetTarget(nullptr);child->QueueMission(Mission::Guard,false);
+        if(l.groundOrder.X>=0) interruptAttack(child);
+        else {child->SetTarget(nullptr);child->QueueMission(Mission::Guard,false);}
     }
 }
 void tick() {

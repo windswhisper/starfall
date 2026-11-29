@@ -14,9 +14,10 @@ Filter.TargetKind=(单位类别列表)
 ; 筛选事件对方：All、Infantry、Vehicle、Aircraft、Building、Other、None。
 ; 默认值：All
 
-Condition.MinDamage=(非负整数)
-; 要求单次实际损血达到的最小值；伤害拦截中使用待结算损失。
-; 默认值：0
+Filter.TargetTypes=(单位类型 ID 列表)
+; 英文逗号分隔，例如 MTNK,HTNK。事件对方匹配其中任一 ID 即可。
+; 省略时不限类型。填写后，没有单位对方的事件不计数。
+; 与 Filter.TargetHouse、Filter.TargetKind 同时生效。
 
 Condition.Count=(正整数)
 ; 每个单位分别累计合格事件，达到次数后重置并判定概率。
@@ -35,7 +36,8 @@ MaxTriggers=(非负整数)
 ; 默认值：0
 
 Condition.Formula=(公式)
-; 公式结果非零时条件成立。
+; 公式结果非零时条件成立。例如 $(Event.Damage >= 20) 表示单次伤害至少 20 点。
+; 造成或受到伤害前取当前待扣生命值，造成或受到伤害后取实际损血。
 ; 默认值：无
 ```
 

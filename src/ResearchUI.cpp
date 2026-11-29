@@ -192,7 +192,7 @@ void measureImageContent(PngImage& image) {
     }
     if(right>left && bottom>top) image.content={left,top,right-left,bottom-top};
 }
-using ImageKey=std::tuple<std::string,int,std::optional<Research::Rarity>>;
+using ImageKey=std::tuple<std::string,int,std::optional<Research::Rarity>,bool>;
 auto& imageCache() {
     static Resources::Cache<ImageKey,PngImage> cache(256,64*1024*1024);
     return cache;
@@ -329,10 +329,19 @@ bool readPcxPixels(BSurface& src,PngImage& out) {
     out.width=w;out.height=h;
     return true;
 }
-std::shared_ptr<const PngImage> imageFor(const std::string& path,int resource,std::optional<Research::Rarity> rarity,bool png) {
+std::shared_ptr<const PngImage> imageFor(const std::string& path,int resource,std::optional<Research::Rarity> rarity,bool png,bool grayscale=false) {
     // Untinted UI art can share an original image with an uncolored Common project.
     if(!rarity && !Research::Detail::rarityColors[static_cast<size_t>(Research::Rarity::Common)]) rarity=Research::Rarity::Common;
-    return imageCache().get(ImageKey{Resources::pathKey(path),resource,rarity},[&] {
+    return imageCache().get(ImageKey{Resources::pathKey(path),resource,rarity,grayscale},[&] {
+        if(grayscale) {
+            PngImage gray=*imageFor(path,resource,rarity,png);
+            for(size_t i=0;i<gray.pixels.size();i+=4) {
+                auto p=&gray.pixels[i];
+                const auto light=static_cast<BYTE>((54*p[2]+183*p[1]+19*p[0]+128)>>8);
+                p[0]=p[1]=p[2]=light;
+            }
+            return gray;
+        }
         PngImage image;
         if(png) loadPng(path,resource,image);
         else {
@@ -348,7 +357,7 @@ std::shared_ptr<const PngImage> imageFor(const std::string& path,int resource,st
         return image.pixels.capacity()+2*(std::get<0>(key).size()+1)+sizeof(PngImage);
     });
 }
-bool blit(const char* name, RectangleStruct rect,int crop=0,std::optional<Research::Rarity> rarity={},int opacity=255,const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite) {
+bool blit(const char* name, RectangleStruct rect,int crop=0,std::optional<Research::Rarity> rarity={},int opacity=255,const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite,bool grayscale=false) {
     // Zero IDs preserve legacy .pcx aliases for externally supplied PNGs.
     struct Builtin { const char* stem;int id; };
     static const Builtin builtins[]={{"sfrlab",101},{"sfrpanel",0},{"sfrfocus",0},{"sfrdefault",104},{"sfrheal",0},{"sfrdrain",0},{"sfrripst",0},{"sfframe",109},{"sfactive_default",110}};
@@ -357,14 +366,14 @@ bool blit(const char* name, RectangleStruct rect,int crop=0,std::optional<Resear
         if(!_stricmp(name,(std::string(builtin.stem)+".pcx").c_str()) || !_stricmp(name,(std::string(builtin.stem)+".png").c_str())) {
             std::string pngName=std::string(builtin.stem)+".png";
             if(!builtin.id) {
-                if(_stricmp(name,pngName.c_str()) && blit(pngName.c_str(),rect,crop,rarity,opacity,clip,surface)) return true;
+                if(_stricmp(name,pngName.c_str()) && blit(pngName.c_str(),rect,crop,rarity,opacity,clip,surface,grayscale)) return true;
                 break;
             }
             path=pngName;resource=builtin.id;break;
         }
     }
     bool png=resource || (path.size()>=4 && !_stricmp(path.c_str()+path.size()-4,".png"));
-    auto image=imageFor(path,resource,rarity,png);
+    auto image=imageFor(path,resource,rarity,png,grayscale);
     return !image->pixels.empty() && drawPng(*image,rect,crop,opacity,clip,surface);
 }
 void drawProjectIcon(const Research::Option& project,RectangleStruct rect,Surface* surface=DSurface::Composite,int opacity=255) {
@@ -653,20 +662,28 @@ void drawInfoTip(const RectangleStruct& icon) {
     RectangleStruct tip{std::max(view.X,icon.X+icon.Width-width),icon.Y+icon.Height+4,width,52};
     DSurface::Composite->FillRect(&tip,color(14,23,36));
     DSurface::Composite->DrawRect(&tip,color(75,111,131));
-    ResearchText::draw(L"流火实验室 0.40",tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
+    ResearchText::draw(L"流火实验室 0.41",tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
     ResearchText::draw(L"By 斩断云天",tip.X+10,tip.Y+28,color(159,194,210),14,width-20);
 }
-void centered(const std::wstring& text,RectangleStruct bounds,int y,int ink,int size) {
+void centered(const std::wstring& text,RectangleStruct bounds,int y,int ink,int size,Surface* surface=DSurface::Composite) {
+    if(text.empty()) return;
     int available=std::max(1,bounds.Width-8);
-    int width=std::min(ResearchText::maskFor(text.c_str(),size).w,available);
-    ResearchText::draw(text.c_str(),bounds.X+(bounds.Width-width)/2,y,ink,size,available);
+    const auto& mask=ResearchText::maskFor(text.c_str(),size);
+    int x=bounds.X+(bounds.Width-std::min(mask.w,available))/2;
+    if(mask.alpha.empty() && surface!=DSurface::Composite) {
+        RectangleStruct clip{};
+        surface->GetRect(&clip);
+        Point2D result{},position{x,y};
+        Simple_Text_Print_Wide(&result,text.c_str(),surface,&clip,&position,ink,0,TextPrintType::NoShadow,0);
+        return;
+    }
+    ResearchText::draw(text.c_str(),x,y,ink,size,available,surface);
 }
 // Cache the scaled foreground and alpha, never pixels blended with the map.
-void drawCardSkin(RectangleStruct rect) {
+void drawCardSkin(RectangleStruct rect,Surface* surface=DSurface::Composite) {
     auto art=imageFor("sfrcard.png",108,std::nullopt,true);
     auto& skin=cardSkinCache();
     auto& [source,width,height,pixels,alpha]=skin;
-    auto surface=DSurface::Composite;
     constexpr size_t maxSkinPixels=1024*1024;
     if(rect.Width<=0 || rect.Height<=0) return;
     if(art->pixels.empty() || surface->GetBytesPerPixel()!=2 ||
@@ -710,8 +727,8 @@ void drawCardSkin(RectangleStruct rect) {
     }
     surface->Unlock();
 }
-void cardLines(const std::wstring& text,RectangleStruct bounds,int y,int size,int ink,int maxLines) {
-    int maxWidth=bounds.Width-20;
+void cardLines(const std::wstring& text,RectangleStruct bounds,int y,int size,int ink,int maxLines,Surface* surface) {
+    int maxWidth=std::max(1,bounds.Width-20);
     int measured=ResearchText::maskFor(text.c_str(),size).w;
     int lines=std::clamp((measured+maxWidth-1)/maxWidth,1,maxLines);
     int lineWidth=std::min(maxWidth,(measured+lines-1)/lines+size/2);
@@ -728,101 +745,125 @@ void cardLines(const std::wstring& text,RectangleStruct bounds,int y,int size,in
             --pos;part.pop_back();
         }
         if(line+1==maxLines && pos<text.size() && !part.empty()) part.back()=L'…';
-        centered(part,bounds,y+line*(size+4),ink,size);
+        centered(part,bounds,y+line*(size+4),ink,size,surface);
     }
 }
-void drawCard(const Layout& l,int slot,int index,Point2D pointer,bool showRefresh=true,bool forceEnabled=false) {
-    auto c=l.card(slot);
-    const auto& o=Research::options[index];
-    auto house=HouseClass::CurrentPlayer;
-    bool enabled=forceEnabled || Research::canApply(house->ArrayIndex,index);
-    bool hovering=inside(c,pointer);
-    drawCardSkin(c);
-    int accent=rarityInk(o.rarity,o.rarity==Research::Rarity::Insane?color(255,99,106):o.rarity==Research::Rarity::Epic?color(255,205,91):
+int cardAccent(const Research::Option& o) {
+    return rarityInk(o.rarity,o.rarity==Research::Rarity::Insane?color(255,99,106):o.rarity==Research::Rarity::Epic?color(255,205,91):
         o.rarity==Research::Rarity::Rare?color(109,211,250):color(169,205,213));
-    if(hovering) {
-        auto outline=c;
-        DSurface::Composite->DrawRect(&outline,enabled?accent:color(100,112,123));
-    }
+}
+void paintCardFace(Surface* surface,RectangleStruct c,const Research::Option& o,bool enabled) {
+    drawCardSkin(c,surface);
     int iconSize=std::min(96,c.Height/3);
     RectangleStruct icon{c.X+(c.Width-iconSize)/2,c.Y+(c.Height/2-iconSize)/2,iconSize,iconSize};
-    drawProjectIcon(o,icon);
+    drawProjectIcon(o,icon,surface);
     int top=c.Y+c.Height/2+6;
     int titleSize=c.Width>=190?21:16;
-    centered(o.name,c,top,color(242,242,251),titleSize);
+    centered(o.name,c,top,color(242,242,251),titleSize,surface);
     std::wstring label=cardSubtitle(o);
-    centered(label,c,top+titleSize+6,accent,c.Width>=190?14:12);
+    centered(label,c,top+titleSize+6,cardAccent(o),c.Width>=190?14:12,surface);
     int summaryY=top+titleSize+29;
     int size=c.Width>=190?16:13;
     int bottom=c.Y+c.Height-(enabled?10:29);
-    cardLines(o.summary,c,summaryY,size,color(203,214,230),std::clamp((bottom-summaryY)/(size+4),1,3));
-    if(!enabled) centered(o.effect==Research::Effect::Technology?L"已解鎖":L"暫無目標",c,c.Y+c.Height-26,color(213,166,143),14);
-    if(showRefresh && !Research::rewardPanel && Research::allowCardRefresh) {
-        auto button=l.refresh(slot);
-        bool used=Research::slotUsed(house->ArrayIndex,slot);
-        bool active=Research::canRefresh(house->ArrayIndex,house->Type->ID,slot);
-        auto surface=DSurface::Composite;
-        surface->FillRect(&button,active && inside(button,pointer)?color(38,61,84):color(15,25,40));
-        surface->DrawRect(&button,active?accent:color(64,75,89));
-        centered(used?L"已刷新":active?L"↻  刷新":L"無可替換",button,button.Y+4,active?color(226,240,254):color(144,153,167),15);
-    }
+    cardLines(o.summary,c,summaryY,size,color(203,214,230),std::clamp((bottom-summaryY)/(size+4),1,3),surface);
+    if(!enabled) centered(o.effect==Research::Effect::Technology?L"已解鎖":L"暫無目標",c,c.Y+c.Height-26,color(213,166,143),14,surface);
 }
-// Render on black and white to recover premultiplied color and coverage for
-// the entire card (skin, icon and text). Scaling a snapshot already blended
-// with terrain would also move that terrain through transparent PNG regions.
-void drawAnimatedCard(const Layout& l,int slot,int index,Point2D pointer,double scale,int shiftY,int opacity,bool selected) {
-    auto surface=DSurface::Composite;auto c=l.card(slot);
-    if(surface->GetBytesPerPixel()!=2 || c.X<0 || c.Y<0 || c.X+c.Width>surface->GetWidth() || c.Y+c.Height>surface->GetHeight()) {
-        drawCard(l,slot,index,pointer,false,selected);return;
-    }
-    static std::vector<WORD> before,onBlack,onWhite;
-    before.resize(static_cast<size_t>(c.Width)*c.Height);onBlack.resize(before.size());onWhite.resize(before.size());
-    int pitch=surface->GetPitch();
-    auto capture=[&](std::vector<WORD>& pixels,bool restore) {
-        auto base=static_cast<BYTE*>(surface->Lock(c.X,c.Y));if(!base) return false;
-        for(int y=0;y<c.Height;++y) {
-            auto src=base+y*pitch;auto dst=pixels.data()+static_cast<size_t>(y)*c.Width;
-            if(restore) memcpy(src,dst,c.Width*sizeof(WORD));else memcpy(dst,src,c.Width*sizeof(WORD));
+void drawRefreshButton(RectangleStruct button,Point2D pointer,int accent,bool active,bool used) {
+    auto surface=DSurface::Composite;
+    surface->FillRect(&button,active && inside(button,pointer)?color(38,61,84):color(15,25,40));
+    surface->DrawRect(&button,active?accent:color(64,75,89));
+    centered(used?L"已刷新":active?L"↻  刷新":L"無可替換",button,button.Y+4,active?color(226,240,254):color(144,153,167),15);
+}
+// Two off-screen backgrounds separate foreground color from coverage, including
+// opaque black and the partially transparent edges of text and tinted icons.
+struct CardPixel { WORD ink,coverage; };
+struct CardFace {
+    int project=-1,width=0,height=0;
+    bool enabled=false;
+    std::vector<CardPixel> pixels;
+};
+std::array<CardFace,Research::choices> cardFaces;
+
+bool prepareCardFace(CardFace& face,int index,int width,int height,bool enabled) {
+    if(face.project==index && face.width==width && face.height==height && face.enabled==enabled) return true;
+    face.project=-1;
+    ResearchImages::Bitmap scratch(GameCreate<BSurface>(width,height));
+    if(!scratch) return false;
+    const int white=color(255,255,255);
+    face.pixels.resize(static_cast<size_t>(width)*height);
+    for(int background:{0,white}) {
+        scratch->Fill(background);
+        paintCardFace(scratch.get(),{0,0,width,height},Research::options[index],enabled);
+        auto base=static_cast<const BYTE*>(scratch->Lock(0,0));
+        if(!base) return false;
+        const int pitch=scratch->GetPitch();
+        for(int y=0;y<height;++y) {
+            auto row=reinterpret_cast<const WORD*>(base+y*pitch);
+            auto out=face.pixels.data()+y*width;
+            for(int x=0;x<width;++x) {
+                if(!background) {out[x].ink=row[x];continue;}
+                // Blending is monotonic per channel. Subtracting the packed
+                // colors cannot borrow across channels (white >= black).
+                out[x].coverage=static_cast<WORD>(white-(row[x]-out[x].ink));
+            }
         }
-        surface->Unlock();return true;
-    };
-    if(!capture(before,false)) return;
-    surface->FillRect(&c,color(0,0,0));
-    drawCard(l,slot,index,pointer,false,selected);
-    if(!capture(onBlack,false)) {capture(before,true);return;}
-    surface->FillRect(&c,color(255,255,255));
-    drawCard(l,slot,index,pointer,false,selected);
-    if(!capture(onWhite,false)) {capture(before,true);return;}
-    if(!capture(before,true)) return;
+        scratch->Unlock();
+    }
+    face.width=width;face.height=height;face.enabled=enabled;face.project=index;
+    return true;
+}
+
+void drawCardFace(const Layout& l,int slot,int index,bool enabled,double scale=1.0,int shiftY=0,int opacity=255) {
+    if(opacity<=0) return;
+    auto surface=DSurface::Composite;
+    auto c=l.card(slot);
+    if(c.Width<=0 || c.Height<=0) return;
     int w=std::max(1,static_cast<int>(std::lround(c.Width*scale)));
     int h=std::max(1,static_cast<int>(std::lround(c.Height*scale)));
     int dx=c.X+(c.Width-w)/2,dy=c.Y+(c.Height-h)/2+shiftY;
     const auto& view=DSurface::ViewBounds;
     int left=std::max({dx,0,view.X}),top=std::max({dy,0,view.Y});
-    int right=std::min({dx+w,surface->GetWidth(),view.X+view.Width});
-    int bottom=std::min({dy+h,surface->GetHeight(),view.Y+view.Height});
-    if(left>=right || top>=bottom || opacity<=0) return;
-    auto base=static_cast<BYTE*>(surface->Lock(left,top));if(!base) return;
+    int right=std::min({dx+w,surface->GetWidth(),view.X+view.Width}),bottom=std::min({dy+h,surface->GetHeight(),view.Y+view.Height});
+    if(left>=right || top>=bottom) return;
+    auto& face=cardFaces[slot];
+    if(surface->GetBytesPerPixel()!=2 || !prepareCardFace(face,index,c.Width,c.Height,enabled)) {
+        paintCardFace(surface,c,Research::options[index],enabled);
+        return;
+    }
+    auto base=static_cast<BYTE*>(surface->Lock(left,top));
+    if(!base) return;
+    const int pitch=surface->GetPitch();
     const int shifts[]={Drawing::RedShiftLeft,Drawing::GreenShiftLeft,Drawing::BlueShiftLeft};
     const int masks[]={255>>Drawing::RedShiftRight,255>>Drawing::GreenShiftRight,255>>Drawing::BlueShiftRight};
+    const WORD white=static_cast<WORD>(color(255,255,255));
+    int transmission[3][256];
+    for(int k=0;k<3;++k) for(int a=0;a<=masks[k];++a)
+        transmission[k][a]=255-(a*opacity+masks[k]/2)/masks[k];
+    static std::vector<int> scaledX;
+    if(w!=c.Width) {
+        scaledX.resize(right-left);
+        for(int x=left;x<right;++x) scaledX[x-left]=(x-dx)*c.Width/w;
+    }
     for(int y=top;y<bottom;++y) {
         auto row=reinterpret_cast<WORD*>(base+(y-top)*pitch);
-        int sy=(y-dy)*c.Height/h;
-        for(int x=left;x<right;++x) {
-            size_t index=static_cast<size_t>(sy)*c.Width+(x-dx)*c.Width/w;
-            WORD dark=onBlack[index],light=onWhite[index],bg=row[x-left];
+        auto source=face.pixels.data()+((y-dy)*c.Height/h)*c.Width;
+        for(int x=0;x<right-left;++x) {
+            auto pixel=source[w==c.Width ? left-dx+x : scaledX[x]];
+            if(!pixel.coverage) continue;
+            if(opacity==255 && pixel.coverage==white) {row[x]=pixel.ink;continue;}
+            WORD bg=row[x];
             int result=0;
             for(int k=0;k<3;++k) {
-                int a=(dark>>shifts[k])&masks[k],b=(bg>>shifts[k])&masks[k];
-                int coverage=std::clamp(masks[k]-((light>>shifts[k])&masks[k])+a,0,masks[k]);
-                int alpha=(coverage*opacity+masks[k]/2)/masks[k];
-                result|=std::clamp((a*opacity+b*(255-alpha)+127)/255,0,masks[k])<<shifts[k];
+                int fg=(pixel.ink>>shifts[k])&masks[k],back=(bg>>shifts[k])&masks[k];
+                int a=(pixel.coverage>>shifts[k])&masks[k];
+                result|=std::min((fg*opacity+back*transmission[k][a]+127)/255,masks[k])<<shifts[k];
             }
-            row[x-left]=static_cast<WORD>(result);
+            row[x]=static_cast<WORD>(result);
         }
     }
     surface->Unlock();
 }
+
 void glowSweep(RectangleStruct rect,double progress,int strength) {
     auto surface=DSurface::Composite;const auto& view=DSurface::ViewBounds;
     if(surface->GetBytesPerPixel()!=2) return;
@@ -1012,6 +1053,9 @@ void draw() {
         centered(nextReward(freeRewards,player)?L"下一份奖励":L"普通科研",button,button.Y+4,white,15);
     }
     auto offered=cardAnimation.selecting?cardAnimation.selectionOffers:currentOffers();
+    unsigned refreshable=0;
+    const bool showRefresh=!cardAnimation.selecting && !Research::rewardPanel && Research::allowCardRefresh;
+    if(showRefresh && !offered.empty()) refreshable=Research::refreshableSlots(player,HouseClass::CurrentPlayer->Type->ID);
     int hovered=-1;
     if(offered.empty()) {
         auto empty=l.card(0);
@@ -1027,7 +1071,7 @@ void draw() {
             double opacity=selected?std::clamp((1.0-t)/0.28,0.0,1.0):std::max(0.0,1.0-t*1.55);
             double scale=selected?1.0+0.17*std::sin(2.5*3.141592653589793*t)*std::exp(-2.5*t):1.0;
             int lift=selected?-static_cast<int>(5*t):-static_cast<int>(48*t);
-            drawAnimatedCard(l,i,offered[i],{-10000,-10000},scale,lift,static_cast<int>(255*opacity),true);
+            drawCardFace(l,i,offered[i],true,scale,lift,static_cast<int>(255*opacity));
             if(selected && t<0.8) {
                 auto card=l.card(i);
                 int w=static_cast<int>(std::lround(card.Width*scale)),h=static_cast<int>(std::lround(card.Height*scale));
@@ -1044,11 +1088,18 @@ void draw() {
             }
         } else {
             double t=std::clamp((double(now-cardAnimation.openAt)-i*65.0)/320.0,0.0,1.0);
+            bool enabled=Research::canApply(player,offered[i]);
             if(t<1.0) {
                 double eased=1.0-std::pow(1.0-t,3.0);
                 double scale=0.88+0.12*eased+0.025*std::sin(3.141592653589793*t);
-                drawAnimatedCard(l,i,offered[i],{-10000,-10000},scale,static_cast<int>((1.0-eased)*30),static_cast<int>(255*eased),false);
-            } else drawCard(l,i,offered[i],pointer);
+                drawCardFace(l,i,offered[i],enabled,scale,static_cast<int>((1.0-eased)*30),static_cast<int>(255*eased));
+            } else {
+                drawCardFace(l,i,offered[i],enabled);
+                auto card=l.card(i);
+                int accent=cardAccent(Research::options[offered[i]]);
+                if(inside(card,pointer)) surface->DrawRect(&card,enabled?accent:color(100,112,123));
+                if(showRefresh) drawRefreshButton(l.refresh(i),pointer,accent,(refreshable&(1u<<i))!=0,Research::slotUsed(player,i));
+            }
             if(cardAnimation.refreshAt[i] && now-cardAnimation.refreshAt[i]<600)
                 glowSweep(l.card(i),double(now-cardAnimation.refreshAt[i])/600.0,135);
             if(t>=1.0 && inside(l.card(i),pointer)) hovered=i;
@@ -1381,6 +1432,7 @@ void Research::clearPresentationCaches(bool stopAudio) {
     if(stopAudio) {pendingFreeNotices=0;nextFreeNoticeAt=0;cardAnimation={};}
     imageCache().clear();
     cardSkinCache()=CardSkin{};
+    cardFaces={};
     ResearchAudio::clearCache(stopAudio);
 }
 

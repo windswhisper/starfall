@@ -10,6 +10,9 @@ class WarheadTypeClass;
 namespace Piercing {
 void reset();
 void forget(DWORD bullet);
+bool trackingTargets();
+void targetMoved(DWORD id);
+void targetRemoved(DWORD id);
 bool save(IStorage* storage);
 bool load(IStorage* storage);
 bool allowed(WarheadTypeClass* wh,HouseClass* source,TechnoClass* target);

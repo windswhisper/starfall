@@ -32,13 +32,13 @@ Modifier.PowerMultiplier=(数字或公式)
 ; 建筑发电量或耗电量的倍率。
 ; 默认值：1；范围：0–100。
 
-Modifier.VisualScale=(固定小数倍率)
+Modifier.VisualScale=(小数倍率或公式)
 ; 单位或建筑绘制体型，不改变建筑占地。
-; 范围：0.01–2.00。
+; 范围：0.01–2.00。例如 $(2 - Self.Health / Self.MaxHealth)，半血时为 1.5 倍。
 
-Modifier.ProjectileScale=(固定小数倍率)
+Modifier.ProjectileScale=(小数倍率或公式)
 ; 发射时的弹体、命中特效及已有 CellSpread 范围倍率。
-; 范围：0.50–2.00。
+; 范围：0.50–2.00。例如 $(min(2, 1 + This.Stack * 10%))，每层放大 10%。
 
 Modifier.TooltipText=(文本，可包含公式)
 ; 持续状态生效时，在单位悬停名称下显示一行文字。

@@ -61,11 +61,11 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
         auto u=place(human,{45,73}),p=place(foe,{47,73});
         place(human,{45,72});place(foe,{55,73});
         auto hidden=place(foe,{44,73});hidden->CloakState=CloakState::Cloaked;
-        grantToUnit(u,PassiveGrant{{"splitfire","countshots"},-1});
+        grantToUnit(u,PassiveGrant{{"countshots"},-1});
         u->FirepowerMultiplier=1.5;
         fire(u,p,{p->UniqueID},"zero stacks");
         testContinuousBeams(u,p);
-        changeStacks(u->UniqueID,"splitfire",1,6);
+        grantToUnit(u,PassiveGrant{{"splitfire"},-1});
         fire(u,p,{p->UniqueID},"lone target");
         auto n=place(foe,{46,73}),q=place(foe,{45,76});
         fire(u,p,{p->UniqueID,n->UniqueID},"nearest extra");
@@ -82,10 +82,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
                 return air;
             };
             auto nearAir=plane({45,74}),farAir=plane({45,77});
-            grantToUnit(u,PassiveGrant{{"samelayer"},-1});
             fire(u,nearAir,{nearAir->UniqueID,n->UniqueID},"zero preference stacks keep nearest");
-            changeStacks(u->UniqueID,"splitfire",-1,6);
-            changeStacks(u->UniqueID,"samelayer",1,3);
+            removeHeldPassive(u,"splitfire");
+            grantToUnit(u,PassiveGrant{{"samelayer"},-1});
             fire(u,nearAir,{nearAir->UniqueID,farAir->UniqueID},"air primary prefers air");
             check(u->DistanceFrom(nearAir)<u->DistanceFrom(p),"air candidate closer than ground");
             fire(u,n,{n->UniqueID,p->UniqueID},"ground primary prefers ground");
@@ -93,7 +92,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
             fire(u,nearAir,{nearAir->UniqueID,n->UniqueID},"air primary falls back to ground");
             nearAir->Limbo();
             removeHeldPassive(u,"samelayer");
-            changeStacks(u->UniqueID,"splitfire",1,6);
+            grantToUnit(u,PassiveGrant{{"splitfire"},-1});
             projectile->AA=previousAA;
         }
         changeStacks(u->UniqueID,"splitfire",1,6);
@@ -211,7 +210,6 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
         grantToUnit(u,PassiveGrant{{"formulashot"},-1});
         check(multiShotSettings(u,p).count==4,"fixed plus formula");
         removeHeldPassive(u,"fixedshot");
-        changeStacks(u->UniqueID,"formulashot",1,6);
         fire(u,p,{p->UniqueID,n->UniqueID},"fraction rounded down");
         changeStacks(u->UniqueID,"formulashot",1,6);
         fire(u,p,{p->UniqueID,n->UniqueID,q->UniqueID},"formula follows stacks");

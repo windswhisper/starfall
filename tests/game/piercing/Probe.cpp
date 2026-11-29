@@ -1,4 +1,5 @@
 #include "../../../src/Starfall.cpp"
+#include "../../../modules/ActSp/PiercingTargets.h"
 #include <fstream>
 
 namespace PiercingTest {
@@ -17,6 +18,47 @@ UnitClass* unit(const char* id,HouseClass* house,int x,int y) {
 BulletClass* liveRound(DWORD id) {
     for(auto b:BulletClass::Array) if(b->UniqueID==id) return b;
     return nullptr;
+}
+void checkLocalCandidates(HouseClass* enemy) {
+    // Ground objects away from the shot make the local and all-object paths distinguishable.
+    std::vector<UnitClass*> distant;
+    for(int y=69;y<73;++y) for(int x=53;x<61;++x) distant.push_back(unit("MTNK",enemy,x,y));
+    const auto center=cell(76,74)->GetCoords();
+    auto query=[&](CoordStruct p,double radius,int dx=0) {
+        std::vector<DWORD> ids;
+        Piercing::Targets::visitTargets({double(p.X),double(p.Y),double(p.Z)},{double(dx),0,0},1,radius,
+            [&](TechnoClass* u){ids.push_back(u->UniqueID);});
+        return ids;
+    };
+    auto nearby=query(cell(67)->GetCoords(),32,256);
+    const auto count=TechnoClass::Array.Count;
+    std::ofstream("piercing.log",std::ios::app)<<"local candidates "<<nearby.size()<<" of "<<count<<" objects\n";
+    check(std::count(nearby.begin(),nearby.end(),post(68)->UniqueID)==1 && nearby.size()<size_t(count/2),"short sweep excludes distant ground objects");
+    auto edge=post(68)->GetMapCoords();
+    auto tangent=query({(edge.X+1)*256,(edge.Y+1)*256,0},0);
+    check(std::count(tangent.begin(),tangent.end(),post(68)->UniqueID)==1,"closed foundation corner included exactly once");
+    auto entrant=unit("MTNK",enemy,76,74);
+    nearby=query(center,32);
+    check(std::count(nearby.begin(),nearby.end(),entrant->UniqueID)==1,"new target visible in same frame");
+    auto moved=distant.back();
+    auto source=moved->GetCell();
+    const auto original=moved->Location;
+    source->RemoveContent(moved,false);
+    moved->SetLocation(center);
+    nearby=query(moved->GetCoords(),32);
+    check(std::count(nearby.begin(),nearby.end(),moved->UniqueID)==1,"target removed from ground grid remains visible");
+    moved->SetLocation(original);
+    source->AddContent(moved,false);
+    auto plane=static_cast<AircraftClass*>(AircraftTypeClass::Find("ORCA")->CreateObject(enemy));
+    auto sky=cell(78,74)->GetCoords();
+    sky.Z+=512;
+    check(plane && plane->Unlimbo(sky,DirType::North),"placed airborne target");
+    nearby=query(plane->GetCoords(),32);
+    check(std::count(nearby.begin(),nearby.end(),plane->UniqueID)==1,"aircraft included once in local sweep");
+    check(query(center,512*256).size()==size_t(TechnoClass::Array.Count),"large sweep uses full candidate set");
+    plane->UnInit();
+    entrant->UnInit();
+    for(auto u:distant) u->UnInit();
 }
 void shoot(TechnoClass* gun,const char* weapon="PWGun",int aimX=68) {
     auto w=WeaponTypeClass::Find(weapon);
@@ -60,6 +102,7 @@ DEFINE_HOOK(0x55B4EB,PWTestFrame,5) {
         for(int x:{68,70,72,74,79}) check(BuildingSpawn::createAt(BuildingTypeClass::Find("PWPOST"),enemy,{short(x),68}),"placed target");
         for(int x:{69,76}) check(BuildingSpawn::createAt(BuildingTypeClass::Find("PWBYSTANDER"),enemy,{short(x),70}),"placed blast witness");
         gun=unit("MTNK",player,64,67);
+        checkLocalCandidates(enemy);
         shoot(gun);start=f;stage=1;
     } else if(stage==1 && f-start==50) {
         std::ofstream("piercing.log",std::ios::app)<<"health "<<post(68)->Health<<" "<<post(70)->Health<<" "<<post(72)->Health<<" "<<post(74)->Health<<" "<<post(79)->Health<<"\n";

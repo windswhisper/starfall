@@ -11,7 +11,7 @@ const outputPath = path.join(sourceDir, 'starfall.html');
 const index = fs.readFileSync(indexPath, 'utf8').replace(/\r\n/g, '\n');
 const home = fs.readFileSync(homePath, 'utf8').replace(/\r\n/g, '\n');
 const oldManual = fs.readFileSync(path.join(root, 'docs', 'manual.html'), 'utf8');
-const manualVersion = '0.40';
+const manualVersion = '0.41';
 const oldStyle = oldManual.match(/<style>([\s\S]*?)<\/style>/);
 if (!oldStyle) throw new Error('Cannot find the original manual stylesheet');
 
@@ -55,6 +55,47 @@ function inline(text, currentFile) {
 function headingId(text) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s+/g, '-');
 }
+const imageLine = /^!\[([^\]]*)\]\(([^)]+)\)\s*$/;
+const iniExampleLine = /^\[([^\]]+)\]\(([^#)]+\.ini)(?:#([^)]+))?\)\s*$/i;
+const exampleDialogs = [];
+
+function readIniExample(sourceFile, reference, sectionList) {
+  const iniPath = path.resolve(path.dirname(sourceFile), reference);
+  const contents = fs.readFileSync(iniPath, 'utf8');
+  if (!sectionList) return contents.trimEnd();
+
+  const sections = new Map();
+  let section;
+  for (const line of contents.split(/\r?\n/)) {
+    const heading = line.match(/^\s*\[([^\]]+)\]\s*(?:;.*)?$/);
+    if (heading) {
+      section = [line];
+      sections.set(heading[1].trim(), section);
+    } else if (section && !/^\s*;-{3,}\s*$/.test(line)) {
+      section.push(line);
+    }
+  }
+  const names = sectionList.split(',').map(name => name.trim());
+  const registry = sections.get('Starfall.PassiveTypes') || [];
+  const entries = registry.slice(1).filter(line => {
+    const entry = line.match(/^\s*[^;=\s][^=]*=\s*([^;]+)/);
+    return entry && names.includes(entry[1].trim());
+  });
+  if (!entries.length) throw new Error('No matching passive registration in ' + iniPath + ': ' + sectionList);
+
+  const excerpt = names.map(name => {
+    const lines = sections.get(name);
+    if (!lines) throw new Error('Missing example section [' + name + '] in ' + iniPath);
+    return lines.join('\n').trimEnd();
+  });
+  return [[registry[0], ...entries].join('\n'), ...excerpt].join('\n\n');
+}
+
+function codeBlock(language, label, code) {
+  return '<figure><figcaption><span><b>' + esc(language.toUpperCase()) + '</b>' + (label ? ' ' + esc(label) : '') +
+    '</span><button class="copy" type="button">复制</button></figcaption><pre><code>' + esc(code) + '</code></pre></figure>';
+}
+
 function renderMarkdown(markdown, file, id, skipFirstHeading = false) {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   let html = '', i = 0, listDepth = 0;
@@ -62,13 +103,39 @@ function renderMarkdown(markdown, file, id, skipFirstHeading = false) {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
-    let m = line.match(/^```([^\s]*)/);
+    let m = line.match(imageLine);
+    if (m) {
+      closeLists();
+      html += '<div class="manual-images">';
+      while (m) {
+        const [, title, url] = m;
+        const img = '<img src="' + esc(linkTarget(url, file)) + '" alt="' + esc(title) + '" loading="lazy">';
+        const example = lines[++i]?.match(iniExampleLine);
+        if (example) {
+          const [, button, ini, sections] = example;
+          const dialogId = id + '--example-' + i;
+          const caption = title || button;
+          const code = readIniExample(file, ini, sections);
+          html += '<div class="manual-demo">' + img + '<button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="' + dialogId + '" aria-label="' + esc(button + ' · ' + caption) + '">' + esc(button) + '</button></div>';
+          exampleDialogs.push('<dialog class="example-dialog" id="' + dialogId + '" aria-labelledby="' + dialogId + '-title">' +
+            '<div class="example-header"><h2 id="' + dialogId + '-title">' + esc(caption) + '</h2>' +
+            '<form method="dialog"><button type="submit" autofocus>关闭</button></form></div>' + codeBlock('ini', '', code) + '</dialog>');
+          i++;
+        } else {
+          html += img;
+        }
+        m = lines[i]?.match(imageLine);
+      }
+      html += '</div>';
+      continue;
+    }
+    m = line.match(/^```([^\s]*)/);
     if (m) {
       closeLists(); const lang = m[1] || 'text'; const body = []; i++;
       while (i < lines.length && !lines[i].startsWith('```')) body.push(lines[i++]);
       if (i === lines.length) throw new Error('Unclosed code block: ' + file);
       i++;
-      html += '<figure><figcaption><span><b>' + esc(lang.toUpperCase()) + '</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>' + esc(body.join('\n')) + '</code></pre></figure>';
+      html += codeBlock(lang, '参数格式', body.join('\n'));
       continue;
     }
     m = line.match(/^(#{1,6})\s+(.+)$/);
@@ -95,7 +162,7 @@ function renderMarkdown(markdown, file, id, skipFirstHeading = false) {
       html += '<li>' + inline(m[2], file); i++; continue;
     }
     closeLists(); const paragraph = [line]; i++;
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*-\s|\|)/.test(lines[i])) paragraph.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*-\s|\|)/.test(lines[i]) && !imageLine.test(lines[i])) paragraph.push(lines[i++]);
     // Markdown navigation belongs to the source files; the HTML has its own navigation.
     if (/^\[返回目录\]/.test(paragraph[0])) continue;
     html += '<p>' + inline(paragraph.join(' '), file) + '</p>';
@@ -143,11 +210,23 @@ const script = `
   const nav=document.querySelector('.sidebar'), input=document.querySelector('#search'), articles=[...document.querySelectorAll('main article')], results=document.querySelector('.results'), list=results.querySelector('.list');
   function route(){const hash=decodeURIComponent(location.hash.slice(1)), id=hash.split('--')[0]||'start';const target=document.getElementById(id)||document.getElementById('start');articles.forEach(a=>a.classList.toggle('active',a===target));results.hidden=true;nav.querySelectorAll('[aria-current]').forEach(a=>a.removeAttribute('aria-current'));const link=[...nav.querySelectorAll('a')].find(a=>a.getAttribute('href')==='#'+target.id);if(link)link.setAttribute('aria-current','page');nav.classList.remove('open');if(hash.includes('--'))requestAnimationFrame(()=>document.getElementById(hash)?.scrollIntoView());else window.scrollTo(0,0);}
   function search(){const q=input.value.trim().toLowerCase();if(!q){route();return;}articles.forEach(a=>a.classList.remove('active'));results.hidden=false;list.replaceChildren();let count=0;for(const a of articles){const text=a.textContent.replace(/\\s+/g,' '),pos=text.toLowerCase().indexOf(q);if(pos<0)continue;count++;const link=document.createElement('a'),title=document.createElement('strong'),excerpt=document.createElement('span');link.href='#'+a.id;title.textContent=a.dataset.title;excerpt.textContent=text.slice(Math.max(0,pos-45),pos+110);link.append(title,excerpt);list.append(link)}results.querySelector('[role=status]').textContent='找到 '+count+' 个章节';}
-  input.addEventListener('input',search);window.addEventListener('hashchange',route);document.querySelector('.menu').addEventListener('click',()=>nav.classList.toggle('open'));document.querySelector('#print').addEventListener('click',()=>window.print());document.addEventListener('keydown',e=>{if(e.key==='/'&&e.target!==input&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();input.focus()}if(e.key==='Escape'){input.value='';route()}});document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{const code=b.closest('figure').querySelector('code');try{await navigator.clipboard.writeText(code.textContent);b.textContent='已复制'}catch{const range=document.createRange();range.selectNodeContents(code);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);b.textContent='已选中，请手动复制'}setTimeout(()=>b.textContent='复制',1800)}));document.documentElement.classList.add('js');route();
+  document.querySelectorAll('.example-launch').forEach(button=>button.addEventListener('click',()=>{
+    document.getElementById(button.getAttribute('aria-controls')).showModal();
+  }));
+  input.addEventListener('input',search);window.addEventListener('hashchange',route);document.querySelector('.menu').addEventListener('click',()=>nav.classList.toggle('open'));document.querySelector('#print').addEventListener('click',()=>window.print());document.addEventListener('keydown',e=>{if(document.querySelector('.example-dialog[open]'))return;if(e.key==='/'&&e.target!==input&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();input.focus()}if(e.key==='Escape'){input.value='';route()}});document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{const code=b.closest('figure').querySelector('code');try{await navigator.clipboard.writeText(code.textContent);b.textContent='已复制'}catch{const range=document.createRange();range.selectNodeContents(code);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);b.textContent='已选中，请手动复制'}setTimeout(()=>b.textContent='复制',1800)}));document.documentElement.classList.add('js');route();
 })();`;
 const extraStyle = '.nav-home{margin-bottom:15px}.nav-group>summary,.nav-subgroup>summary{cursor:pointer;list-style:none;user-select:none;border-radius:4px}.nav-group>summary::-webkit-details-marker,.nav-subgroup>summary::-webkit-details-marker{display:none}.nav-group>summary::before,.nav-subgroup>summary::before{content:"▸";display:inline-block;width:15px;color:#879493}.nav-group[open]>summary::before,.nav-subgroup[open]>summary::before{content:"▾"}.nav-group>summary:hover,.nav-subgroup>summary:hover{background:#f0f0e9}.nav-group>summary{padding:4px 8px;font-size:13px}.nav-subgroup>summary{padding:3px 8px 3px 17px;font-size:12px;color:#647477;font-weight:650}.sidebar a{padding-left:24px}.nav-subgroup a{padding-left:36px}.nav-home a{padding-left:9px}article ul{padding-left:1.5em}article li{margin:3px 0}article h4{font-size:16px;margin:24px 0 10px}';
 const chapterStyle = '.sidebar .nav-group+.nav-group{margin-top:8px}.sidebar .nav-group>summary{display:flex;align-items:center;gap:5px;margin:0;padding:7px 10px;border:1px solid #e1e5df;background:#f3f5f0;color:#394d4d;font-size:13px;font-weight:700;line-height:1.5;transition:background-color .15s,border-color .15s}.sidebar .nav-group>summary::before{width:13px;flex:none;color:#82918c}.sidebar .nav-group>summary:hover{background:#e9eee8;border-color:#cbd7d0}.sidebar .nav-group[open]>summary{background:#f5eae4;border-color:#e9d5c8;color:#8d432d}.sidebar .nav-group[open]>summary::before{color:#b45b3d}.sidebar summary:focus-visible{outline:3px solid #cc754e;outline-offset:2px}.nav-subgroup:first-of-type{margin-top:5px}';
 const hierarchyStyle = '.sidebar .nav-group>summary{font-size:15px}.sidebar .nav-subgroup>summary{font-size:14px}.sidebar .nav-group>a,.sidebar .nav-subgroup>a{font-size:13px}';
-const output = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="../../assets/brand/starfall-lab-comet-fragments.png"><title>StarfallLab 流火实验室</title><style>' + oldStyle[1] + extraStyle + chapterStyle + hierarchyStyle + '</style></head><body><a class="skip" href="#main">跳至正文</a><header class="top"><div class="bar"><a class="brand" href="#start"><img class="emblem" src="../../assets/brand/starfall-lab-comet-fragments.png" alt=""><span>StarfallLab 流火实验室</span></a><span class="version">v' + esc(manualVersion) + '</span><button class="menu" type="button">目录</button><div class="tools"><label class="searchbox"><span class="lens" aria-hidden="true"></span><input id="search" type="search" placeholder="搜索参数或章节" aria-label="搜索手册"><kbd>/</kbd></label><button id="print" type="button">打印</button></div></div></header><div class="frame"><nav class="sidebar" aria-label="手册目录">' + nav + '</nav><main id="main" tabindex="-1"><section class="results" hidden><div class="crumb">规则词典 / 搜索</div><h2>搜索结果</h2><p role="status"></p><div class="list"></div></section>' + articles + '</main></div><script>' + script + '</script></body></html>';
+const imageStyle = '.manual-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:12px;margin:0 0 20px}.manual-images img{display:block;width:100%;height:auto;border-radius:4px}';
+const exampleStyle = [
+  '.manual-demo:only-child{justify-self:start;min-width:0;max-width:100%}.manual-demo:only-child img{width:auto;max-width:100%}',
+  '.example-launch{margin-top:8px;padding:4px 0;border:0;background:none;color:var(--hot);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}',
+  '.example-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:calc(100% - 32px);padding:clamp(14px,3vw,24px);border:1px solid #d7d9d0;border-radius:8px;background:var(--paper);color:var(--ink)}',
+  '.example-dialog::backdrop{background:#14222699}.example-header{display:flex;align-items:start;justify-content:space-between;gap:12px;margin-bottom:14px}',
+  '.example-header h2{margin:0;font-size:clamp(18px,4vw,22px);line-height:1.35}.example-header button{border:1px solid #c3c8bf;border-radius:4px;padding:3px 10px;background:none;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}',
+  '.example-dialog figure{margin:0}@media print{.example-launch,.example-dialog{display:none!important}}'
+].join('');
+const output = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="../../assets/brand/starfall-lab-comet-fragments.png"><title>StarfallLab 流火实验室</title><style>' + oldStyle[1] + extraStyle + chapterStyle + hierarchyStyle + imageStyle + exampleStyle + '</style></head><body><a class="skip" href="#main">跳至正文</a><header class="top"><div class="bar"><a class="brand" href="#start"><img class="emblem" src="../../assets/brand/starfall-lab-comet-fragments.png" alt=""><span>StarfallLab 流火实验室</span></a><span class="version">v' + esc(manualVersion) + '</span><button class="menu" type="button">目录</button><div class="tools"><label class="searchbox"><span class="lens" aria-hidden="true"></span><input id="search" type="search" placeholder="搜索参数或章节" aria-label="搜索手册"><kbd>/</kbd></label><button id="print" type="button">打印</button></div></div></header><div class="frame"><nav class="sidebar" aria-label="手册目录">' + nav + '</nav><main id="main" tabindex="-1"><section class="results" hidden><div class="crumb">规则词典 / 搜索</div><h2>搜索结果</h2><p role="status"></p><div class="list"></div></section>' + articles + '</main></div>' + exampleDialogs.join('') + '<script>' + script + '</script></body></html>';
 fs.writeFileSync(outputPath, output, 'utf8');
 console.log('Built ' + path.relative(root, outputPath) + ' with ' + pages.length + ' pages.');

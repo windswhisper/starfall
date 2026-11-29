@@ -30,6 +30,34 @@ void checkKillTraining(UnitClass* unit) {
     check(recordKill().first==base,"experience restored after removal");
     victim->UnInit();
 }
+double trainingProgress(UnitClass* unit) {
+    return 100.0/(unit->Type->GetActualCost(unit->Owner)*RulesClass::Instance->VeteranRatio);
+}
+void checkExperienceAction(UnitClass* trainer,UnitClass* target) {
+    check(skills.contains("trainingshot") && skills.contains("drainexperience"),"experience actions parsed");
+    grantToUnit(trainer,PassiveGrant{{"trainingshot","drainexperience"},-1});
+    grantToUnit(target,PassiveGrant{{"notraining"},-1});
+    tickStates();
+    target->Veterancy.Reset();
+    const auto initial=trainer->Veterancy.Veterancy;
+    const auto score=trainer->Owner->PointTotal;
+    auto fire=[&] {capture("onfire",trainer,target,trainer,target,0);dispatch();};
+    auto drain=[&](int points) {capture("ondealdamage",trainer,target,trainer,target,points);dispatch();};
+    fire();
+    check(std::abs(target->Veterancy.Veterancy-trainingProgress(target))<0.00001 &&
+        trainer->Veterancy.Veterancy==initial && trainer->Owner->PointTotal==score,"target receives kill-value points despite zero kill multiplier");
+    drain(50);
+    check(std::abs(target->Veterancy.Veterancy-trainingProgress(target)/2)<0.00001,"signed experience formula");
+    target->Veterancy.SetVeteran();
+    drain(100);check(target->Veterancy.IsRookie(),"experience loss demotes");
+    drain(INT_MAX);check(target->Veterancy.Veterancy==0,"experience floor");
+    target->Veterancy.Veterancy=static_cast<float>(RulesClass::Instance->VeteranCap);
+    fire();check(target->Veterancy.Veterancy==static_cast<float>(RulesClass::Instance->VeteranCap),"experience cap");
+    target->Veterancy.Reset();
+    const bool trainable=target->Type->Trainable;
+    target->Type->Trainable=false;fire();target->Type->Trainable=trainable;
+    check(target->Veterancy.Veterancy==0,"untrainable target ignores award");
+}
 }
 DEFINE_HOOK(0x55B4EB,SF_TestPromotion,5) {
     if(GetFileAttributesA("Starfall.test")==INVALID_FILE_ATTRIBUTES) return 0;
@@ -47,6 +75,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestPromotion,5) {
     check(unit && other,"units");
     if(!loading) {
         checkKillTraining(unit);
+        checkExperienceAction(other,unit);
         check(skills.contains("anypromotion") && skills.contains("veteranpromotion") && skills.contains("elitepromotion") && observePromotions,"configuration");
         grantToUnit(unit,PassiveGrant{{"anypromotion","veteranpromotion","elitepromotion"},-1});
         unit->Veterancy.Veterancy=0;previousState.erase(unit->UniqueID);observeTransitions();dispatch();
@@ -64,11 +93,20 @@ DEFINE_HOOK(0x55B4EB,SF_TestPromotion,5) {
         other->Veterancy.Veterancy=1;observeTransitions();dispatch();
         check(Research::balance(house->ArrayIndex)==start+223,"specific only");
         unit->Veterancy.Veterancy=0;observeTransitions();dispatch();
-        unit->Veterancy.Veterancy=1;observeTransitions();
-        std::ofstream("promotion.id")<<unit->UniqueID<<" "<<start+234;
+        unit->Veterancy.Veterancy=1.0f-static_cast<float>(trainingProgress(unit)/2);
+        capture("onfire",other,unit,other,unit,0);dispatch();
+        check(unit->Veterancy.IsVeteran(),"experience award crosses rank threshold");
+        unit->Deployed=true;
+        grantToUnit(unit,PassiveGrant{{"deployorderprobe"},-1});
+        observeTransitions();
+        vector<string> order;
+        for(const auto& e:pending) if(e.holder==unit->UniqueID) order.push_back(e.trigger);
+        check(order==vector<string>{"onpromote","onpromoteveteran","ondeploy"},"promotion and deployment event order");
+        std::ofstream("promotion.id")<<unit->UniqueID<<" "<<start+235;
         check(ScenarioClass::SaveGame("Saved Games\\Promotion.sav",L"Promotion"),"saved");
         dispatch();
     } else {
+        check(std::abs(unit->Veterancy.Veterancy-(1.0+trainingProgress(unit)/2))<0.00001,"fractional experience after load");
         dispatch();check(Research::balance(house->ArrayIndex)==expected,"queued promotion after load");
         observeTransitions();dispatch();check(Research::balance(house->ArrayIndex)==expected,"no repeated promotion");
         TerminateProcess(GetCurrentProcess(),0);

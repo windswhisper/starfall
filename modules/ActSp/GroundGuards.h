@@ -19,6 +19,7 @@ struct Config {
     int delay=300;
     bool useBuildingDocks=false;
 };
+bool anyConfigured();
 const Config* config(BuildingClass* building);
 void forget(DWORD postId);
 }

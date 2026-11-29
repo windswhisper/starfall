@@ -3,13 +3,23 @@ namespace ScriptActions {
 struct Frame {
     const Skill& skill;
     Event& event;
-    const Objects& objects;
+    Objects* eventObjects;
     int stacks;
     int* damage;
     bool changed=false;
     unsigned operations=0;
     const LuaTaskData::Value* taskData=nullptr;
     uint32_t taskId=0;
+    std::optional<Objects> nearbySnapshot; // Only used by synchronous damage queries.
+
+    const Objects& nearbyObjects() {
+        if(eventObjects) return *eventObjects;
+        if(!nearbySnapshot) {
+            auto& snapshot=nearbySnapshot.emplace();
+            for(auto unit:TechnoClass::Array) if(alive(unit)) snapshot.emplace(unit->UniqueID,unit);
+        }
+        return *nearbySnapshot;
+    }
 };
 Frame& frame(lua_State* L) { return *static_cast<Frame*>(ScriptRuntime::call(L).context); }
 DWORD handle(lua_State* L,int index) {
@@ -20,7 +30,17 @@ void pushUnit(lua_State* L,DWORD id) {
     *static_cast<DWORD*>(lua_newuserdatauv(L,sizeof(DWORD),0))=id;
     luaL_setmetatable(L,"Starfall.Unit");
 }
-TechnoClass* live(lua_State* L,DWORD id) {return findLive(frame(L).objects,id);}
+TechnoClass* live(lua_State* L,DWORD id) {
+    if(!id) return nullptr;
+    const auto& f=frame(L);
+    if(f.eventObjects) return findLive(*f.eventObjects,id);
+    // Damage callbacks resolve handles against the engine's ID index, including passengers.
+    TargetClass ref;
+    ref.m_ID=id;
+    ref.m_RTTI=static_cast<unsigned char>(AbstractType::Abstract);
+    auto unit=ref.As_Techno();
+    return alive(unit)?unit:nullptr;
+}
 void pushPoint(lua_State* L,CellStruct cell) {
     lua_createtable(L,0,2);
     lua_pushinteger(L,cell.X);lua_setfield(L,-2,"x");
@@ -182,8 +202,9 @@ int nearby(lua_State* L) {
     if(!owner || (!point && (!center || center->InLimbo || !center->IsOnMap))) return 1;
     if(center) pos=center->GetCenterCoords();
     int n=0;
-    charge(L,1+static_cast<unsigned>(frame(L).objects.size()/16));
-    LuaNearby::visit(f.objects,pos,radius,[&](DWORD id,TechnoClass* unit) {
+    const auto& objects=f.nearbyObjects();
+    charge(L,1+static_cast<unsigned>(objects.size()/16));
+    LuaNearby::visit(objects,pos,radius,[&](DWORD id,TechnoClass* unit) {
         if(!alive(unit) || !unit->Owner || unit->InLimbo || !unit->IsOnMap || (!filter.includeSelf && center==unit)) return;
         if(distanceCells(pos,unit->GetCenterCoords())>radius) return;
         if(!filter.matches(unit,owner)) return;
@@ -333,7 +354,8 @@ bool action(lua_State* L,ScriptFields& fields,const string& label,const ActionPo
     if(f.damage) {
         if(target && *target!=f.event.victim) luaL_error(L,"damage interception only affects this victim");
         if(*f.damage>0) {
-            auto amount=pendingDamageAmount(a,f.event,*f.damage,f.stacks);
+            auto holder=a.amountFormula.expression.usesDestinationDistance()?live(L,f.event.holder):nullptr;
+            auto amount=pendingDamageAmount(a,f.event,*f.damage,f.stacks,holder);
             if(!amount) return false;
             *f.damage=*amount;f.event.damage=*amount;changed=true;
         }
@@ -342,8 +364,9 @@ bool action(lua_State* L,ScriptFields& fields,const string& label,const ActionPo
         if(!holder && !f.event.sequenceCast && f.event.trigger!="ondeath") return false;
         auto aim=tauntTarget?live(L,*tauntTarget):nullptr;
         if(tauntTarget && !aim) return false;
-        if(a.target=="self.occupants") visitDirectOccupants(holder,[&](TechnoClass*) {charge(L,1);});
-        changed=apply(a,f.event,holder,f.objects,f.stacks,target,point,aim,origin);
+        if(a.target=="occupants") visitDirectOccupants(holder,[&](TechnoClass*) {charge(L,1);});
+        if(a.target=="spawned") charge(L,static_cast<unsigned>(f.event.spawned.size()));
+        changed=apply(a,f.event,holder,*f.eventObjects,f.stacks,target,point,aim,origin);
     }
     f.changed|=changed;
     return changed;
@@ -369,7 +392,10 @@ int sequence(lua_State* L) {
         arguments(L,-1,fields,positions,false);lua_pop(L,1);
         bool result=action(L,fields,frame(L).skill.id,positions);
         changed|=result;
-        if(!result && stopsSequenceOnFailure(lower(fields["action"]))) break;
+        if(!result && stopsSequenceOnFailure(lower(fields["action"]))) {
+            auto& f=frame(L);
+            if(lower(fields["action.target"])!="spawned" || !f.eventObjects || hasLiveSpawned(f.event,*f.eventObjects)) break;
+        }
     }
     return result(L,changed);
 }
@@ -427,7 +453,7 @@ int spawnDeathCopy(lua_State* L) {
     charge(L,16);
     auto& f=frame(L);
     const auto& e=f.event;
-    if(e.trigger!="ondeath" || e.deathType.empty() || activeObjects!=&f.objects ||
+    if(e.trigger!="ondeath" || e.deathType.empty() || activeObjects!=f.eventObjects ||
         e.owner<0 || e.owner>=HouseClass::Array.Count) {lua_pushnil(L);return 1;}
     auto owner=HouseClass::Array.Items[e.owner];
     auto type=TechnoTypeClass::Find(e.deathType.c_str());
@@ -544,7 +570,7 @@ int invoke(lua_State* L) {
     DWORD other=eventTarget(e);
     const bool weaponFire=e.trigger=="onweaponfire";
     pushUnit(L,weaponFire && !live(L,other)?0:other);lua_setfield(L,-2,"target");
-    if(weaponFire && e.hasImpact) {
+    if((weaponFire || e.isOrder()) && e.hasImpact) {
         pushPoint(L,CellClass::Coord2Cell(e.impact));lua_setfield(L,-2,"point");
     }
     lua_pushinteger(L,e.damage);lua_setfield(L,-2,"damage");
@@ -567,7 +593,7 @@ int invoke(lua_State* L) {
                 lua_createtable(L,0,2);pushPoint(L,point);lua_setfield(L,-2,"center");
                 lua_pushinteger(L,def->radius);lua_setfield(L,-2,"radius");lua_setfield(L,-2,"area");
             } else if(def->kind==ActiveSkills::Kind::Direction) {
-                auto start=CellClass::Coord2Cell(e.origin);
+                auto start=e.castOrigin;
                 double dx=e.castAim.X-start.X,dy=e.castAim.Y-start.Y,len=std::hypot(dx,dy);
                 if(len>0) {
                     lua_createtable(L,0,2);lua_pushnumber(L,dx/len);lua_setfield(L,-2,"x");
@@ -612,7 +638,7 @@ const Skill* scriptSkill(const string& id) {
     auto it=skills.find(id);
     return it==skills.end()?nullptr:&it->second;
 }
-bool runScript(const PassiveAction& a,Event& event,const Objects& objects,int stacks,int* pendingDamage) {
+bool invokeSkillScript(const PassiveAction& a,Event& event,Objects* objects,int stacks,int* pendingDamage) {
     auto mod=scriptModules.find(a.script);
 
     const Skill* definition=event.sequenceCast?ActionSequence::stepFor(ActionSequence::casts.at(event.sequenceCast),a.skillId):
@@ -623,6 +649,10 @@ bool runScript(const PassiveAction& a,Event& event,const Objects& objects,int st
     string error;
     if(!ScriptRuntime::run(call,error)) configLog("Lua ["+a.skillId+"] "+a.script+"."+a.function+": "+error);
     return frame.changed;
+}
+
+bool runScript(const PassiveAction& a,Event& event,Objects& objects,int stacks) {
+    return invokeSkillScript(a,event,&objects,stacks,nullptr);
 }
 
 Event sequenceEvent(DWORD id,const ActionSequence::Cast& cast) {
@@ -668,7 +698,7 @@ void tickScriptQueue(LuaTimers::Store& store,bool super) {
         }
         auto other=findLive(live,task.target);
         auto event=super?sequenceEvent(task.owner,cast->second):eventSnapshot("onscheduled",holder,other,holder,other,0);
-        ScriptActions::Frame frame{*definition,event,live,super?0:unitStacks(holder,task.skill),nullptr};
+        ScriptActions::Frame frame{*definition,event,&live,super?0:unitStacks(holder,task.skill),nullptr};
         frame.taskData=&task.data;frame.taskId=id;
         ScriptRuntime::Call call{&mod->second,nullptr,&task.callback,ScriptActions::invoke,&frame};
         string error;

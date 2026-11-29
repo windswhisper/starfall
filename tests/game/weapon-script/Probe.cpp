@@ -117,6 +117,27 @@ DEFINE_HOOK(0x55B4EB,SF_TestWeaponScriptFrame,5) {
                     "direct-only warhead uses map parameters and suppresses synchronous self-recursion");
         checkVolley(lastLaser && lastLaser->Source==sourceAt(tank->GetMapCoords(),64,0,768),
                     "casterless Lua laser renders at its explicit origin");
+
+        auto target=tank->Target;
+        checkVolley(target!=nullptr,"passive visual target");
+        const auto muzzle=tank->GetFLH(0,CoordStruct::Empty);
+        const auto aim=target->GetCenterCoords();
+        PassiveAction shot{};
+        shot.action="fireweapon";
+        shot.weapon="PrismShot";
+        lastLaser=nullptr;
+        checkVolley(weaponEffect(shot,tank,target,aim,at,player) && lastLaser && lastLaser->Source==muzzle,
+                    "passive laser renders at the default muzzle");
+
+        shot.weapon="CoilBolt";
+        const int bolts=EBolt::Array.Count;
+        checkVolley(weaponEffect(shot,tank,target,aim,at,player) && EBolt::Array.Count==bolts+1 &&
+                    EBolt::Array.Items[bolts]->Point1==muzzle,"passive electric bolt renders at the default muzzle");
+
+        shot.weapon="CRM60";
+        const int animations=AnimClass::Array.Count;
+        checkVolley(weaponEffect(shot,tank,target,aim,at,player) && AnimClass::Array.Count==animations+1 &&
+                    AnimClass::Array.Items[animations]->Location==muzzle,"passive machine gun draws its muzzle flash");
         TerminateProcess(GetCurrentProcess(),0);
     }
     return 0;

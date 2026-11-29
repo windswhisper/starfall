@@ -18,3 +18,5 @@ Lua 可以直接执行流火结果、按顺序执行结果列表，或引用已�
 Lua 结果不能递归调用 `RunScript`，也不能使用 `ReplaceWeapon`。同步伤害拦截只能通过结果接口使用 `SetDamage` 或 `BlockDamage`；地图和序列上下文不能使用需要不受支持施法者上下文的结果。结果字段见[一次性结果参数](../passives/actions/catalog.md)。
 
 `GrantPassive` 允许在 Lua 参数中使用 `TauntTarget` 单位句柄指定嘲讽目标；省略时使用施法者。`FireWeapon` 可选用 `Origin` 指定本次开火的起点，详见[武器开火脚本](weapon.md)。
+
+在被动脚本中调用 `ctx:action("SpawnUnit", ...)` 后，可以用 `ctx:action("Promote", {Target="Spawned", Levels=1})` 晋升这一批新单位。`SpawnUnit` 的返回值仍为布尔值。`ctx:schedule` 的回调另起一次执行，不继承这一批目标。

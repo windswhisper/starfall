@@ -39,7 +39,8 @@ static std::wstring describeAction(const PassiveAction& a,std::wstring text) {
         if(a.action=="shakescreen") return L"屏幕抖动";
         if(a.action=="spawnparticlesystem") return L"生成粒子系统 "+displayText(a.particleSystem->ID);
         if(a.action=="forcemove") return L"强制位移 "+std::to_wstring(a.forceMove.duration)+L" 帧";
-        if(a.action=="chronoteleport" && a.destinationIsEventTarget) return L"超时空传送至事件目标附近";
+        if(a.action=="chronoteleport" && a.destination==PassiveAction::Destination::EventTarget) return L"超时空传送至事件目标附近";
+        if(a.action=="chronoteleport" && a.destination==PassiveAction::Destination::MoveDestination) return L"超时空传送至持有者移动目的地附近";
         if(a.action=="chronoteleport") return L"超时空传送至 ("+std::to_wstring(a.teleportCell.X)+L", "+std::to_wstring(a.teleportCell.Y)+L") 附近";
         if(a.action=="applyironcurtain") return L"施加铁幕 "+std::to_wstring(a.duration)+L" 帧";
         if(a.action=="changeammo") return L"弹药变化："+std::to_wstring(a.amount);
@@ -52,6 +53,8 @@ static std::wstring describeAction(const PassiveAction& a,std::wstring text) {
         if(a.action=="selfdestruct") return L"触发后摧毁自身";
         if(a.action=="grantpassive") return L"授予被动："+displayText(a.passive)+(a.duration<0?L"（永久）":L"（"+std::to_wstring(a.duration)+L" 帧）")+(a.stackOnReapply?L"；重复授予加 1 层":L"");
         if(a.action=="promote") return L"晋升 "+std::to_wstring(a.amount)+L" 级";
+        if(a.action=="changeexperience") return a.amountFormula.expression.empty()?
+            L"经验值变化 "+std::to_wstring(a.amount)+L" 点":L"按公式调整目标经验值";
         if(a.action=="grantresearch" && !a.researchOptions.empty()) return L"直接获得科研："+displayText(a.researchOptions.front());
         if(a.action=="grantfreeresearch") return L"获得一次免费科研，可从候选科技中选择一项";
         if(a.action=="grantrandomresearch") {
@@ -125,7 +128,7 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
         else swprintf_s(conditions,L"条件满足期间持续生效");
         if(!custom.empty()) return custom;
         wchar_t info[96]{};
-        constexpr std::array names={L"移速",L"火力",L"护甲",L"武器射程",L"射速",L"建筑电力",L"击杀经验"};
+        constexpr std::array names={L"移速",L"火力",L"护甲",L"武器射程",L"射速",L"建筑电力",L"击杀经验",L"体型",L"弹体、爆炸和范围"};
         static_assert(names.size()==stateMultiplierKeys.size());
         std::wstring summary;
         for(size_t k=0;k<s.multipliers.size();++k) if(s.multipliers[k]!=1.0) {
@@ -134,8 +137,7 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
         }
         for(const auto& entry:s.stateFormulas) summary+=std::wstring(names[entry.first])+L"按公式变化  ";
         if(s.triggerAnim) summary+=L"进入状态时播放动画  ";
-        if(s.projectileScale!=100) summary=L"弹体、爆炸和范围 "+std::to_wstring(s.projectileScale)+L"%  "+summary;
-        if(s.visualScale!=100) summary=L"体型 "+std::to_wstring(s.visualScale)+L"%  "+summary;
+        if(!s.triggerSound.empty()) summary+=L"进入状态时播放音效  ";
         if(s.extraShotCount>0) summary+=L"额外射击 "+std::to_wstring(s.extraShotCount)+L" 个目标  ";
         if(!s.multiShotFormula.expression.empty()) summary+=L"额外射击目标数按公式变化  ";
         if(s.berserk) summary=L"进入混乱状态  "+summary;
@@ -163,7 +165,9 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
     swprintf_s(conditions,L"每 %d 次%s  ·  概率 %d%%  ·  冷却 %d 帧",s.count,event,s.chance,s.cooldown);
     std::wstring text;
     if(s.actions.empty()) {
-        text=custom.empty()?(s.triggerAnim?L"触发时播放动画":L"持有期间显示动画"):custom;
+        if(!custom.empty()) text=custom;
+        else if(!s.triggerSound.empty()) text=s.triggerAnim?L"触发时播放动画和音效":L"触发时播放音效";
+        else text=s.triggerAnim?L"触发时播放动画":L"持有期间显示动画";
     } else if(!custom.empty()) {
         text=describeAction(s.actions.front(),custom);
     } else {

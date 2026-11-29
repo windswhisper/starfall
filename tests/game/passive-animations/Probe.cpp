@@ -1,12 +1,13 @@
 #include "../../../src/Starfall.cpp"
 #include <TacticalClass.h>
 namespace {
+vector<CoordStruct> eventSounds,stateSounds;
 void check(bool ok,const char* label) {
     std::ofstream("animations.log",std::ios::app)<<(ok?"PASS ":"FAIL ")<<label<<"\n";
     if(!ok) TerminateProcess(GetCurrentProcess(),2);
 }
 // Count rendered pixels that change toward the requested channel within the same frame.
-vector<WORD> renderBody(TechnoClass* unit) {
+vector<WORD> renderBody(TechnoClass* unit,AnimClass* component=nullptr) {
     auto surface=DSurface::Temp;
     Point2D pos{200,180};RectangleStruct bounds=DSurface::ViewBounds,area{120,100,160,160};
     // The backing depth surface is scrolled independently of screen coordinates.
@@ -20,10 +21,13 @@ vector<WORD> renderBody(TechnoClass* unit) {
         auto previous=tactical->TacticalPos;
         tactical->TacticalPos=tactical->CoordsToScreen(unit->GetRenderCoords())-pos;
         auto building=static_cast<BuildingClass*>(unit);
-        building->DrawBehind(&pos,&bounds);
-        building->Draw(pos,bounds);
-        building->DrawIt(&pos,&bounds);
-        for(auto anim:building->Anims) if(anim) anim->DrawIt(&pos,&bounds);
+        if(component) component->DrawIt(&pos,&bounds);
+        else {
+            building->DrawBehind(&pos,&bounds);
+            building->Draw(pos,bounds);
+            building->DrawIt(&pos,&bounds);
+            for(auto anim:building->Anims) if(anim) anim->DrawIt(&pos,&bounds);
+        }
         tactical->TacticalPos=previous;
     } else unit->DrawIt(&pos,&bounds);
     const int pitch=surface->GetPitch();
@@ -84,6 +88,12 @@ int animWidth(AnimClass* anim) {
     surface->Unlock();return std::max(0,right-left+1);
 }
 }
+DEFINE_HOOK(0x7509E0,SF_TestPassiveSound,5) {
+    const int index=R->ECX<int>();
+    if(index>=0 && index==VocClass::FindIndex("HornetTakeoff")) eventSounds.push_back(*R->EDX<CoordStruct*>());
+    if(index>=0 && index==VocClass::FindIndex("HornetLanding")) stateSounds.push_back(*R->EDX<CoordStruct*>());
+    return 0;
+}
 DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
     if(GetFileAttributesA("Starfall.test")==INVALID_FILE_ATTRIBUTES) return 0;
     int frame=Unsorted::CurrentFrame;
@@ -101,6 +111,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
         check(skills.contains("animconditional") && skills.contains("animalways") && skills.contains("animevent") &&
             skills.contains("animonly") && !skills.contains("animinvalid"),"configuration");
         grantToUnit(unit,PassiveGrant{{"animconditional","animalways","animevent","animonly"},-1});
+        grantToUnit(unit,PassiveGrant{{"soundevent","soundstate"},-1});
+        eventSounds.clear();stateSounds.clear();
+        auto kill=[&]{capture("onkill",unit,unit,unit,unit,0);dispatch();};
+        kill();
+        check(eventSounds.empty(),"sound waits for event count");
+        kill();kill();kill();
+        check(eventSounds.size()==1 && eventSounds.front()==unit->GetCenterCoords() &&
+            counts.at(id).at("soundevent").next==frame+45,"sound-only event position and cooldown");
         check(skills.contains("tintonly") && skills.contains("woundedtint") && !skills.contains("badtint"),"tint configuration");
         check(skills.contains("softtint") && skills.contains("zerotint") &&
             skills.at("zerotint").tintStrength==0 && skills.at("softtint").tintStrength==30 && !skills.contains("badstrength") && !skills.contains("missingcolor"),"tint strength validation");
@@ -121,6 +139,29 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
         building->QueueMission(Mission::Guard,true);building->NextMission();
         building->BeginMode(BStateType::Idle);
         MapClass::Instance.Reveal(house);
+        auto upgrade=static_cast<BuildingClass*>(BuildingTypeClass::Find("GAPILE")->CreateObject(house));
+        check(upgrade && upgrade->Unlimbo(building->GetCoords(),DirType::North),"upgrade installed");
+        building->PlayAnim("PIFF",BuildingAnimSlot::Upgrade1,false,false);
+        auto component=building->GetAnim(BuildingAnimSlot::Upgrade1);
+        check(component && component->IsBuildingAnim && !component->OwnerObject,"upgrade component uses native slot");
+        const auto original=renderBody(building,component);
+        auto& sample=skills.at("sampletint");
+        sample.tint=ColorStruct{255,0,255};sample.tintStrength=100;
+        grantToUnit(building,PassiveGrant{{"sampletint"},-1});tickStates();
+        const auto colored=renderBody(building,component);
+        const auto magenta=Drawing::RGB_To_Int(255,0,255);
+        sample.tintStrength=50;tickStates();
+        const auto half=renderBody(building,component);
+        int covered=0,matched=0;
+        for(size_t i=0;i<original.size();++i) {
+            if(original[i]==0x39E7) continue;
+            ++covered;
+            if(colored[i]==magenta && half[i]==mixBodyColor(original[i],magenta,50)) ++matched;
+        }
+        check(covered>8 && matched==covered,"upgrade component pixels inherit tint");
+        removeHeldPassive(building,"sampletint");tickStates();
+        check(renderBody(building,component)==original,"upgrade component pixels restore");
+        building->DestroyNthAnim(BuildingAnimSlot::Upgrade1);
         verifyTintPixels(building,"building body tint");
         grantToUnit(unit,PassiveGrant{{"woundedtint"},-1});tickStates();
         check(passiveTints.at(id).color==ColorStruct{0,0,200},"tint before condition");
@@ -129,9 +170,11 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
     if(frame==21) {
         unit->Health=unit->Type->Strength/2;tickStates();
         check(!has("animconditional") && has("animevent"),"condition and delay");
+        check(stateSounds.empty(),"state sound waits for delay");
     }
     if(frame==36) {
         tickStates();
+        check(stateSounds.size()==1 && stateSounds.front()==unit->GetCenterCoords(),"one sound on delayed state entry");
         check(passiveTints.at(id).color==ColorStruct{255,0,0} && passiveTints.at(id).strength==75 && !unit->IsIronCurtained(),"combined tint without invulnerability");
         check(has("animconditional") && VisualScale::percent(id)==200,"delayed activation and scale");
         auto& record=attachedAnims.at({id,"animconditional"});AnimFrame resolver;
@@ -148,6 +191,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
     if(frame==37 && !loading) check(ScenarioClass::SaveGame("Saved Games\\PassiveAnimations.sav",L"PassiveAnimations"),"saved");
     if(frame==40) {
         tickStates();
+        check(stateSounds.size()==(loading?0u:1u) && activeAnimStates.contains({id,"soundstate"}),"active state sound does not repeat");
         check(has("animconditional") && has("animalways") && has("animevent") && has("animonly") &&
             VisualScale::attachedAnims.at(attachedAnims.at({id,"animconditional"}).id)==id && VisualScale::percent(id)==200,"retained after save");
         check(passiveTints.at(id).color==ColorStruct{255,0,0} && passiveTints.at(id).strength==75,"tint after load");

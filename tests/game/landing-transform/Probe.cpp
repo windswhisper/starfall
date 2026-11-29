@@ -9,10 +9,10 @@ DEFINE_HOOK(0x55B4EB,SF_TestLanding,5) {
     if(GetFileAttributesA("Starfall.test")==INVALID_FILE_ATTRIBUTES) return 0;
     const auto frame=Unsorted::CurrentFrame;
     const bool load=GetFileAttributesA("reload.flag")!=INVALID_FILE_ATTRIBUTES;
-    static DWORD id=0;static int before=0;static bool started=false,saved=false,blockTest=false;
+    static DWORD id=0,recruit=0;static int before=0;static bool started=false,saved=false,blockTest=false;
     if(frame<30) return 0;
     auto house=HouseClass::FindByPlayerAt(HouseClass::PlayerAtA);
-    if(load && !id) {std::ifstream("landing.id")>>id>>before;started=saved=true;}
+    if(load && !id) {std::ifstream("landing.id")>>id>>before>>recruit;started=saved=true;}
     if(!load && frame==30) {
         auto z=static_cast<UnitClass*>(UnitTypeClass::Find("ZEP")->CreateObject(house));
         verify(z && z->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{56,80})->GetCoords(),DirType::North),"placed");
@@ -34,6 +34,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestLanding,5) {
         }
         grantToUnit(unit,PassiveGrant{{"testland"},-1});capture("onpromote",unit,nullptr,unit,unit,0);dispatch();
         verify(!pending.empty() && house->Available_Money()==before && unit->Type==UnitTypeClass::Find("ZEP"),"queued without reward");
+        verify(pending.back().spawned.size()==1,"spawned batch queued");
+        recruit=pending.back().spawned.front();
         if(blockTest) {
             const auto site=pending.back().landing->cell;
             verify(site!=unit->GetMapCoords(),"nearby landing selected");
@@ -43,12 +45,15 @@ DEFINE_HOOK(0x55B4EB,SF_TestLanding,5) {
     }
     auto loco=locomotion_cast<JumpjetLocomotionClass*>(unit->Locomotor);
     if(started && !saved && loco && loco->State==JumpjetLocomotionClass::Descending && unit->GetHeight()>0) {
-        std::ofstream("landing.id")<<id<<" "<<before;
+        std::ofstream("landing.id")<<id<<" "<<before<<" "<<recruit;
         verify(ScenarioClass::SaveGame("Saved Games\\Landing.sav",L"Landing"),"saved");
         saved=true;
     }
     if(started && unit->Type==UnitTypeClass::Find("MTNK")) {
         verify(!blockTest && unit->GetHeight()==0 && house->Available_Money()==before+77 && pending.empty(),"converted then rewarded");
+        verify(std::any_of(InfantryClass::Array.begin(),InfantryClass::Array.end(),[&](auto u){
+            return u->UniqueID==recruit && u->Veterancy.IsVeteran();
+        }),"spawned target retained across landing");
         auto second=static_cast<UnitClass*>(UnitTypeClass::Find("ZEP")->CreateObject(house));
         verify(second && second->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{52,78})->GetCoords(),DirType::North),"second balloon");
         second->SetDestination(MapClass::Instance.GetCellAt(CellStruct{59,78}),true);second->ForceMission(Mission::Move);

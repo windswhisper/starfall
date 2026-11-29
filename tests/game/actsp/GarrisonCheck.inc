@@ -189,6 +189,12 @@ void tick(int frame,bool load,HouseClass* house) {
         check(plane && plane->Unlimbo(pos,DirType::North),"placed garrison aircraft target");
         plane->SetHeight(256);
         plane->Deactivate();
+        // This stationary fixture skips the flight locomotor's takeoff update.
+        auto& tracker=AircraftTrackerClass::Instance;
+        const auto sector=tracker.GetVectorIndex(plane->GetMapCoords());
+        auto& aircraft=tracker.TrackerVectors[sector/20][sector%20];
+        if(aircraft.FindItemIndex(plane)<0) tracker.Add(plane);
+        check(aircraft.FindItemIndex(plane)>=0,"stationary aircraft is in native air search");
         air=plane->UniqueID;
     }
     if(frame==115) {

@@ -23,6 +23,7 @@ struct GrantPreset : PassiveGrant {
 std::map<int,GrantPreset> grantPresets;
 std::map<WarheadTypeClass*,WarheadGrantRule> grantRules;
 bool readGrant(PassiveGrant& grant,const string& section,const char* listKey,const string& list,const char* durationKey) {
+    if(!validatePassiveReferenceCase(section,listKey,list)) return false;
     grant.ids=split(list);
     if(grant.ids.empty() || std::any_of(grant.ids.begin(),grant.ids.end(),[](const string& id){return !skills.contains(id);}))
         return invalidField(section,string(listKey)+"="+list);
@@ -33,13 +34,16 @@ bool readGrant(PassiveGrant& grant,const string& section,const char* listKey,con
 }
 void readGrantPresets() {
     const string section="Starfall.PassiveGrants";
+    if(!validateRuleSectionCase(section,"registry",section)) return;
     for(const auto& key:sectionKeys(section)) {
         int index=number(key);
         if(index<0 || key!=std::to_string(index)) {invalidField(section,key);continue;}
-        auto id=read(section,key.c_str());
+        auto id=readRaw(section,key.c_str());
         if(id.empty()) {invalidField(section,key+" (missing preset)");continue;}
+        if(!validateRuleSectionCase(section,key.c_str(),id) || !validateRuleKeyCase(id,"Passives") ||
+           !validateRuleKeyCase(id,"Duration") || !validateRuleKeyCase(id,"TargetTypes")) continue;
         GrantPreset preset;
-        if(!readGrant(preset,id,"Passives",read(id,"Passives"),"Duration")) continue;
+        if(!readGrant(preset,id,"Passives",readRaw(id,"Passives"),"Duration")) continue;
         auto types=split(read(id,"TargetTypes"));
         for(const auto& name:types) preset.targetTypes.push_back(TechnoTypeClass::Find(name.c_str()));
         if(std::find(preset.targetTypes.begin(),preset.targetTypes.end(),nullptr)!=preset.targetTypes.end()) {
@@ -64,8 +68,14 @@ void readGrantRules() {
             return ini?ini->ReadBool(wh->ID,key,fallback):fallback;
         };
         warheadHouses[wh]={flag("AffectsOwner",wh->AffectsAllies),flag("AffectsEnemies",true),flag("AffectsNeutral",true)};
-        auto list=read(wh->ID,"Starfall.GrantPassives");
+        auto list=readRaw(wh->ID,"Starfall.GrantPassives");
         if(list.empty()) continue;
+        if(!validateRuleSectionCase(wh->ID,"Starfall.GrantPassives",wh->ID) ||
+           !validateRuleKeyCase(wh->ID,"Starfall.GrantPassives") ||
+           !validateRuleKeyCase(wh->ID,"Starfall.GrantPassives.Duration") ||
+           !validateRuleKeyCase(wh->ID,"Starfall.GrantPassives.StackOnReapply") ||
+           !validateRuleKeyCase(wh->ID,"Starfall.GrantPassives.Houses") ||
+           !validateRuleKeyCase(wh->ID,"Starfall.GrantPassives.TargetTypes")) continue;
         WarheadGrantRule rule;
         if(!readGrant(rule,wh->ID,"Starfall.GrantPassives",list,"Starfall.GrantPassives.Duration")) continue;
         auto reapply=read(wh->ID,"Starfall.GrantPassives.StackOnReapply","no");
@@ -82,7 +92,7 @@ void readGrantRules() {
         grantRules.emplace(wh,std::move(rule));
     }
 }
-bool readActive(const string& id,ActiveSkills::Spec& spec) {
+bool readActive(const string& id,const std::set<string>& fields,ActiveSkills::Spec& spec) {
     using K=ActiveSkills::Kind;
     auto kind=read(id,"Active.Target","None"),mode=read(id,"Active.CastMode","Single");
     if(!includes({"none","unit","point","area","direction"},kind)) return invalidField(id,"Active.Target");
@@ -90,10 +100,37 @@ bool readActive(const string& id,ActiveSkills::Spec& spec) {
     auto interrupt=read(id,"Active.InterruptOrders","yes");
     if(!includes({"yes","no"},interrupt)) return invalidField(id,"Active.InterruptOrders");
     spec.interruptOrders=interrupt=="yes";
-    spec.id=id;spec.all=mode=="all";
-    spec.name=displayText(readRaw(id,"Active.Name",id.c_str()));spec.icon=readRaw(id,"Active.Icon");
-    spec.indicatorTexture=readRaw(id,"Active.Indicator.Texture");
-    spec.arrowTexture=readRaw(id,"Active.Indicator.Arrow.Texture");
+    spec.id=lower(id);spec.all=mode=="all";
+    spec.name=PassiveRules::readDisplayText(id,"Active.Name",id.c_str());
+    spec.description=PassiveRules::readDisplayText(id,"Active.Description");
+    spec.icon=readLiteral(id,"Active.Icon");
+    if(fields.contains("active.infantrysequence")) {
+        auto name=read(id,"Active.InfantrySequence");
+        const auto& entries=InfantryCastArt::sequences;
+        auto it=std::find_if(std::begin(entries),std::end(entries),[&](const auto& entry){return name==entry.name;});
+        if(it!=std::end(entries)) spec.infantrySequence=static_cast<Sequence>(it-entries);
+        else if(name!="none") return invalidField(id,"Active.InfantrySequence="+name);
+    }
+    if(fields.contains("active.vehicleanim")) {
+        auto name=read(id,"Active.VehicleAnim");
+        if(name!="fire" && name!="none") return invalidField(id,"Active.VehicleAnim="+name);
+        spec.vehicleFire=name=="fire";
+    }
+    if(fields.contains("active.buildinganim")) {
+        using B=BuildingAnimSlot;
+        static const std::map<string,B> slots={
+            {"activeanim",B::Active},{"activeanimtwo",B::ActiveTwo},{"activeanimthree",B::ActiveThree},{"activeanimfour",B::ActiveFour},
+            {"specialanim",B::Special},{"specialanimtwo",B::SpecialTwo},{"specialanimthree",B::SpecialThree},{"specialanimfour",B::SpecialFour},
+            {"superanim",B::Super},{"superanimtwo",B::SuperTwo},{"superanimthree",B::SuperThree},{"superanimfour",B::SuperFour},
+            {"idleanim",B::Idle},{"productionanim",B::Production},{"preproductionanim",B::PreProduction},
+            {"turretanim",B::Turret},{"lowpower",B::LowPower},{"superlowpower",B::SuperLowPower}};
+        auto name=read(id,"Active.BuildingAnim");
+        auto it=slots.find(name);
+        if(it==slots.end()) return invalidField(id,"Active.BuildingAnim="+name);
+        spec.buildingSlot=it->second;
+    }
+    spec.indicatorTexture=readLiteral(id,"Active.Indicator.Texture");
+    spec.arrowTexture=readLiteral(id,"Active.Indicator.Arrow.Texture");
     auto width=read(id,"Active.Indicator.Arrow.Width","0.75");
     auto parsedWidth=std::from_chars(width.data(),width.data()+width.size(),spec.arrowWidth);
     if(parsedWidth.ec!=std::errc{} || parsedWidth.ptr!=width.data()+width.size() ||
@@ -218,41 +255,44 @@ void loadPassiveDefinitions() {
     installRangeGetter<UnitClass>();installRangeGetter<InfantryClass>();
     ForceMove::installTargeting();
     installRangeGetter<AircraftClass>();installRangeGetter<BuildingClass>();
+    indexRulesSections();
     readPercentLimits();
     std::set<string> ids;
-    if (CCINIClass* ini = CCINIClass::INI_Rules) {
-        for (int i=0; i<ini->GetKeyCount(registry); ++i) {
-            char id[128]{};
-            ini->ReadString(registry,ini->GetKeyName(registry,i),"",id,sizeof(id));
-            ids.insert(lower(trim(id)));
+    auto addPassive=[&](const string& id) {
+        if(!id.empty() && id.size()<=127 && registerPassiveCase(id)) ids.insert(lower(id));
+    };
+    if(validateRuleSectionCase(registry,"registry",registry)) {
+        if (CCINIClass* ini = CCINIClass::INI_Rules) {
+            const auto* nativeRegistry=rulesName(registry);
+            const int count=ini->GetKeyCount(nativeRegistry);
+            for (int i=0; i<count; ++i) {
+                char id[128]{};
+                ini->ReadString(nativeRegistry,ini->GetKeyName(nativeRegistry,i),"",id,sizeof(id));
+                addPassive(trim(id));
+            }
         }
+        for(const auto& id:standalonePassiveIds(registry)) addPassive(id);
     }
-    char keys[32768]{};
-    GetPrivateProfileStringA(registry,nullptr,"",keys,sizeof(keys),configPath);
-    for (char* k=keys; *k; k+=strlen(k)+1) ids.insert(read(registry,k));
-    rulesSkillNames.clear();
-    if(auto ini=CCINIClass::INI_Rules)
-        for(auto node=ini->Sections.First();node && node->IsValid();node=node->Next())
-            if(node->Name && ids.contains(lower(node->Name))) rulesSkillNames.emplace(lower(node->Name),node->Name);
     const string pickupRegistry="Starfall.PickupTypes";
     for(const auto& key:sectionKeys(pickupRegistry)) {
         auto id=read(pickupRegistry,key.c_str());
         if(!id.empty()) pickupTypes.try_emplace(id);
     }
-    if(!pickupTypes.empty()) if(auto ini=CCINIClass::INI_Rules) {
-        // Reward lists may reference arbitrary mixed-case rules sections.
-        for(auto node=ini->Sections.First();node && node->IsValid();node=node->Next())
-            if(node->Name) rulesSkillNames.try_emplace(lower(node->Name),node->Name);
-    }
     UnitOrders::readDefinitions();
     discoverScripts(ids);
     ActiveSkills::specs.clear();
-    for (auto& id : ids) {
-        if (id.empty() || id.size()>127) continue;
-        auto def=scriptDefinitions.find(id);
+    for (const auto& normalized : ids) {
+        if (normalized.empty() || normalized.size()>127) continue;
+        auto def=scriptDefinitions.find(normalized);
         parsingScript=def==scriptDefinitions.end()?nullptr:&*def;
         struct EndDefinition { ~EndDefinition(){parsingScript=nullptr;} } endDefinition;
+        const auto& id=parsingScript?normalized:passiveSectionName(normalized);
+        if(!validatePassiveRuleCase(id)) continue;
         Skill s{};
+        auto saveSkill=[&] {
+            s.id=normalized;
+            skills.emplace(normalized,s);
+        };
         s.id=id; s.trigger=read(id,"Trigger");
         s.signal=read(id,"Signal");
         s.senderHouses=split(read(id,"Filter.SenderHouse","All"));
@@ -267,7 +307,6 @@ void loadPassiveDefinitions() {
         s.count=number(read(id,"Condition.Count","1"));
         s.cooldown=number(read(id,"Cooldown",active && includes({"jumpto","ejectpassengers"},read(id,"Action"))?"120":"0"));
         s.chance=number(read(id,"Chance","100%"),true);
-        s.minDamage=number(read(id,"Condition.MinDamage","0"));
         s.maxTriggers=number(read(id,"MaxTriggers","0"));
         auto interval=read(id,"Interval");
         if(s.trigger=="oninterval" || !interval.empty()) {
@@ -278,31 +317,31 @@ void loadPassiveDefinitions() {
         if(s.trigger=="oncast") {invalidField(id,"Trigger="+s.trigger+" (use Active)");continue;}
         if(active) s.trigger="oncast";
         for(const auto& key:fields) if(key.starts_with("script.param.") && key.size()>13)
-            s.scriptParams.emplace(key.substr(13),readRaw(id,key.c_str()));
+            s.scriptParams.emplace(key.substr(13),readLiteral(id,key.c_str()));
         auto stackMax=read(id,"Stack.Max");
         if(!stackMax.empty() && (s.stackMax=number(stackMax))<=0) {invalidField(id,"Stack.Max="+stackMax);continue;}
         if(!readAnimations(s,fields)) continue;
         if(s.trigger.empty() && (s.anim || s.tint || s.gainAnim) && std::all_of(fields.begin(),fields.end(),[](const string& key){return key=="anim" || key=="anim.always" || key=="gainanim" || key=="tint.color" || key=="tint.strength" || key=="stack.max";})) {
-            skills.emplace(id,s); anyPassiveVisuals=true; continue;
+            saveSkill(); anyPassiveVisuals=true; continue;
         }
         if(!parseState(s,fields)) continue;
-        if(s.conditionFormula.expression.usesLiveState() && s.trigger!="whilestate") {invalidField(id,"Live state formula variables require WhileState");continue;}
+        if(s.conditionFormula.expression.usesLiveState() && s.trigger!="whilestate" && !active) {invalidField(id,"Live state formula variables require WhileState or Active");continue;}
         if(s.conditionFormula.expression.usesSignal() && s.trigger!="onsignal") {invalidField(id,"Sender and Event.SignalValue require OnSignal");continue;}
         needMotion|=(s.requiredMask&16)!=0;
         needUnitPower|=(s.requiredMask&2)!=0;
         if(s.trigger=="whilestate") {
-            skills.emplace(id,s); anyStateSkills=true;
+            saveSkill(); anyStateSkills=true;
             anyPassiveVisuals|=s.anim || s.tint.has_value();
             ProjectileShield::configured|=s.shield.radius>0;
             continue;
         }
-        if(s.count<=0 || s.cooldown<0 || s.chance<0 || s.chance>100 || s.minDamage<0 || s.maxTriggers<0) {
+        if(s.count<=0 || s.cooldown<0 || s.chance<0 || s.chance>100 || s.maxTriggers<0) {
             for(auto [key,invalid]:{std::pair{"Condition.Count",s.count<=0},{"Chance",s.chance<0 || s.chance>100},
-                 {"Cooldown",s.cooldown<0},{"MaxTriggers",s.maxTriggers<0},{"Condition.MinDamage",s.minDamage<0}})
+                 {"Cooldown",s.cooldown<0},{"MaxTriggers",s.maxTriggers<0}})
                 if(invalid) invalidField(id,string(key)+"="+read(id,key));
             continue;
         }
-        if(!includes({"onkill","ondealdamage","ontakedamage","onbeforedealdamage","onbeforetakedamage","ondeath","onfire","onbeforefire","ondeploy","onpromote","onpromoteveteran","onpromoteelite","oninterval","onpassivegained","onbuilt","onbuildingupgrade","onpassengerconsumed","onsignal","oncast"},s.trigger)) {
+        if(!includes({"onkill","ondealdamage","ontakedamage","onbeforedealdamage","onbeforetakedamage","ondeath","onfire","onbeforefire","onmoveorder","onattackorder","ondeploy","onpromote","onpromoteveteran","onpromoteelite","oninterval","onpassivegained","onbuilt","onbuildingupgrade","onpassengerconsumed","onsignal","oncast"},s.trigger)) {
             invalidField(id,"Trigger="+s.trigger);continue;
         }
         if(s.trigger=="onsignal" && (s.signal.empty() || s.signal.size()>127)) {invalidField(id,"Signal");continue;}
@@ -312,12 +351,26 @@ void loadPassiveDefinitions() {
            std::any_of(s.senderKinds.begin(),s.senderKinds.end(),[](const auto& x){return !includes({"all","infantry","vehicle","aircraft","building","other","none"},x);})) {invalidField(id,"Filter.Sender*");continue;}
         bool hasAction=fields.contains("action") || fields.contains("actions") || fields.contains("randomactions") || fields.contains("randomactions.weights") || fields.contains("randomactions.count") ||
             std::any_of(fields.begin(),fields.end(),[](const string& key){return key.starts_with("action.");});
-        if(s.trigger=="onbeforefire" && (fields.contains("actions") || s.count!=1 || s.chance!=100 || s.cooldown || s.maxTriggers || s.minDamage || s.triggerAnim)) {
-            invalidField(id,"OnBeforeFire requires one deterministic ReplaceWeapon action");continue;
+        if(s.trigger=="onbeforefire" && (fields.contains("actions") || s.count!=1 || s.chance!=100 || s.cooldown || s.maxTriggers || s.triggerAnim || !s.triggerSound.empty())) {
+            invalidField(id,"OnBeforeFire allows one weapon choice and requires default trigger controls");continue;
         }
-        if((hasAction || !s.triggerAnim) && !readActions(s,fields)) continue;
-        if(s.trigger=="onbeforefire" && (s.actions.size()!=1 || s.actions[0].action!="replaceweapon")) {
-            invalidField(id,"OnBeforeFire requires ReplaceWeapon");continue;
+        ActiveSkills::Spec spec;
+        if(active && !readActive(id,fields,spec)) continue;
+        // Explicit caster-only art can define a skill for just one unit category.
+        const bool explicitArt=fields.contains("active.infantrysequence") || fields.contains("active.vehicleanim") || fields.contains("active.buildinganim");
+        if(active && (hasAction || s.triggerAnim || !s.triggerSound.empty() || !explicitArt)) {
+            if(!fields.contains("active.infantrysequence")) spec.infantrySequence=Sequence::FireUp;
+            if(!fields.contains("active.vehicleanim")) spec.vehicleFire=true;
+        }
+        spec.casterAnimationOnly=!hasAction && !s.triggerAnim && s.triggerSound.empty() &&
+            spec.hasCasterAnimation();
+        if(spec.casterAnimationOnly && spec.infantrySequence!=Sequence::Nothing && !fields.contains("active.interruptorders"))
+            spec.interruptOrders=false;
+        if((hasAction || (!s.triggerAnim && s.triggerSound.empty() && !spec.casterAnimationOnly)) && !readActions(s,fields)) continue;
+        if(s.trigger=="onbeforefire" && (s.actions.empty() || std::any_of(s.actions.begin(),s.actions.end(),[](const auto& action){
+            return action.action!="replaceweapon";
+        }))) {
+            invalidField(id,"OnBeforeFire requires ReplaceWeapon in every action");continue;
         }
         if(beforeHealthLoss(s.trigger) && (s.actions.empty() || std::any_of(s.actions.begin(),s.actions.end(),[](const auto& action) {
             return action.action!="setdamage" && action.action!="blockdamage" && action.action!="runscript";
@@ -326,36 +379,54 @@ void loadPassiveDefinitions() {
         }
         if(active) {
             auto unsupported=std::find_if(fields.begin(),fields.end(),[](const auto& k){
-                return k!="tint.color" && k!="tint.strength" && k!="gainanim" && !activeField(k) && !k.starts_with("script.param.") && !includes({"trigger","cooldown","action","action.order","action.script","action.function","action.jump.height","action.jump.duration","action.jump.takeoffanim","action.jump.takeoffsound","action.jump.landanim","action.jump.landsound","action.eject.openheight","action.eject.horizontalspeed","action.eject.interval"},k);
+                return !activeField(k) && !actionField(k) && !k.starts_with("script.param.") &&
+                    !k.starts_with("condition.nearby.") &&
+                    !includes({"trigger","cooldown","actions","tint.color","tint.strength","gainanim","triggeranim","triggeranim.target","triggersound",
+                        "condition.formula","condition.ownerpower","condition.selfpowered","condition.selfmoving","condition.selfcloak",
+                        "condition.selfdeployed","condition.statedurationseconds"},k);
             });
             if(unsupported!=fields.end()) {invalidField(id,*unsupported+" is unavailable for Trigger=Active");continue;}
-            if(s.actions.size()!=1 || !includes({"runscript","jumpto","ejectpassengers","startunitorder","cancelunitorder"},s.actions.front().action)) {invalidField(id,"Trigger=Active requires RunScript, JumpTo, EjectPassengers, StartUnitOrder or CancelUnitOrder");continue;}
-            ActiveSkills::Spec spec;
-            if(!readActive(id,spec)) continue;
-            const auto& action=s.actions.front();
-            if(!action.order.empty() && !UnitOrders::registered(action.order)) {invalidField(id,"unknown Action.Order="+action.order);continue;}
-            if(action.action=="startunitorder" && spec.kind!=ActiveSkills::Kind::Area) {invalidField(id,"StartUnitOrder requires Active.Target=Area");continue;}
-            if(action.action=="startunitorder")
-                spec.orderCursor=UnitOrders::isAutoEnter(action.order)?MouseCursorType::Enter:MouseCursorType::Attack;
-            if(action.action=="cancelunitorder" && spec.kind!=ActiveSkills::Kind::None) {invalidField(id,"CancelUnitOrder requires Active.Target=None");continue;}
-            if(s.actions.front().action=="jumpto") {
+            auto command=std::find_if(s.actions.begin(),s.actions.end(),[](const auto& a){
+                return includes({"jumpto","ejectpassengers","startunitorder","cancelunitorder"},a.action);
+            });
+            if(command!=s.actions.end()) {
+                if(fields.contains("actions")) {invalidField(id,command->action+" requires a direct Action for active targeting");continue;}
+                auto ignored=std::find_if(fields.begin(),fields.end(),[](const auto& k){
+                    return actionField(k) && !includes({"action","action.order","action.jump.height","action.jump.duration","action.jump.takeoffanim","action.jump.takeoffsound","action.jump.landanim","action.jump.landsound","action.eject.openheight","action.eject.horizontalspeed","action.eject.interval"},k);
+                });
+                if(ignored!=fields.end()) {invalidField(id,*ignored+" is unavailable for this active command");continue;}
+            }
+            if(std::any_of(s.actions.begin(),s.actions.end(),[](const auto& a){return a.landFirst;})) {
+                invalidField(id,"Action.LandFirst=yes requires an event passive");continue;
+            }
+            if(command!=s.actions.end() && !command->order.empty() && !UnitOrders::registered(command->order)) {invalidField(id,"unknown Action.Order="+command->order);continue;}
+            if(command!=s.actions.end() && command->action=="startunitorder") {
+                if(spec.kind!=ActiveSkills::Kind::Area) {invalidField(id,"StartUnitOrder requires Active.Target=Area");continue;}
+                spec.orderCursor=UnitOrders::isAutoEnter(command->order)?MouseCursorType::Enter:MouseCursorType::Attack;
+            }
+            if(command!=s.actions.end() && command->action=="cancelunitorder" && spec.kind!=ActiveSkills::Kind::None) {invalidField(id,"CancelUnitOrder requires Active.Target=None");continue;}
+            if(command!=s.actions.end() && command->action=="jumpto") {
                 if(spec.kind!=ActiveSkills::Kind::Point) {invalidField(id,"JumpTo requires Active.Target=Point");continue;}
                 if(read(id,"Active.Range").empty()) spec.range=6;
                 if(spec.range<=0) {invalidField(id,"JumpTo requires Active.Range in 1..128");continue;}
-                spec.jump=s.actions.front().jump;spec.jump->range=spec.range;
+                spec.jump=command->jump;spec.jump->range=spec.range;
             }
-            if(s.actions.front().action=="ejectpassengers") {
+            if(command!=s.actions.end() && command->action=="ejectpassengers") {
                 if(spec.kind!=ActiveSkills::Kind::Point) {invalidField(id,"EjectPassengers requires Active.Target=Point");continue;}
                 if(read(id,"Active.Range").empty()) spec.range=8;
                 if(spec.range<=0) {invalidField(id,"EjectPassengers requires Active.Range in 1..128");continue;}
-                spec.eject=s.actions.front().eject;spec.eject->range=spec.range;
+                spec.eject=command->eject;spec.eject->range=spec.range;
             }
             if(ActiveSkills::specs.size()>=65536) {invalidField(id,"active skill limit reached");continue;}
+            spec.hasConditions=s.requiredMask || s.deployPosture!=DeployPosture::None || !s.conditionFormula.expression.empty() || s.nearby.range || s.stateDelayFrames;
+            anyStateSkills|=s.nearby.range!=0 || s.stateDelayFrames!=0;
             ActiveSkills::specs.push_back(std::move(spec));
         }
-        skills.emplace(id,s);
+        saveSkill();
         anyPassiveVisuals|=s.anim || s.tint.has_value();
         anyIntervals|=s.trigger=="oninterval";
+        anyMoveOrders|=s.trigger=="onmoveorder";
+        anyAttackOrders|=s.trigger=="onattackorder";
         observePromotions|=s.trigger=="onpromote" || s.trigger=="onpromoteveteran" || s.trigger=="onpromoteelite";
         observeDeployments|=s.trigger=="ondeploy";
     }
@@ -372,7 +443,7 @@ void loadPassiveDefinitions() {
         if(!valid) invalidField(id,"Lifetime requires -1 or a positive frame count");
         type.image=read(id,"Image");
         for(const auto& key:keys) {
-            if(key.starts_with("script.param.")) type.reward.scriptParams[key.substr(13)]=readRaw(id,key.c_str());
+            if(key.starts_with("script.param.")) type.reward.scriptParams[key.substr(13)]=readLiteral(id,key.c_str());
             else if(!actionField(key) && !includes({"image","lifetime","actions","randomactions","randomactions.count","randomactions.weights"},key))
                 valid=invalidField(id,key);
         }
@@ -423,6 +494,7 @@ void loadPassiveDefinitions() {
         removed=std::erase_if(skills,invalidSkill);
         removed+=std::erase_if(pickupTypes,[&](const auto& entry){return !validActionReferences(entry.second.reward);});
     } while(removed);
+    std::erase_if(ActiveSkills::specs,[](const auto& spec){return !skills.contains(spec.id);});
     anyLinkedPassives=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return !entry.second.linkedPassives.empty();});
     anyAuras=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return entry.second.aura.range!=0;});
     anySpawnPassives=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return !entry.second.spawnPassives.empty();});

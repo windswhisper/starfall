@@ -100,6 +100,12 @@ const FiringPosition* firing=nullptr;
 const BuildingClass* readingPort=nullptr;
 bool committed=false;
 int evaluatedSlot=-1;
+struct TargetSearch {
+    InfantryClass* unit;
+    int range=0;
+    ThreatType kinds=ThreatType::Range;
+};
+const TargetSearch* scanning=nullptr;
 
 CoordStruct firingPort(BuildingClass* post,int index) {
     static const bool extendedPorts=GetModuleHandleW(L"Phobos.dll")!=nullptr;
@@ -162,14 +168,17 @@ bool automaticTarget(const TechnoClass* target) {
            !target->GetTechnoType()->Insignificant;
 }
 
+WeaponTypeClass* transportWeapon(InfantryClass* unit,int slot) {
+    auto mount=slot>=0 && (slot<2 || slot<unit->Type->WeaponCount)?unit->GetWeapon(slot):nullptr;
+    auto weapon=mount?mount->WeaponType:nullptr;
+    return weapon && weapon->Projectile && weapon->Warhead && weapon->FireInTransport && !weapon->NeverUse?weapon:nullptr;
+}
+
 int weaponSlot(InfantryClass* unit,AbstractClass* target) {
     int slot=unit->Type->OpenTransportWeapon;
     if(slot==-1) slot=unit->SelectWeapon(target);
-    auto mount=slot>=0 && (slot<2 || slot<unit->Type->WeaponCount)?unit->GetWeapon(slot):nullptr;
-    auto weapon=mount?mount->WeaponType:nullptr;
-    if(!weapon || !weapon->Projectile || !weapon->Warhead || !weapon->FireInTransport || weapon->NeverUse) return -1;
-    if(!(target->IsInAir()?weapon->Projectile->AA:weapon->Projectile->AG)) return -1;
-    return slot;
+    auto weapon=transportWeapon(unit,slot);
+    return weapon && (target->IsInAir()?weapon->Projectile->AA:weapon->Projectile->AG)?slot:-1;
 }
 
 bool canFireAt(InfantryClass* unit,AbstractClass* target,int slot) {
@@ -237,19 +246,25 @@ bool evaluate(InfantryClass* unit,TechnoClass* target,int slot,int& score) {
 }
 
 std::pair<TechnoClass*,int> acquire(InfantryClass* unit) {
-    TechnoClass* best=nullptr;
-    int bestSlot=-1,bestScore=INT_MIN;
-    for(auto target:TechnoClass::Array) {
-        if(!automaticTarget(target)) continue;
-        const int slot=inRange(unit,target);
-        int score=0;
-        if(slot<0 || !evaluate(unit,target,slot,score)) continue;
-        if(score<bestScore || (score==bestScore && best && target->UniqueID>=best->UniqueID)) continue;
-        best=target;
-        bestSlot=slot;
-        bestScore=score;
-    }
-    return {best,bestSlot};
+    TargetSearch search{unit};
+    const auto includeWeapon=[&](int slot) {
+        auto weapon=transportWeapon(unit,slot);
+        if(!weapon) return;
+        if(weapon->Projectile->AA) search.kinds|=ThreatType::Air;
+        if(weapon->Projectile->AG) search.kinds|=ThreatType::Infantry|ThreatType::Vehicles|ThreatType::Buildings|ThreatType::Boats;
+        search.range=std::max(search.range,unit->GetWeaponRange(slot));
+    };
+    const int fixed=unit->Type->OpenTransportWeapon;
+    if(fixed==-1) {
+        for(int i=0;i<std::max(2,unit->Type->WeaponCount);++i) includeWeapon(i);
+    } else includeWeapon(fixed);
+    if(search.kinds==ThreatType::Range) return {nullptr,-1};
+    auto center=unit->Location;
+    auto previous=scanning;
+    scanning=&search;
+    auto target=abstract_cast<TechnoClass*>(unit->GreatestThreat(search.kinds,&center,false));
+    scanning=previous;
+    return {target,automaticTarget(target)?inRange(unit,target):-1};
 }
 
 AbstractClass* commanded(BuildingClass* post) {
@@ -389,7 +404,28 @@ DEFINE_HOOK(0x51C9B8,ActSp_GarrisonStationaryFire,6) {
 // EvaluateObject must inspect the same weapon the occupant will fire. The native
 // selector has already run here and the engine has consumed its target argument.
 DEFINE_HOOK(0x6F7CC4,ActSp_GarrisonEvaluateWeapon,5) {
-    if(evaluatedSlot>=0 && firing && firing->unit==R->EDI<InfantryClass*>()) R->EAX(evaluatedSlot);
+    if(!firing || firing->unit!=R->EDI<InfantryClass*>()) return 0;
+    if(evaluatedSlot>=0) {
+        R->EAX(evaluatedSlot);
+    } else if(scanning && scanning->unit==firing->unit) {
+        auto target=R->ESI<TechnoClass*>();
+        const int slot=automaticTarget(target)?inRange(firing->unit,target):-1;
+        if(slot<0) return 0x6F894F;
+        R->EAX(slot);
+    }
+    return 0;
+}
+
+// The native search normally uses the infantry's GuardRange for both the cell
+// radius and an extra distance cutoff. Garrison range is checked per candidate.
+DEFINE_HOOK(0x6F9148,ActSp_GarrisonSearchRadius,6) {
+    if(scanning && scanning->unit==R->ESI<InfantryClass*>()) {
+        // GetWeaponRange includes unit modifiers. The building bonus is applied
+        // separately by the IsCloseEnough hook. Include the partial outer cell.
+        const int cells=scanning->range/256+(scanning->range%256!=0)+firing->rules.range;
+        R->Stack(0x38,std::clamp(cells+1,1,1024));
+        R->Stack(0x2C,0);
+    }
     return 0;
 }
 

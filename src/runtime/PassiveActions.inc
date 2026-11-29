@@ -24,7 +24,7 @@ void visitDirectOccupants(TechnoClass* container,Visit visit) {
 }
 struct EffectScope {
     bool previous=applyingDamage;
-    EffectScope(){ applyingDamage=true; }
+    explicit EffectScope(bool suppress=true){ if(suppress) applyingDamage=true; }
     ~EffectScope(){ applyingDamage=previous; }
 };
 BulletVelocity launchVelocity(WeaponTypeClass* weapon,int speedValue,const CoordStruct& origin,AbstractClass* target,CoordStruct destination) {
@@ -46,24 +46,36 @@ BulletVelocity launchVelocity(WeaponTypeClass* weapon,int speedValue,const Coord
 }
 void drawExtraWeaponVisual(TechnoClass*,AbstractClass*,int,WeaponTypeClass*,const CoordStruct&,HouseClass* = nullptr);
 
-bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* target,const CoordStruct& destination,const CoordStruct& muzzle,HouseClass* owner,std::optional<CoordStruct> explicitOrigin=std::nullopt) {
+void playWeaponReport(WeaponTypeClass* weapon,TechnoClass* firer,const CoordStruct& origin) {
+    if(!weapon || weapon->Report.Count<=0) return;
+    const int index=firer?firer->ReportRandomSeed%weapon->Report.Count:0;
+    if(const int sound=weapon->Report[index];sound>=0) VocClass::PlayAt(sound,origin);
+}
+
+bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* target,const CoordStruct& destination,const CoordStruct& fallbackOrigin,HouseClass* owner,std::optional<CoordStruct> explicitOrigin=std::nullopt) {
     auto weapon=s.action=="fireweapon"?WeaponTypeClass::Find(s.weapon.c_str()):nullptr;
     if(s.action=="fireweapon" && !weapon) return false;
     if(explicitOrigin && !FireOrigin::supports(weapon)) return false;
     auto warhead=weapon?weapon->Warhead:s.warhead;
     auto projectile=weapon?weapon->Projectile:BulletTypeClass::Find("Invisible");
     if(!warhead || !projectile || !target) return false;
-    EffectScope scope;
+    EffectScope scope(!s.triggerDamagePassives);
     auto bullet=projectile->CreateBullet(target,firer,weapon?weapon->Damage:s.amount,warhead,
         weapon?weapon->Speed:100,weapon?weapon->Bright:warhead->Bright);
     if(!bullet) return false;
     if(!firer && owner) passiveBulletOwners[bullet->UniqueID]=owner->ArrayIndex;
     bullet->SetWeaponType(weapon);
+    auto muzzle=fallbackOrigin;
+    if(weapon && firer && !explicitOrigin) {
+        const auto mount=firer->GetWeapon(0);
+        if(mount && mount->WeaponType) muzzle=firer->GetFLH(0,CoordStruct::Empty);
+    }
     const auto origin=explicitOrigin?*explicitOrigin:FireOrigin::resolve(weapon,target,muzzle);
     const bool customOrigin=explicitOrigin.has_value() || FireOrigin::enabled(weapon);
     if(!weapon || (target==firer && !customOrigin) ||
        ((!firer || target==firer || explicitOrigin) && origin==destination)) {
         const auto id=bullet->UniqueID;
+        playWeaponReport(weapon,firer,origin);
         bullet->SetLocation(destination);
         bullet->Detonate(destination);
         bullet->UnInit();
@@ -71,12 +83,20 @@ bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* targe
         return true;
     }
 
-    passiveBullets.insert(bullet->UniqueID);
+    if(!s.triggerDamagePassives) passiveBullets.insert(bullet->UniqueID);
     if(!bullet->MoveTo(origin,launchVelocity(weapon,bullet->Speed,origin,target,destination))) {
         const auto id=bullet->UniqueID;bullet->UnInit();passiveBulletOwners.erase(id);return false;
     }
-    if(customOrigin && (firer || explicitOrigin) && (weapon->IsLaser || weapon->IsElectricBolt || weapon->IsRadBeam))
-        drawExtraWeaponVisual(firer,target,0,weapon,origin,owner);
+    playWeaponReport(weapon,firer,origin);
+    const bool beam=weapon->IsLaser || weapon->IsElectricBolt || weapon->IsRadBeam;
+    if((firer || customOrigin) && (beam || weapon->Anim.Count>0)) {
+        if(beam) drawExtraWeaponVisual(firer,target,0,weapon,origin,owner);
+        if(weapon->Anim.Count>0) {
+            const DirStruct direction(std::atan2(double(origin.Y)-destination.Y,double(destination.X)-origin.X));
+            const auto index=weapon->Anim.Count==8?direction.GetFacing<8>():0;
+            if(auto anim=weapon->Anim[index]) playSkillAnim(anim,nullptr,origin,owner);
+        }
+    }
     if(firer) if(auto tracer=ArtSp::Tracers::select(firer->UniqueID,weapon))
         ArtSp::Tracers::launch(*tracer,origin,destination,Unsorted::CurrentFrame);
     return true;
@@ -449,6 +469,7 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
                 weaponRules.erase(id);volleyWeapons.erase(id);mountCopies.erase({id,0});mountCopies.erase({id,1});
                 buildingLookups.clear();
                 LuaNearby::forget(previous->UniqueID);LuaNearby::moved(current);
+                Piercing::targetRemoved(previous->UniqueID);Piercing::targetMoved(current->UniqueID);
             });
         for(auto id:lifted) {
             auto found=UnitMount::links.find(id);
@@ -645,7 +666,8 @@ bool consumePassenger(TechnoClass* carrier,Event& actionEvent) {
     if(!collectCargoTransports(carrier,passenger,transports)) return false;
     auto hp=UnitHealth::read(passenger);
     auto passengerId=passenger->UniqueID;
-    auto passengerCost=passenger->GetTechnoType()->Cost;
+    auto passengerType=passenger->GetTechnoType();
+    auto passengerCost=passengerType->Cost;
     actionEvent.consumedKind=kind(passenger);
     actionEvent.consumedOwner=passenger->Owner?passenger->Owner->ArrayIndex:-1;
     actionEvent.consumedPosition=carrier->GetCenterCoords();
@@ -679,9 +701,11 @@ bool consumePassenger(TechnoClass* carrier,Event& actionEvent) {
     actionEvent.targetMaxHp=hp.maximum;
     actionEvent.targetCost=passengerCost;
     actionEvent.consumedTarget=passengerId;
+    actionEvent.consumedType=passengerType;
     actionEvent.passengerPassives=remaining;
     if(consumed) {
         consumed->consumedTarget=passengerId;
+        consumed->consumedType=passengerType;
         consumed->passengerPassives=std::move(remaining);
         consumed->passengers=carrier->Passengers.NumPassengers;
         pending.push_back(std::move(*consumed));
@@ -771,7 +795,7 @@ bool stealPassives(TechnoClass* holder,TechnoClass* donor,const PassiveAction& a
     if(changed && anyGainSkills) observeGains(holder);
     return changed;
 }
-bool runScript(const PassiveAction&,Event&,const Objects&,int,int* pendingDamage=nullptr);
+bool runScript(const PassiveAction&,Event&,Objects&,int);
 // Audio availability is local. A muted client or a missing sample must not
 // alter whether the synchronized action list counts as successfully fired.
 std::map<string,int> soundIndices;
@@ -818,7 +842,10 @@ DWORD resultTarget(const PassiveAction& s,const Event& e) {
     return s.targetIsEventTarget && e.consumedTarget ? e.consumedTarget :
         s.target=="sender" || s.target=="attacker"?e.attacker:s.target=="victim"?e.victim:e.holder;
 }
-bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objects& objects,int stacks,std::optional<DWORD> selected,std::optional<CellStruct> point,TechnoClass* tauntTarget,std::optional<CoordStruct> fireOrigin) {
+bool hasLiveSpawned(const Event& e,const Objects& objects) {
+    return std::any_of(e.spawned.begin(),e.spawned.end(),[&](DWORD id){return findLive(objects,id)!=nullptr;});
+}
+bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& objects,int stacks,std::optional<DWORD> selected,std::optional<CellStruct> point,TechnoClass* tauntTarget,std::optional<CoordStruct> fireOrigin) {
     if(s.action=="runscript") return runScript(s,e,objects,stacks);
     if(s.action=="removepickup" && s.pickupRange==-1) return removePickups(s,CellStruct::Empty);
     DWORD targetId=resultTarget(s,e);
@@ -826,7 +853,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
     auto target=targetId==e.holder ? holder : findLive(objects,targetId);
     if(selected && !target) return false;
     if(s.action=="cancelunitorder") return UnitOrders::cancel(target,s.order);
-    if(s.target=="self.occupants" && (positionalAction(s.action) || (s.action=="sendsignal" && s.signalRange>0)) &&
+    if(s.target=="occupants" && (positionalAction(s.action) || (s.action=="sendsignal" && s.signalRange>0)) &&
         (!target->IsOnMap || target->InLimbo)) return false;
     auto eventDistance=e.distance>=0?std::optional<double>{e.distance}:std::nullopt;
     HealthFormula::Values targetValues{e.targetHp,e.targetMaxHp,e.targetCost};
@@ -842,7 +869,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
         if(!s.signalFormula.expression.empty()) {
             bool missing=false;
             auto result=s.signalFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,
-                e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter);
+                e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.signalFormula,holder));
             if(!result || !std::isfinite(*result)) {if(!missing) s.signalFormula.report();return false;}
             value=*result;
         }
@@ -883,15 +910,19 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
             message.senderHp=senderHealth.current;message.senderMaxHp=senderHealth.maximum;message.senderCost=senderCost;
             message.signalSenderPosition=holder?holder->GetCenterCoords():e.origin;
             message.senderKind=holder?kind(holder):e.senderKind.empty()?"other":e.senderKind;
+            message.senderType=holder?holder->GetTechnoType():e.holderType;
             message.senderRelation=unit->Owner==senderHouse?"self":unit->Owner->IsAlliedWith(senderHouse)?"allies":senderHouse->IsNeutral()?"neutral":"enemies";
             if(!payload && payloadId) {
                 if(payloadId==e.holder) {
+                    message.targetType=message.senderType;
                     message.targetHp=e.hp;message.targetMaxHp=e.maxHp;message.targetCost=e.selfCost;message.kind=message.senderKind;
                     message.relation=message.senderRelation;message.victimOwner=e.owner;message.distance=distanceCells(unit->GetCenterCoords(),e.origin);
                 }
                 else if(payloadId==e.victim || payloadId==e.attacker || payloadId==e.consumedTarget) {
                     const bool consumed=payloadId==e.consumedTarget && !e.consumedKind.empty();
                     const bool originalSender=e.trigger=="onsignal" && payloadId==e.attacker && !consumed;
+                    message.targetType=payloadId==e.consumedTarget?e.consumedType:originalSender?e.senderType:
+                        payloadId==eventTarget(e)?e.targetType:nullptr;
                     message.targetHp=originalSender?e.senderHp:e.targetHp;message.targetMaxHp=originalSender?e.senderMaxHp:e.targetMaxHp;
                     message.targetCost=originalSender?e.senderCost:e.targetCost;message.kind=consumed?e.consumedKind:originalSender?e.senderKind:e.kind;
                     int owner=consumed?e.consumedOwner:payloadId==e.victim?e.victimOwner:e.attackerOwner;
@@ -955,12 +986,19 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
         if(s.action=="spawnunit") {
             auto owner=actionOwner(s.owner,e,holder,objects);
             if(!owner || owner->Defeated || owner->IsObserver()) return false;
-            if(s.randomUnitTypes.empty()) return spawnUnit(s.unitType,owner,destination);
+            auto spawn=[&](TechnoTypeClass* type) {
+                auto unit=spawnUnit(type,owner,destination);
+                if(!unit) return false;
+                objects[unit->UniqueID]=unit;
+                e.spawned.push_back(unit->UniqueID);
+                return true;
+            };
+            if(s.randomUnitTypes.empty()) return spawn(s.unitType);
             bool success=false;
             for(int n=0;n<s.randomCount;++n) {
                 int pick=ScenarioClass::Instance->Random.RandomRanged(1,s.randomWeightTotal);
                 size_t index=0;while(index<s.randomWeights.size() && (pick-=s.randomWeights[index])>0) ++index;
-                if(index<s.randomUnitTypes.size() && spawnUnit(s.randomUnitTypes[index],owner,destination)) success=true;
+                if(index<s.randomUnitTypes.size() && spawn(s.randomUnitTypes[index])) success=true;
             }
             return success;
         }
@@ -978,8 +1016,9 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
     auto amountValue=[&]() -> int {
         if(!s.amountFormula.expression.empty()) {
             bool missing=false;
-            auto value=s.amountFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter);
-            if(!value || *value<(s.action=="changeresearchcounter"?INT_MIN:0) || *value>INT_MAX) {if(!missing) s.amountFormula.report();return 0;}
+            auto value=s.amountFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.amountFormula,holder));
+            const int minimum=(s.action=="changeresearchcounter" || s.action=="changeexperience")?INT_MIN:0;
+            if(!value || *value<minimum || *value>INT_MAX) {if(!missing) s.amountFormula.report();return 0;}
             return static_cast<int>(*value);
         }
         return s.amount;
@@ -1021,11 +1060,19 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
     if(!Mount::permits(target,holder) && includes({"grantpassive","resetstatetimer","changepassivestack","removepassive"},s.action)) return false;
     if(s.action=="chronoteleport" || s.action=="jumpto" || s.action=="ejectpassengers" || s.action=="ejectunit") {
         auto dest=s.teleportCell;
-        if(s.destinationIsEventTarget) {
+        if(s.destination==PassiveAction::Destination::MoveDestination) {
+            auto goal=moveDestination(holder);
+            if(!goal) return false;
+            dest=goal->MapCoords;
+        } else if(s.destination==PassiveAction::Destination::EventTarget) {
             const auto id=e.consumedTarget?e.consumedTarget:eventTarget(e);
-            const auto other=findLive(objects,id);
-            if(!other || !other->IsOnMap || other->InLimbo) return false;
-            dest=other->GetMapCoords();
+            if(!id && e.hasImpact && (e.isOrder() || e.trigger=="oncast")) {
+                dest=CellClass::Coord2Cell(e.impact);
+            } else {
+                const auto other=findLive(objects,id);
+                if(!other || !other->IsOnMap || other->InLimbo) return false;
+                dest=other->GetMapCoords();
+            }
         } else if(dest.X<0) {
             if(!e.hasImpact || s.action=="chronoteleport") return false;
             dest=CellClass::Coord2Cell(e.impact);
@@ -1052,12 +1099,30 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
         auto survivor=findLive(objects,targetId);
         return !survivor || survivor->Health<hp || survivor->IronCurtainTimer.GetTimeLeft()>remaining;
     }
-    if(s.action=="promote") {
-        if(!target->GetTechnoType()->Trainable || target->Veterancy.IsElite()) return false;
+    if(s.action=="promote" || s.action=="changeexperience") {
+        auto type=target->GetTechnoType();
+        if(!type->Trainable) return false;
+        const float before=target->Veterancy.Veterancy;
+        float next;
+        if(s.action=="promote") {
+            if(target->Veterancy.IsElite()) return false;
+            next=(s.amount==2 || target->Veterancy.IsVeteran())?2.0f:1.0f;
+        } else {
+            const int points=amountValue();
+            auto rules=RulesClass::Instance;
+            if(!points || !target->Owner || !rules) return false;
+            const int cost=type->GetActualCost(target->Owner);
+            const double perRank=cost*rules->VeteranRatio;
+            const double cap=rules->VeteranCap;
+            if(cost<=0 || !std::isfinite(perRank) || perRank<=0 || !std::isfinite(cap) || cap<0) return false;
+            if((points>0 && before>=cap) || (points<0 && before<=0)) return false;
+            const double value=std::max(0.0,static_cast<double>(before))+points/perRank;
+            next=static_cast<float>(points>0?std::min(cap,value):std::max(0.0,value));
+            if(next==before) return false;
+        }
         if(observePromotions && !previousState.contains(targetId))
-            previousState[targetId]={target->Veterancy.IsVeteran()?1:0,deploymentOf(target)==DeployPosture::Deployed};
-        if(s.amount==2 || target->Veterancy.IsVeteran()) target->Veterancy.SetElite();
-        else target->Veterancy.SetVeteran();
+            previousState[targetId]={target->Veterancy.IsElite()?2:target->Veterancy.IsVeteran()?1:0,deploymentOf(target)==DeployPosture::Deployed};
+        target->Veterancy.Veterancy=next;
         target->MarkForRedraw();return true;
     }
     if(s.action=="consumetarget") return consumeTarget(target);
@@ -1068,7 +1133,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
         double delta=s.percentDelta;
         if(!s.formula.expression.empty()) {
             bool missing=false;
-            auto value=s.formula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter);
+            auto value=s.formula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.formula,holder));
             if(!value) {if(!missing) s.formula.report();return false;}
             delta=*value*100.0;
             if(!std::isfinite(delta)) {s.formula.report();return false;}
@@ -1188,32 +1253,38 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, const Objec
     }
     return true;
 }
-bool apply(const PassiveAction& s,Event& e,TechnoClass* holder,const Objects& objects,int stacks,
+bool apply(const PassiveAction& s,Event& e,TechnoClass* holder,Objects& objects,int stacks,
            std::optional<DWORD> selected=std::nullopt,std::optional<CellStruct> point=std::nullopt,
            TechnoClass* tauntTarget=nullptr,std::optional<CoordStruct> fireOrigin=std::nullopt) {
-    if(s.target!="self.occupants") return applyOne(s,e,holder,objects,stacks,selected,point,tauntTarget,fireOrigin);
-    // A result can destroy a unit and invalidate the native passenger chain mid-action.
     vector<DWORD> members;
-    visitDirectOccupants(holder,[&](TechnoClass* member) {
-        if(member && findLive(objects,member->UniqueID)==member) members.push_back(member->UniqueID);
-    });
+    if(s.target=="spawned") {
+        // A SpawnUnit targeted at its previous batch must not traverse its own output.
+        if(s.action=="spawnunit") members.swap(e.spawned);
+        else members=e.spawned;
+    } else {
+        if(s.action=="spawnunit") e.spawned.clear();
+        if(s.target!="occupants") return applyOne(s,e,holder,objects,stacks,selected,point,tauntTarget,fireOrigin);
+        visitDirectOccupants(holder,[&](TechnoClass* member) {
+            if(member && findLive(objects,member->UniqueID)==member) members.push_back(member->UniqueID);
+        });
+    }
     bool changed=false;
     for(auto id:members) {
-        holder=findLive(objects,e.holder);
-        if(!holder) break;
+        holder=e.trigger=="ondeath"?nullptr:findLive(objects,e.holder);
+        if(!holder && s.target=="occupants") break;
         if(applyOne(s,e,holder,objects,stacks,id,point,tauntTarget,fireOrigin)) changed=true;
     }
     return changed;
 }
 // Both INI and Lua intercept the same pending hit after armor but before HP changes.
-std::optional<int> pendingDamageAmount(const PassiveAction& action,const Event& e,int damage,int stacks) {
+std::optional<int> pendingDamageAmount(const PassiveAction& action,const Event& e,int damage,int stacks,TechnoClass* holder) {
     if(action.action=="blockdamage") return 0;
     if(action.amountFormula.expression.empty()) return action.amount;
     auto distance=e.distance>=0?std::optional<double>{e.distance}:std::nullopt;
     HealthFormula::Values target{e.targetHp,e.targetMaxHp,e.targetCost};
     bool missing=false;
     auto value=action.amountFormula.expression.evaluate(e.hp,e.maxHp,damage,distance,stacks,target,&missing,
-        e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,std::nullopt,std::nullopt,std::nullopt,e.owner,Research::counter);
+        e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,std::nullopt,std::nullopt,std::nullopt,e.owner,Research::counter,moveDistance(action.amountFormula,holder));
     if(!value || *value<0 || *value>INT_MAX) {
         if(!missing) action.amountFormula.report();
         return std::nullopt;
