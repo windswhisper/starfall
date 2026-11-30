@@ -114,6 +114,8 @@ extern unsigned bondRevision;
 std::wstring bondRewardText(const StageEffect& effect);
 int bondCount(int house,const Bond& bond,int source=-1);
 bool knownResearchVariable(const std::string& key);
+bool writePlayerVariable(int house,const std::string& name,int amount,bool assign);
+bool writeGlobalVariable(const std::string& name,int amount,bool assign);
 template<class Visitor>
 void forBondEffects(int house,Visitor visit,int source=-1) {
     for(auto it=bondProgress.lower_bound({house,"",""});it!=bondProgress.end() && std::get<0>(it->first)==house;++it) {

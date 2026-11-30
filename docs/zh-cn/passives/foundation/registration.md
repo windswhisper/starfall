@@ -31,6 +31,8 @@ Starfall.Passives=(被动 ID 列表)
 
 合并到已有配置时，保留原有注册项，并把新 ID 追加到单位已有的 `Starfall.Passives` 列表。
 
+地图也可包含 `[Starfall.PassiveTypes]`、对应的被动定义和结果节，或者通过 Ares 的 `[#include]` 引用这些节。地图注册的被动与全局注册的被动可以并用。地图提供的字段优先于 `Starfall.ini` 和全局规则；地图内的定义随存档保存。被动调用的 Lua 文件仍放在游戏根目录。
+
 ## 大小写检查
 
 ```ini

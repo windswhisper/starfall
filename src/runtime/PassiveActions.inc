@@ -601,6 +601,27 @@ void joinDeathTeam(FootClass* unit,DWORD id) {
     team->AddMember(unit,false);
     for(int i=0;i<6;++i) team->CountObjects[i]+=reserved[i];
 }
+bool spawnTerrain(TerrainTypeClass* type,const CoordStruct& destination,int radius) {
+    if(!type || !type->GetImage()) return false;
+    auto& map=MapClass::Instance;
+    constexpr CellStruct end{0x7FFF,0x7FFF};
+    auto available=[&](CellStruct position) {
+        if(position.X<0 || position.Y<0 || position.X>=512 || position.Y>=512 ||
+           !map.IsWithinUsableArea(position,false) || groundPickups.contains({position.X,position.Y})) return false;
+        auto cell=map.TryGetCellAt(position);
+        return cell && !cell->FirstObject && !cell->AltObject && !cell->Jumpjet &&
+            !(cell->OccupationFlags & 0x3F) && !cell->ContainsBridge() && !cell->ContainsBridgeEx() &&
+            cell->OverlayTypeIndex==-1 && cell->LandType!=LandType::None && cell->LandType!=LandType::Rock &&
+            cell->LandType!=LandType::Wall && (cell->LandType==LandType::Water)==type->WaterBound;
+    };
+    return SpawnSite::find(destination,radius,[&](CellStruct anchor) {
+        if(!available(anchor)) return false;
+        for(auto offset=type->FoundationData;offset && *offset!=end;++offset) {
+            if(!available(anchor+*offset)) return false;
+        }
+        return type->SpawnAtMapCoords(&anchor,nullptr);
+    });
+}
 FootClass* spawnUnit(TechnoTypeClass* type,HouseClass* owner,const CoordStruct& location) {
     auto& map=MapClass::Instance;
     const auto center=CellClass::Coord2Cell(location);
@@ -847,11 +868,11 @@ bool hasLiveSpawned(const Event& e,const Objects& objects) {
 }
 bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& objects,int stacks,std::optional<DWORD> selected,std::optional<CellStruct> point,TechnoClass* tauntTarget,std::optional<CoordStruct> fireOrigin) {
     if(s.action=="runscript") return runScript(s,e,objects,stacks);
-    if(s.action=="removepickup" && s.pickupRange==-1) return removePickups(s,CellStruct::Empty);
     DWORD targetId=resultTarget(s,e);
     if(selected) targetId=*selected;
     auto target=targetId==e.holder ? holder : findLive(objects,targetId);
-    if(selected && !target) return false;
+    if(selected && (!target || (e.sequenceCast && !ActionSequence::allowsUnit(e.sequenceCast,target)))) return false;
+    if(s.action=="removepickup" && s.pickupRange==-1) return removePickups(s,CellStruct::Empty);
     if(s.action=="cancelunitorder") return UnitOrders::cancel(target,s.order);
     if(s.target=="occupants" && (positionalAction(s.action) || (s.action=="sendsignal" && s.signalRange>0)) &&
         (!target->IsOnMap || target->InLimbo)) return false;
@@ -1002,6 +1023,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             }
             return success;
         }
+        if(s.action=="spawnterrain") return spawnTerrain(s.terrainType,destination,s.searchRadius);
         if(s.action=="spawnbuilding")
             return BuildingSpawn::create(s.buildingType,actionOwner(s.owner,e,holder,objects),destination,s.searchRadius);
         if(s.action=="removepickup") return removePickups(s,CellClass::Coord2Cell(destination));
@@ -1013,17 +1035,24 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         if(!aim) aim=map.TryGetCellAt(destination);
         return weaponEffect(s,holder,aim,destination,origin,actionOwner("self",e,holder,objects),fireOrigin);
     }
-    auto amountValue=[&]() -> int {
+    const bool variableWrite=!s.variable.empty();
+    auto amountValue=[&]() -> std::optional<int> {
         if(!s.amountFormula.expression.empty()) {
             bool missing=false;
             auto value=s.amountFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.amountFormula,holder));
-            const int minimum=(s.action=="changeresearchcounter" || s.action=="changeexperience")?INT_MIN:0;
-            if(!value || *value<minimum || *value>INT_MAX) {if(!missing) s.amountFormula.report();return 0;}
+            const int minimum=(variableWrite || s.action=="changeresearchcounter" || s.action=="changeexperience")?INT_MIN:0;
+            if(!value || *value<minimum || *value>INT_MAX) {if(!missing) s.amountFormula.report();return std::nullopt;}
             return static_cast<int>(*value);
         }
         return s.amount;
     };
-    if(s.action=="changeresearchcounter") return Research::changeCounter(e.owner,s.counter,amountValue());
+    if(variableWrite) {
+        auto value=amountValue();
+        if(s.action=="changeplayervariable" || s.action=="setplayervariable")
+            return value && Research::writePlayerVariable(e.owner,s.variable,*value,s.action=="setplayervariable");
+        return value && Research::writeGlobalVariable(s.variable,*value,s.action=="setglobalvariable");
+    }
+    if(s.action=="changeresearchcounter") return Research::changeCounter(e.owner,s.counter,amountValue().value_or(0));
     if(s.action=="givecredits" || s.action=="giveresearchpoints" || s.action=="grantrandomresearch" || s.action=="grantfreeresearch" || s.action=="grantresearch") {
         auto house=target?target->Owner:nullptr;
         if(e.trigger=="onmaptrigger" && s.target=="self" && e.owner>=0 && e.owner<HouseClass::Array.Count)
@@ -1041,7 +1070,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             if(option>=0) Research::Detail::showResearchSelection(house,option);
             return option>=0;
         }
-        int amount=amountValue();
+        int amount=amountValue().value_or(0);
         if(!house || amount<=0) return false;
         const bool research=s.action=="giveresearchpoints";
         if(research) {
@@ -1054,8 +1083,18 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         return true;
     }
     if (!target) return false;
-    if(s.action=="attachunit") return Mount::create(target,s);
-    if(s.action=="removeattachedunit") return Mount::removeAttached(target,s);
+    if(s.action=="attachunit") {
+        if(s.mountChild.empty()) return Mount::create(target,s);
+        DWORD id=s.mountChild=="self"?e.holder:s.mountChild=="target"?(e.consumedTarget?e.consumedTarget:eventTarget(e)):
+            s.mountChild=="victim"?e.victim:e.attacker;
+        auto child=abstract_cast<FootClass*>(findLive(objects,id));
+        if(!child) return false;
+        const bool boarding=e.trigger=="onpassengerentered" ||
+            (e.trigger=="onunitentered" && holder && holder->WhatAmI()!=AbstractType::Building);
+        if(boarding && id==e.victim && child->Transporter!=holder) return false;
+        return Mount::create(target,s,child);
+    }
+    if(s.action=="removeattachedunit" || s.action=="detachunit") return Mount::removeAttached(target,s);
     if(UnitMount::mounted(target) && includes({"chronoteleport","changeowner","transform"},s.action)) return false;
     if(!Mount::permits(target,holder) && includes({"grantpassive","resetstatetimer","changepassivestack","removepassive"},s.action)) return false;
     if(s.action=="chronoteleport" || s.action=="jumpto" || s.action=="ejectpassengers" || s.action=="ejectunit") {
@@ -1108,7 +1147,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             if(target->Veterancy.IsElite()) return false;
             next=(s.amount==2 || target->Veterancy.IsVeteran())?2.0f:1.0f;
         } else {
-            const int points=amountValue();
+            const int points=amountValue().value_or(0);
             auto rules=RulesClass::Instance;
             if(!points || !target->Owner || !rules) return false;
             const int cost=type->GetActualCost(target->Owner);
@@ -1228,7 +1267,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         for(const auto& id:s.passiveList) if(removeHeldPassive(target,id)) changed=true;
         return changed;
     }
-    int amount=amountValue();
+    int amount=amountValue().value_or(0);
     if (!amount) return false;
     if(s.action=="heal") {
         auto hp=UnitHealth::read(target);

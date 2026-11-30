@@ -1,9 +1,20 @@
 #pragma once
 #include "PassiveTypes.h"
 
+class CCINIClass;
+
 namespace PassiveRules {
 extern char configPath[MAX_PATH];
 extern const std::pair<const string,ScriptFields>* parsingScript;
+
+struct MapRuleSection {
+    string name;
+    vector<std::pair<string,string>> entries;
+};
+using MapRules=std::map<string,MapRuleSection>;
+extern MapRules mapRules;
+MapRules collectMapRules(CCINIClass* ini,const char* registry);
+vector<string> mapPassiveIds(const string& registry);
 
 void indexRulesSections();
 void clearRulesSections();
@@ -27,7 +38,7 @@ bool actionField(const string& key);
 bool activeField(const string& key);
 bool positionalAction(std::string_view name);
 inline bool stopsSequenceOnFailure(std::string_view name) {
-    return name=="consumepassenger" || name=="consumetarget" || name=="removeattachedunit";
+    return name=="consumepassenger" || name=="consumetarget" || name=="removeattachedunit" || name=="detachunit";
 }
 bool parseState(Skill& skill,const std::set<string>& keys);
 bool readAction(Skill& skill,const string& section,const ScriptFields* fields=nullptr);

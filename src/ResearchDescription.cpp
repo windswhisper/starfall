@@ -3,6 +3,7 @@
 #include "ConfigText.h"
 #include <AnimTypeClass.h>
 #include <BuildingTypeClass.h>
+#include <TerrainTypeClass.h>
 #include <ParticleSystemTypeClass.h>
 #include <Powerups.h>
 #include <WeaponTypeClass.h>
@@ -24,9 +25,12 @@ static std::wstring describeAction(const PassiveAction& a,std::wstring text) {
             if(!a.formula.expression.empty()) return std::wstring(names[a.percentIndex])+L"按事件公式变化";
             return std::wstring(names[a.percentIndex])+L"变化 "+std::to_wstring(a.percentDelta)+L" 个百分点";
         }
+        if(a.action=="detachunit") return L"卸下挂载子单位";
+        if(a.action=="attachunit" && !a.mountChild.empty()) return L"挂载现有单位";
         if(a.action=="removeattachedunit") return L"移除挂载子单位";
         if(a.action=="attachunit" && a.unitType) return L"挂载子单位："+displayText(a.unitType->ID);
         if(a.action=="spawnunit") return a.unitType?L"生成单位："+displayText(a.unitType->ID):L"随机生成单位";
+        if(a.action=="spawnterrain") return L"生成地形对象："+displayText(a.terrainType->ID);
         if(a.action=="spawnbuilding") return L"生成建筑："+displayText(a.buildingType->ID);
         if(a.action=="transform") return L"原地变形为："+(a.unitType->UIName && *a.unitType->UIName ?
             std::wstring(a.unitType->UIName) : displayText(a.unitType->ID));
@@ -60,6 +64,8 @@ static std::wstring describeAction(const PassiveAction& a,std::wstring text) {
         if(a.action=="grantrandomresearch") {
             return a.researchRarity?std::wstring(L"随机获得一项")+Research::rarityName(*a.researchRarity)+L"科技":L"随机获得一项科技（全部稀有度）";
         }
+        if(a.action=="changeplayervariable" || a.action=="setplayervariable") return L"修改玩家变量："+displayText(a.variable);
+        if(!a.variable.empty()) return L"修改全局变量："+displayText(a.variable);
         if(a.action=="changeresearchcounter") return L"修改科研计数："+displayText(a.counter);
         if(a.action=="runscript") return L"执行技能脚本："+displayText(a.script)+L"."+displayText(a.function);
         if(a.action=="removepassive") return L"移除目标的指定被动";
@@ -161,7 +167,20 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
         }
         return summary;
     }
-    const wchar_t* event=s.trigger=="onpassivegained"?L"获得被动":s.trigger=="onpassengerconsumed"?L"消耗乘客":s.trigger=="onbeforedealdamage"?L"造成伤害前判定":s.trigger=="onbeforetakedamage"?L"受伤前判定":L"判定";
+    static constexpr std::pair<std::string_view,const wchar_t*> eventLabels[]={
+        {"onpassivegained",L"获得被动"},
+        {"onenter",L"进入载具或建筑"},
+        {"onunitentered",L"接收单位"},
+        {"onbuildingcaptured",L"建筑被占领"},
+        {"onbuildinginfiltrated",L"建筑被渗透"},
+        {"onunitrecycled",L"回收单位"},
+        {"onpassengerentered",L"乘客登车"},
+        {"onpassengerconsumed",L"消耗乘客"},
+        {"onbeforedealdamage",L"造成伤害前判定"},
+        {"onbeforetakedamage",L"受伤前判定"}
+    };
+    const wchar_t* event=L"判定";
+    for(const auto& [trigger,label]:eventLabels) if(s.trigger==trigger) {event=label;break;}
     swprintf_s(conditions,L"每 %d 次%s  ·  概率 %d%%  ·  冷却 %d 帧",s.count,event,s.chance,s.cooldown);
     std::wstring text;
     if(s.actions.empty()) {

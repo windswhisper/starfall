@@ -11,6 +11,13 @@ void clearGrantProgress(TechnoClass* unit,const string& id) {
         extraSkills(unit,&ids);
         if(includes(ids,id)) return;
     }
+    if(auto skill=skills.find(id);skill!=skills.end() && skill->second.removeOnMaxTriggers) {
+        auto totals=triggerTotals.find(unit->UniqueID);
+        if(totals!=triggerTotals.end()) {
+            totals->second.erase(id);
+            if(totals->second.empty()) triggerTotals.erase(totals);
+        }
+    }
     forgetGain(unit->UniqueID,id);
     eraseStacks(unit->UniqueID,id);
     TimerKey key{unit->UniqueID,id};

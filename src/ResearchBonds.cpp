@@ -1,4 +1,6 @@
 #include "ResearchInternal.h"
+#include "GlobalVariables.h"
+#include "PlayerVariables.h"
 #include "ConfigText.h"
 #include <HouseClass.h>
 #include <deque>
@@ -19,6 +21,8 @@ int bondCount(int house,const Bond& bond,int source) {
     return count;
 }
 bool knownResearchVariable(const std::string& key) {
+    if(key.starts_with('!')) return PlayerVariables::variables.contains(std::string_view(key).substr(1));
+    if(key.starts_with('@')) return GlobalVariables::values.contains(std::string_view(key).substr(1));
     return key.starts_with('#')?bondIndex.contains(key.substr(1)):counterProjects.contains(key);
 }
 

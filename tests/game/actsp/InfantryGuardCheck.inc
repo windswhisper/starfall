@@ -52,8 +52,11 @@ void tick(int frame,bool load,HouseClass* house) {
         if(unit) {
             check(frame-lost>=48 && frame-lost<=64 && unit->UniqueID!=childId &&
                 !_stricmp(unit->Type->ID,"E1"),"infantry guard is replaced after the configured delay");
+            auto next=HouseClass::FindNeutral();
+            check(post->SetOwningHouse(next,false) && guard(post)==unit && unit->Owner==next,
+                  "capture immediately transfers the existing infantry guard");
             post->UnInit();
-            check(unit->IsOnMap && unit->Owner==house,"surviving infantry guard stays with its owner after post removal");
+            check(unit->IsOnMap && unit->Owner==next,"surviving infantry guard stays with its owner after post removal");
             done=true;
         } else if(frame-lost>64) check(false,"infantry guard replacement was due");
     } else if(shot) {

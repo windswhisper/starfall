@@ -55,6 +55,48 @@ void capture(RectangleStruct rect,const char* filename="hex-icons.ppm") {
         f.put(static_cast<char>(((value>>shifts[k])&masks[k])*255/masks[k]));
 }
 }
+namespace {
+void testFactionSkins() {
+    const char* config="test-ui-skins.ini";
+    const char* graphic[]={"图标验证.png","hx-test.pcx","hx_agilereflexes.pcx"};
+    const char* names[]={"GDI","Nod","ThirdSide"};
+    std::ofstream out(config);
+    out<<"[Starfall.ResearchTypes]\n0=SkinProject\n[SkinProject]\nEffect=ModifyTypeCost\nTargetTypes=MTNK\nCostModifier=-10%\n";
+    out<<"[Starfall.UI]\nActive.ButtonFrame=hx-test.pcx\nResearch.DefaultIcon=hx-test.pcx\n";
+    for(int i=0;i<3;++i)
+        out<<"[Starfall.UI."<<names[i]<<"]\nResearch.Card="<<graphic[i]<<"\n";
+    out<<"Active.ButtonFrame=missing-skin.png\nActive.DefaultIcon=图标验证.png\n";
+    out.close();
+    Research::readConfiguration(config);
+    check(!Research::options.empty(),"research options for card drawing");
+    auto player=HouseClass::CurrentPlayer;
+    int originalSide=player->Type->SideIndex;
+    RectangleStruct rect{8,8,96,144};
+    CardFace face;
+    std::vector<WORD> previous;
+    for(int i=0;i<3;++i) {
+        int side=SideClass::FindIndex(names[i]);
+        check(side>=0,"registered native side ID");
+        player->Type->SideIndex=side;
+        auto expected=imageFor(graphic[i],0,std::nullopt,i==0);
+        check(!expected->pixels.empty() && skinImage(Slot::ResearchCard)==expected,"per-side PNG and PCX skins");
+        check(skinImage(Slot::ActiveFrame)==imageFor("hx-test.pcx",0,std::nullopt,false),"omitted or missing side frame inherits shared frame");
+        check(skinImage(Slot::ResearchButton)==imageFor("sfrlab.png",101,std::nullopt,true),"unconfigured button inherits built-in art");
+        check(prepareCardFace(face,0,rect.Width,rect.Height,true) && face.side==side,"card face cached for local side");
+        DSurface::Composite->FillRect(&rect,0);
+        drawCardSkin(rect);
+        auto pixels=snapshot(rect);
+        check(pixels!=previous,"switching sides repaints the same card rectangle");
+        previous=std::move(pixels);
+    }
+    check(skinImage(Slot::ActiveIcon)==imageFor(graphic[0],0,std::nullopt,true),"side default active icon");
+    player->Type->SideIndex=originalSide;
+    Research::readConfiguration("Starfall.ini");
+    check(skinImage(Slot::ResearchCard)==imageFor("sfrcard.png",108,std::nullopt,true),"reload removes old side overrides");
+    DeleteFileA(config);
+    std::ofstream("hex-icons.log",std::ios::app)<<"PASS shared and three faction UI skins\n";
+}
+}
 #include "Indicators.inc"
 #include "Alpha.inc"
 #include "Cooldown.inc"
@@ -74,6 +116,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexIcons,5) {
         std::ofstream file(filename,std::ios::binary);file.write(static_cast<const char*>(bytes),size);file.close();
         PngImage decoded;
         check(loadPng("图标验证.png",0,decoded) && !decoded.pixels.empty(),"UTF8 PNG file loaded");
+        testFactionSkins();
         DeleteFileW(filename);
         std::ofstream("hex-icons.log",std::ios::app)<<"PASS UTF8 PNG file loaded\n";
     }

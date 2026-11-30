@@ -1,4 +1,6 @@
 #include "HealthFormula.h"
+#include "GlobalVariables.h"
+#include "PlayerVariables.h"
 #include "UnitHealth.h"
 #include "Research.h"
 #include "ResearchInternal.h"
@@ -10,6 +12,8 @@
 #include "ActiveSkills.h"
 #include "../modules/ActSp/CommandBarOrders.h"
 #include "BuildingSpawn.h"
+#include "SpawnSite.h"
+#include <TerrainTypeClass.h>
 #include "BuildingTransform.h"
 #include "CarrierConversion.h"
 #include "BuildingResearch.h"
@@ -58,6 +62,7 @@
 #include <SuperClass.h>
 #include <EventClass.h>
 #include "UnitMount.h"
+#include <TeamClass.h>
 #include <ScenarioClass.h>
 #include <SessionClass.h>
 #include <RulesClass.h>
@@ -242,7 +247,12 @@ struct GainInputs {
 };
 std::unordered_map<DWORD,GainInputs> gainInputs;
 bool anyIntervals=false;
-bool anyMoveOrders=false,anyAttackOrders=false;
+struct InteractionEvents {
+    unsigned entrant=0,host=0;
+    bool capture=false,infiltrate=false,recycle=false;
+    bool watchesEntry(unsigned kind) const {return ((entrant|host)&kind)!=0;}
+} interactionEvents;
+bool anyMoveOrders=false,anyAttackOrders=false,anyBoardEvents=false;
 bool anyMultiShot=false;
 bool anyBeforeDealDamage=false;
 bool anyBeforeTakeDamage=false;
@@ -800,13 +810,21 @@ void tickGains() {
         observeGains(unit);
     }
 }
-void capture(const char* event,TechnoClass* holder,TechnoClass* other,TechnoClass* attacker,TechnoClass* victim,int damage) {
+void capture(const char* event,TechnoClass* holder,TechnoClass* other,TechnoClass* attacker,TechnoClass* victim,int damage,unsigned entryKind=0) {
     if(applyingDamage || !passiveDetonations.empty() || !alive(holder)) return;
     vector<string> ids;
     if(!interested(holder,event,&ids)) return;
+    if(entryKind) {
+        std::erase_if(ids,[&](const string& id){return !(skills.at(id).entryKinds&entryKind);});
+        if(ids.empty()) return;
+    }
     auto e=eventSnapshot(event,holder,other,attacker,victim,damage);
     e.snapshot=std::move(ids);
     pending.push_back(std::move(e));
+}
+void captureEntry(unsigned kind,TechnoClass* host,FootClass* entrant) {
+    if(interactionEvents.entrant&kind) capture("onenter",entrant,host,entrant,host,0,kind);
+    if(interactionEvents.host&kind) capture("onunitentered",host,entrant,host,entrant,0,kind);
 }
 void handleObjectOrder(TechnoClass* unit,EventClass& command) {
     const bool formation=command.Type==EventType::MegaMissionF;
@@ -968,6 +986,13 @@ bool applyResults(const Skill& s,Event& e,TechnoClass*& holder,Objects& objects,
     }
     return success;
 }
+void recordTrigger(const Skill& skill,DWORD uid,TechnoClass* holder) {
+    if(skill.maxTriggers<=0) return;
+    const auto total=++triggerTotals[uid][skill.id];
+    if(skill.removeOnMaxTriggers && total>=static_cast<unsigned>(skill.maxTriggers) && holder)
+        removeHeldPassive(holder,skill.id);
+}
+
 void dispatch() {
     while(!delayedResults.empty() && delayedResults.begin()->first<=static_cast<DWORD>(Unsorted::CurrentFrame)) {
         auto first=delayedResults.begin();
@@ -1061,7 +1086,7 @@ void dispatch() {
             }
             bool success=s.actions.empty() && played;
             if(applyResults(s,e,holder,objects)) success=true;
-            if(success && s.maxTriggers>0) ++triggerTotals[e.holder][id];
+            if(success) recordTrigger(s,e.holder,holder);
             if(detached) continue;
             if(!holder) break;
             if(success && !suppressed(e.holder,id)) counts[e.holder][id].next=frame+s.cooldown;
@@ -1111,11 +1136,11 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
             if(!damage) break;
         }
         if(!success) continue;
-        if(skill.maxTriggers>0) ++triggerTotals[e.holder][id];
         progress.next=frame+skill.cooldown;
         auto animTarget=skill.animTarget=="target"?other:holder;
         if(skill.triggerAnim && animTarget) playSkillAnim(skill.triggerAnim,animTarget,animTarget->GetCenterCoords(),holder->Owner);
         if(!skill.triggerSound.empty()) playActionSound(skill.triggerSound,holder->GetCenterCoords());
+        recordTrigger(skill,e.holder,holder);
         if(!damage) break;
     }
     return damage;
@@ -1163,6 +1188,7 @@ void reset() {
     clearRulesSections();
     ++ActiveSkills::generation;
     ActiveSkills::specs.clear();
+    mapRules.clear();
     mapPassiveBindings.clear();
     mapPassengersBySize.clear();
     scriptTimers={};
@@ -1232,7 +1258,8 @@ void reset() {
     mountCopies.clear();
     buildingLookups.clear();
     anyIntervals=false;
-    anyMoveOrders=anyAttackOrders=false;
+    interactionEvents={};
+    anyMoveOrders=anyAttackOrders=anyBoardEvents=false;
     periodic.clear();
     shots.clear();
     previousState.clear();
@@ -1396,8 +1423,12 @@ DEFINE_HOOK(0x4C6CB0,SF_ActionSequenceCommand,6) {
 // does not retain these entries after the engine applies its own type overrides.
 DEFINE_HOOK(0x68AD2F, SF_MapPassiveBindings, 5) {
     auto ini=R->EDI<CCINIClass*>();
+    auto rules=collectMapRules(ini,registry);
+    // A native rule query can initialize global passives before map definitions arrive.
+    if(ready && !rules.empty()) reset();
+    mapRules=std::move(rules);
     ActionSequence::mapFields.clear();ActionSequence::collect(ini,ActionSequence::mapFields);
-    if(ready) ArtSp::TipsLabel::readRules();
+    if(ready) {ActionSequence::load();ArtSp::TipsLabel::readRules();}
     mapPassiveBindings.clear();mapPassengersBySize.clear();bindings.clear();
     ProjectileScript::mapSpeeds.clear();ProjectileScript::weaponSpeeds.clear();
     if(ini) for(auto section=ini->Sections.First();section && section->IsValid();section=section->Next()) {
@@ -1521,6 +1552,81 @@ DEFINE_HOOK(0x700C40,SF_ForceMoveControl,9) {
     return 0;
 }
 
+// TechnoClass::AddPassenger has inserted the rider. Boarding completes before queued passives run.
+DEFINE_HOOK(0x71068B,SF_PassengerEntered,0xA) {
+    if((anyBoardEvents || interactionEvents.watchesEntry(CommandBarOrders::Transport)) && !Mount::restoringSeat) {
+        auto carrier=R->ESI<TechnoClass*>();
+        auto rider=R->EDI<FootClass*>();
+        if(alive(rider)) {
+            if(carrier && carrier->WhatAmI()!=AbstractType::Building) captureEntry(CommandBarOrders::Transport,carrier,rider);
+            if(anyBoardEvents) capture("onpassengerentered",carrier,rider,carrier,rider,0);
+        }
+    }
+    return 0;
+}
+
+// Both paths have finished adding the entrant to the native passenger list.
+// Snapshot here so Self.Passengers already includes the new occupant.
+DEFINE_HOOK(0x51A38F,SF_InfantryAbsorbed,7) {
+    if(interactionEvents.watchesEntry(CommandBarOrders::Absorb)) {
+        auto host=R->EDI<BuildingClass*>();
+        if(host->Type->InfantryAbsorb) captureEntry(CommandBarOrders::Absorb,host,R->ESI<InfantryClass*>());
+    }
+    return 0;
+}
+DEFINE_HOOK(0x73A2E9,SF_VehicleAbsorbed,5) {
+    if(interactionEvents.watchesEntry(CommandBarOrders::Absorb)) {
+        auto host=R->EBX<BuildingClass*>();
+        if(host->Type->UnitAbsorb) captureEntry(CommandBarOrders::Absorb,host,R->EBP<UnitClass*>());
+    }
+    return 0;
+}
+DEFINE_HOOK(0x5229E5,SF_GarrisonEntered,6) {
+    if(interactionEvents.watchesEntry(CommandBarOrders::Garrison)) {
+        auto host=R->EBP<BuildingClass*>();
+        auto rider=R->ESI<InfantryClass*>();
+        const auto& units=host->Occupants;
+        if(units.Count && units.Items[units.Count-1]==rider) captureEntry(CommandBarOrders::Garrison,host,rider);
+    }
+    return 0;
+}
+DEFINE_HOOK(0x45933D,SF_TankBunkerEntered,5) {
+    if(interactionEvents.watchesEntry(CommandBarOrders::TankBunker))
+        captureEntry(CommandBarOrders::TankBunker,R->ESI<BuildingClass*>(),R->EBP<UnitClass*>());
+    return 0;
+}
+DEFINE_HOOK(0x519F84,SF_EngineerResearchBuilding,6) {
+    auto actor=R->ESI<InfantryClass*>();
+    auto building=R->EDI<BuildingClass*>();
+    if(interactionEvents.capture && actor->Type->Engineer && building->Owner==actor->Owner)
+        capture("onbuildingcaptured",building,actor,building,actor,0);
+    BuildingResearch::authorizeBuildingReward(actor,building,Research::BuildingRewardSource::Engineer);
+    return 0;
+}
+DEFINE_HOOK(0x51A002,SF_SpyResearchBuilding,6) {
+    auto actor=R->ESI<InfantryClass*>();
+    auto building=R->EDI<BuildingClass*>();
+    if(interactionEvents.infiltrate) capture("onbuildinginfiltrated",building,actor,building,actor,0);
+    BuildingResearch::authorizeBuildingReward(actor,building,Research::BuildingRewardSource::Spy);
+    return 0;
+}
+DEFINE_HOOK(0x5198CE,SF_GrindInfantry,6) {
+    if(interactionEvents.recycle) {
+        auto building=R->EBX<BuildingClass*>();
+        auto unit=R->ESI<InfantryClass*>();
+        capture("onunitrecycled",building,unit,building,unit,0);
+    }
+    return 0;
+}
+DEFINE_HOOK(0x73A1DE,SF_GrindVehicle,6) {
+    if(interactionEvents.recycle) {
+        auto building=R->EBX<BuildingClass*>();
+        auto unit=R->EBP<UnitClass*>();
+        capture("onunitrecycled",building,unit,building,unit,0);
+    }
+    return 0;
+}
+
 // After target and controllability validation in native synchronized orders.
 DEFINE_HOOK(0x4C7225,SF_ApplyObjectOrder,5) {
     auto source=R->EDI<TechnoClass*>();
@@ -1539,9 +1645,10 @@ DEFINE_HOOK(0x4C757D,SF_ApplyStopOrder,6) {
         Mount::order(source,nullptr,Mount::Command::Stop);
     }
     UnitOrders::cancel(source);
-    ActSp::stopOrder(source);
-    ArtSp::ContinuousBeam::stop(source);
-    splitTargets.erase(source->UniqueID);
+    ActSp::stopOrder(source,[](TechnoClass* unit) {
+        ArtSp::ContinuousBeam::stop(unit);
+        splitTargets.erase(unit->UniqueID);
+    });
     return 0;
 }
 #include "runtime/CombatHooks.inc"
@@ -1679,6 +1786,6 @@ SYRINGE_HANDSHAKE(info) {
     if(!info || info->cbSize<sizeof(SyringeHandshakeInfo)) return E_INVALIDARG;
     if(info->exeCRC!=0x54CC0A13) return E_FAIL;
     if(info->Message && info->cchMessage>0)
-        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.41");
+        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.42");
     return S_OK;
 }

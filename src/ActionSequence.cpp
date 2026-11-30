@@ -4,6 +4,7 @@
 #include "PassiveRules.h"
 #include <CCINIClass.h>
 #include <HouseClass.h>
+#include <MapClass.h>
 #include <SuperClass.h>
 #include <Unsorted.h>
 #include <WarheadTypeClass.h>
@@ -23,12 +24,14 @@ std::map<int,string> mapScripts;
 std::map<DWORD,Cast> casts;
 DWORD lastCast=0;
 
+#include "../modules/ActSp/SequenceTargeting.inc"
+
 bool fieldName(const string& key) {
     // The saved map overlay also retains custom unit labels and warhead house flags.
     return key=="starfall.detonatescript" || key=="starfall.detonatefunction" ||
         key=="starfall.firescript" || key=="starfall.firefunction" || key=="affectsowner" || key=="affectsenemies" || key=="affectsneutral" ||
         key=="tipslabel" || key=="starfall.actions" || key=="starfall.target" || key=="action" || key=="script" || key=="function" ||
-        key.starts_with("action.") || key.starts_with("script.param.");
+        key.starts_with("action.") || key.starts_with("script.param.") || Targeting::field(key);
 }
 void collect(CCINIClass* ini,Sections& out) {
     if(!ini) return;
@@ -59,7 +62,7 @@ ScriptFields fields(const Sections& rules,const string& id) {
         for(const auto& [key,value]:found->second) values[key]=value;
     return values;
 }
-bool houseAction(const string& name) {return name=="changeresearchcounter" || name=="givecredits" || name=="giveresearchpoints" || name=="grantrandomresearch" || name=="grantfreeresearch" || name=="grantresearch";}
+bool houseAction(const string& name) {return name=="changeplayervariable" || name=="setplayervariable" || name=="changeresearchcounter" || name=="givecredits" || name=="giveresearchpoints" || name=="grantrandomresearch" || name=="grantfreeresearch" || name=="grantresearch";}
 // Translate the SW's point and house to the location/owner paths in the
 // existing action executor. A unit action in Lua must carry a real unit handle.
 bool prepare(ScriptFields& f,bool selected) {
@@ -67,6 +70,7 @@ bool prepare(ScriptFields& f,bool selected) {
     string target=f.contains("action.target")?lower(f.at("action.target")):"";
     if(name=="runscript") return !selected && target.empty();
     if(includes({"replaceweapon","setdamage","blockdamage","selfdestruct","stealpassive","sendsignal"},name)) return false;
+    if(name=="changeglobalvariable" || name=="setglobalvariable") return !selected && (target.empty() || target=="self");
     if(selected) f["action.target"]="target";
     else if(positionalAction(name) && (target.empty() || target=="point" || target=="victimlocation"))
         f["action.target"]="victimlocation";
@@ -77,6 +81,7 @@ bool prepare(ScriptFields& f,bool selected) {
     return true;
 }
 void load() {
+    Targeting::byType.clear();
     warheadScripts.clear();
     definitions.clear();
     mapScripts.clear();
@@ -103,6 +108,7 @@ void load() {
         auto id=lower(sw->ID);
         auto& steps=definitions[id];
         auto settings=fields(rules,id);
+        if(!Targeting::configure(sw->ID,settings)) continue;
         const auto& raw=settings["starfall.actions"];
         vector<string> list;
         for(size_t start=0;start<=raw.size();) {
@@ -162,11 +168,12 @@ void retire(DWORD id) {
     for(const auto& [order,task]:timers.queue) if(task.owner==id) return;
     timers.forget(id);casts.erase(id);
 }
-void reset() {warheadScripts.clear();definitions.clear();mapScripts.clear();mapFields.clear();casts.clear();lastCast=0;timers={};}
+void reset() {Targeting::byType.clear();warheadScripts.clear();definitions.clear();mapScripts.clear();mapFields.clear();casts.clear();lastCast=0;timers={};}
 
 static bool fireSequence(SuperClass* sw,CellStruct point) {
     if(!sw->Owner || sw->Owner->Defeated || !ActiveSkills::playable(point)) return false;
     Research::ensureReady();
+    if(!Targeting::canAim(sw->Type,sw->Owner,point)) return false;
     auto steps=definitions.find(lower(sw->Type->ID));
     if(steps==definitions.end() || steps->second.empty() || lastCast==UINT32_MAX) return false;
     auto id=++lastCast;
@@ -188,6 +195,25 @@ bool consumeCommand(int sender,int index,CellStruct point) {
     if(house==HouseClass::CurrentPlayer && Unsorted::CurrentSWType==index) Unsorted::CurrentSWType=-1;
     return true;
 }
+}
+
+// Normal tactical mouse-over, immediately before returning the type's action.
+DEFINE_HOOK(0x6CEFD3,SF_SequenceTargetCursor,6) {
+    auto type=R->EDI<SuperWeaponTypeClass*>();
+    if(type->Type==ActionSequence::type &&
+       !ActionSequence::Targeting::canAim(type,HouseClass::CurrentPlayer,*R->Stack<CellStruct*>(0xC))) {
+        R->EAX(Action::NoForceShield);
+        return 0x6CEFD9;
+    }
+    return 0;
+}
+// Radar resolves targeting separately. Right-click cancellation was handled above this site.
+DEFINE_HOOK(0x653B91,SF_SequenceRadarCursor,6) {
+    auto type=SuperWeaponTypeClass::Array.GetItemOrDefault(Unsorted::CurrentSWType);
+    if(!type || type->Type!=ActionSequence::type) return 0;
+    R->ESI(ActionSequence::Targeting::canAim(type,HouseClass::CurrentPlayer,R->Stack<CellStruct>(0x18))?
+        type->Action:Action::NoForceShield);
+    return 0x653CA3;
 }
 
 // Read the custom name at the native Type parser. Apart from this effect

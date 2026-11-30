@@ -6,7 +6,19 @@
 class TechnoClass;
 class HouseClass;
 namespace CommandBarOrders {
-enum EnterKind : unsigned {Transport=1, Garrison=2, TankBunker=4};
+enum EnterKind : unsigned {Transport=1, Garrison=2, TankBunker=4, Absorb=8};
+constexpr unsigned allEntryKinds=Transport|Garrison|TankBunker|Absorb;
+inline unsigned parseEntryKinds(const std::vector<std::string>& names) {
+    unsigned mask=0;
+    for(const auto& name:names) {
+        if(name=="transport") mask|=Transport;
+        else if(name=="garrison") mask|=Garrison;
+        else if(name=="tankbunker") mask|=TankBunker;
+        else if(name=="absorb") mask|=Absorb;
+        else return 0;
+    }
+    return mask;
+}
 struct Entry {
     std::string id,button,image;
     bool explicitImage;

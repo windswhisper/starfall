@@ -1,8 +1,11 @@
 local skill = {}
 
 function skill.pulse(ctx, left)
+    for _, unit in ipairs(ctx:nearbyUnits(ctx.point, 5, {types = {"HTNK", "E1"}})) do
+        ctx:action("Heal", {Target = unit, Amount = 5})
+    end
     local units = ctx:nearbyUnits(ctx.point, ctx.params.radius, {
-        houses = "Enemies", types = { "@Vehicle", "@Infantry" },
+        houses = "Enemies", types = { "MTNK" },
     })
     for _, unit in ipairs(units) do
         local p = unit:position()

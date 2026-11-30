@@ -29,6 +29,16 @@ void testDamage(HouseClass* owner) {
         event.victim=enemy->UniqueID;
         check(apply(blast,event,nullptr,live,0),"ownerless enemy detonation");
         check(!ownsPassive(enemy,mark.id),"ownerless enemy excluded by Self filter");
+        removeHeldPassive(self,mark.id);
+        const DWORD probeCast=UINT32_MAX;
+        ActionSequence::casts.emplace(probeCast,ActionSequence::Cast{SuperWeaponTypeClass::Find("SF_GravityWell")->ID,owner->ArrayIndex,self->GetMapCoords()});
+        auto fromSW=sequenceEvent(probeCast,ActionSequence::casts.at(probeCast));
+        check(!apply(blast,fromSW,nullptr,live,0,self->UniqueID),"explicit unit rejected by superweapon filter");
+        blast.target="victimlocation";blast.warhead=WarheadTypeClass::Find("HE");blast.amount=12;
+        int hpBeforeBlast=enemy->Health;
+        check(apply(blast,fromSW,nullptr,live,0,std::nullopt,enemy->GetMapCoords()) && enemy->Health<hpBeforeBlast,
+              "point detonation applies warhead rules independently");
+        ActionSequence::casts.erase(probeCast);
         check(passiveBulletOwners.empty(),"ownerless projectile cleanup");
         removeHeldPassive(self,mark.id);skills.erase(mark.id);grantRules=previousRules;
     }
@@ -222,17 +232,41 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         auto target=static_cast<UnitClass*>(UnitTypeClass::Find("MTNK")->CreateObject(foe));
         check(target->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{45,64})->GetCoords(),DirType::North),"target placed");
         target->Deactivate();target->Health=target->EstimatedHealth=2000;
-        std::ofstream("sequence.id")<<target->UniqueID;
-        selectPoint(well,{46,64},"second selected index");
+        auto captured=static_cast<UnitClass*>(UnitTypeClass::Find("HTNK")->CreateObject(foe));
+        auto soldier=static_cast<InfantryClass*>(InfantryTypeClass::Find("E1")->CreateObject(foe));
+        check(captured->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{47,64})->GetCoords(),DirType::North) &&
+              soldier->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{47,65})->GetCoords(),DirType::North),"effect filter targets placed");
+        captured->Deactivate();soldier->Deactivate();
+        captured->Health=captured->EstimatedHealth=100;soldier->Health=soldier->EstimatedHealth=50;
+        std::ofstream("sequence.id")<<target->UniqueID<<" "<<captured->UniqueID<<" "<<soldier->UniqueID;
+        check(b->MouseOverObject(tank->GetMapCoords(),tank)==Action::NoForceShield &&
+              b->MouseOverObject(soldier->GetMapCoords(),soldier)==Action::NoForceShield &&
+              b->MouseOverObject(target->GetMapCoords(),target)==b->Action,"native cursor checks ownership and object type");
+        ActionSequence::consumeCommand(h->ArrayIndex,b->ArrayIndex,tank->GetMapCoords());
+        ActionSequence::consumeCommand(h->ArrayIndex,b->ArrayIndex,{46,64});
+        check(well->IsReady && ActionSequence::lastCast==1,"invalid commands preserve charge");
+        selectPoint(well,target->GetMapCoords(),"second selected index");
     }
     if(!load && !saved && (ActionSequence::lastCast>=2 || f==280)) {
         saved=true;
         check(ActionSequence::casts.size()==1 && ActionSequence::timers.queue.size()==1,"one pending launch");
+        DWORD targetId=0,capturedId=0,soldierId=0;
+        std::ifstream("sequence.id")>>targetId>>capturedId>>soldierId;
+        for(auto u:UnitClass::Array) if(u->UniqueID==capturedId) {
+            check(u->Health==105 && u->SetOwningHouse(h,false),"eligible enemy healed, transferred before next pulse");
+        }
         const char* file=GetModuleHandleA("CnCNet-Spawner.dll")?"Sequence.sav":"Saved Games\\Sequence.sav";
         check(ScenarioClass::SaveGame(file,L"ActionSequence"),"saved after launch");
     }
     if(f==320) {
-        DWORD id=0;std::ifstream("sequence.id")>>id;UnitClass* victim=nullptr;
+        DWORD id=0,capturedId=0,soldierId=0;std::ifstream("sequence.id")>>id>>capturedId>>soldierId;UnitClass* victim=nullptr;
+        TechnoClass* captured=nullptr;TechnoClass* soldier=nullptr;
+        for(auto u:TechnoClass::Array) {
+            if(u->UniqueID==capturedId) captured=u;
+            if(u->UniqueID==soldierId) soldier=u;
+        }
+        check(captured && captured->Owner==h && captured->Health==105 && soldier && soldier->Health==50,
+              "scheduled unit results recheck ownership and exclude infantry");
         for(auto u:UnitClass::Array) if(u->UniqueID==id) victim=u;
         std::ofstream("sequence.log",std::ios::app)<<"delayed victim hp "<<(victim?victim->Health:-1)<<"\n";
         check(victim && victim->Health==1970,"delayed damage");

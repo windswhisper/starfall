@@ -1,4 +1,5 @@
 #include "EntityWalls.h"
+#include "GroundGuards.h"
 #include "../../src/BuildingResearch.h"
 #include "../../src/BuildingSpawn.h"
 #include <BuildingClass.h>
@@ -18,7 +19,7 @@ namespace EntityWalls {
 namespace {
 std::map<BuildingTypeClass*,WallRules> types;
 std::map<BuildingTypeClass*,BlockerRules> blockers;
-bool loaded=false, barriers=false;
+bool loaded=false, barriers=false, invisoBlockers=false;
 // Same bit order as the 16 native overlay wall frames (map N, E, S, W).
 constexpr CellStruct steps[]={{0,-1},{1,0},{0,1},{-1,0}};
 
@@ -27,9 +28,12 @@ void loadTypes() {
     if(loaded || !ini || !BuildingTypeClass::Array.Count) return;
     for(auto type:BuildingTypeClass::Array) {
         const bool physical=ini->ReadBool(type->ID,"ProjectileBlocker.Enabled",false);
-        if(physical) blockers.emplace(type,BlockerRules{
-            std::max(1,ini->ReadInteger(type->ID,"ProjectileBlocker.Height",4)),
-            ini->ReadBool(type->ID,"ProjectileBlocker.BlockAllied",false)});
+        if(physical) {
+            const bool inviso=ini->ReadBool(type->ID,"ProjectileBlocker.BlockInviso",false);
+            blockers.emplace(type,BlockerRules{std::max(1,ini->ReadInteger(type->ID,"ProjectileBlocker.Height",4)),
+                ini->ReadBool(type->ID,"ProjectileBlocker.BlockAllied",false),inviso});
+            invisoBlockers|=inviso;
+        }
         if(!ini->ReadBool(type->ID,"EntityWall.Enabled",false) || !BuildingSpawn::supported(type) ||
            type->Wall || type->GetFoundationWidth()!=1 || type->GetFoundationHeight(true)!=1) continue;
         char id[64]{}, group[64]{};
@@ -119,13 +123,14 @@ int connectionFrame(BuildingClass* building) {
 }
 }
 
-void reset() { types.clear(); blockers.clear(); loaded=false; barriers=false; }
+void reset() { types.clear(); blockers.clear(); loaded=false; barriers=false; invisoBlockers=false; }
 const WallRules* rules(BuildingTypeClass* type) {
     loadTypes();
     const auto found=types.find(type);
     return found==types.end()?nullptr:&found->second;
 }
 bool hasBarriers() { loadTypes(); return barriers; }
+bool hasInvisoBlockers() { loadTypes(); return invisoBlockers; }
 bool hasProjectileBlockers() { loadTypes(); return !blockers.empty(); }
 const BlockerRules* blockerRules(BuildingTypeClass* type) {
     loadTypes();
@@ -147,6 +152,7 @@ DEFINE_HOOK(0x445D8D,ActSp_EntityWallRemoved,6) {
 }
 
 DEFINE_HOOK(0x44919D,ActSp_EntityWallCaptured,5) {
+    GroundGuards::ownerChanged(R->ESI<BuildingClass*>());
     BuildingResearch::ownerChanged(R->ESI<BuildingClass*>());
     redrawNeighbors(R->ESI<BuildingClass*>());
     return 0;

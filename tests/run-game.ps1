@@ -220,6 +220,9 @@ if ($Case -eq 'research-hud') {
     Copy-Item -LiteralPath (Join-Path $fixture 'ui-test.wav') -Destination $run
 }
 Copy-Item -LiteralPath $map -Destination (Join-Path $run 'spawnmap.ini')
+if ($Case -eq 'research-counter') {
+    [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[Starfall.GlobalVariables]`r`nWave=-2`r`n[Starfall.PlayerVariables]`r`nWave=-5`r`n")
+}
 if ($Case -eq 'active-skills') {
     Copy-Item -LiteralPath (Join-Path $fixture 'ActiveText.rules.ini') -Destination $run
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'),"`r`n[#include]`r`n0=ActiveText.rules.ini`r`n")
@@ -254,7 +257,7 @@ if ($Case -eq 'weapon-script') {
 if ($Case -eq 'before-fire') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[120mm]`r`nBurst=3`r`n")
 }
-if ($Case -in 'spawn-passives','cloakable','actsp','taunt-team') {
+if ($Case -in 'spawn-passives','cloakable','actsp','taunt-team','building-interactions') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n"+[IO.File]::ReadAllText((Join-Path $fixture 'SpawnRules.ini')))
 }
 New-Item -ItemType Directory (Join-Path $run 'Saved Games') | Out-Null

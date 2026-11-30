@@ -9,7 +9,7 @@ namespace ActSp {
 void reset();
 void tick();
 void forget(DWORD id);
-void stopOrder(TechnoClass* unit);
+void stopOrder(TechnoClass* unit,void (*clearWeaponLocks)(TechnoClass*));
 bool save(IStorage* storage);
 bool load(IStorage* storage);
 }

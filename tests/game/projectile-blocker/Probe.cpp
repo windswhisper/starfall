@@ -8,6 +8,7 @@ constexpr CellStruct site{69,68},gunCell{65,68},rear{74,68};
 BuildingClass* cover=nullptr;
 BuildingClass* target=nullptr;
 BuildingClass* bystander=nullptr;
+BuildingClass* frontWall=nullptr;
 TechnoClass* gun=nullptr;
 AbstractClass* victim=nullptr;
 BulletTypeClass* expected=nullptr;
@@ -22,6 +23,7 @@ std::set<DWORD> seenShieldAnims;
 int shieldAnims=0;
 LaserDrawClass* lastLaser=nullptr;
 WeaponTypeClass* savedGun=nullptr;
+bool savedShieldConfig=false;
 
 void check(bool ok,const char* message) {
     std::ofstream("blocker.log",std::ios::app)<<(ok?"PASS ":"FAIL ")<<message<<"\n";
@@ -76,6 +78,10 @@ void fireBeam(int kind,bool blocked) {
     } else {
         check(RadBeam::Array.Count==beams+1,"radiation beam drawn");
         end=RadBeam::Array.Items[beams]->TargetLocation;
+    }
+    if(!guard) {
+        check(end.X==site.X*256 && CellClass::Coord2Cell(end)==site,"instant beam ends at building face");
+        return;
     }
     auto center=guard->GetCoords();
     if(guard->Health>700) center.Z+=64;
@@ -222,8 +228,22 @@ DEFINE_HOOK(0x55B4EB,CheckProjectileBlocker,5) {
             replace("PBSOLID",enemy);stage=5;
             launch("PBInstantGun",target,origin,{200,0,0});
             break;
-        case 5: {
+        case 5:
             check(victim==target && cover->Health==coverHP && target->Health<targetHP,"instant shot passed");
+            savedShieldConfig=ProjectileShield::configured;ProjectileShield::configured=false;
+            savedGun=gun->GetWeapon(0)->WeaponType;
+            replace("PBWALL",enemy);
+            stage=31;fireBeam(0,true);break;
+        case 31: case 32: case 33:
+            check(victim==cover && cover->Health==coverHP-100 && target->Health==targetHP &&
+                point.X==site.X*256,"enabled building intercepts Inviso at face once");
+            if(stage<33) {++stage;fireBeam(stage-31,true);break;}
+            gun->GetWeapon(0)->WeaponType->IsRadBeam=false;
+            gun->GetWeapon(0)->WeaponType=savedGun;
+            replace("PBWALL",owner);stage=34;launch("PBInstantGun",target,origin,{200,0,0});break;
+        case 34: {
+            check(victim==target && cover->Health==coverHP && target->Health<targetHP,"friendly Inviso passes enabled building");
+            ProjectileShield::configured=savedShieldConfig;
             replace("PBHIGH",enemy);
             auto w=gun->GetWeapon(0)->WeaponType;
             check(EntityWalls::blocksAttack(gun,target,w) && gun->GetFireError(target,0,false)==FireError::ILLEGAL,"explicit high wall wins");
@@ -248,11 +268,20 @@ DEFINE_HOOK(0x55B4EB,CheckProjectileBlocker,5) {
         case 9:
             check(guard->Health==970 && !rearTestHits && splashTestHits && bystander->Health<splashHP &&
                   std::abs(point.X-(guard->Location.X-512))<32,"shield 0.3 deals 30 once and splashes at entry");
+            replace("PBWALL",enemy); // Shield entry is closer than this building face.
             stage=10;launch("PBInstantGun",target,origin,{200,0,0});
             break;
         case 10:
             check(guard->Health==940 && !rearTestHits,"opt-in Inviso deals 30 to guard");
             gun->GetWeapon(0)->WeaponType->Warhead->CellSpread=0;
+            frontWall=place("PBWALL",enemy,{67,68});
+            stage=35;launch("PBInstantGun",target,origin,{200,0,0});
+            break;
+        case 35:
+            check(victim==frontWall && frontWall->Health==frontWall->Type->Strength-100 &&
+                point.X==67*256 && guard->Health==940 && !rearTestHits,"nearer building intercepts before active shield");
+            frontWall->UnInit();frontWall=nullptr;
+            replace("PBWALL",owner);
             guard->Health=guard->EstimatedHealth=600;stage=11;exploded=false;started=f;
             break;
         case 12:

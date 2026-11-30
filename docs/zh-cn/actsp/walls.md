@@ -1,5 +1,8 @@
 # 实体围墙
 
+![摆放两段实体墙体后自动补齐中间的空格](media/entity-wall.webp)
+[查看示例代码](../../../examples/ActSp/example_rules_2.ini#BuildingTypes,ASWSEG)
+
 [返回目录](../index.md)
 
 实体围墙使用真实建筑作为端点和连接段；同所属方、同分组且位于同一高度的端点可沿地图轴连接。

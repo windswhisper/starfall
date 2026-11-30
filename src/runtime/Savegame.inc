@@ -29,6 +29,9 @@ constexpr DWORD spawnedTargetsSaveTag=0x7E504653;
 constexpr DWORD mountOrdersSaveTag=0x80504653;
 constexpr DWORD delayedResultsSaveTag=0x81504653;
 constexpr DWORD infantryCastArtSaveTag=0x82504653;
+constexpr DWORD playerVariablesSaveTag=0x85504653;
+constexpr DWORD globalVariablesSaveTag=0x84504653;
+constexpr DWORD mapPassiveRulesSaveTag=0x83504653;
 constexpr DWORD eventTargetTypesSaveTag=0x7F504653;
 constexpr DWORD repeatResearchSaveTag=0x7C504653;
 constexpr DWORD researchBondSaveTag=0x7B504653;
@@ -158,7 +161,10 @@ bool loadFlightState(IStorage* storage) {
 bool saveState(IStream* stream) {
     if(!stream) return false;
     auto fractional=[](const auto& entry){return std::trunc(entry.second)!=entry.second;};
-    const bool saveCastArt=!InfantryCastArt::playing.empty();
+    const bool savePlayerVariables=!PlayerVariables::variables.empty();
+    const bool saveGlobals=savePlayerVariables || !GlobalVariables::values.empty();
+    const bool saveMapRules=saveGlobals || !mapRules.empty();
+    const bool saveCastArt=saveMapRules || !InfantryCastArt::playing.empty();
     const bool saveDelays=saveCastArt || !delayedResults.empty();
     const bool saveMountOrders=saveDelays || std::any_of(UnitMount::links.begin(),UnitMount::links.end(),[](const auto& entry){
         const auto& link=entry.second;
@@ -481,7 +487,8 @@ bool saveState(IStream* stream) {
     }
     if(saveMounts) {
         w.word(static_cast<DWORD>(UnitMount::links.size()));
-        for(const auto& [id,l]:UnitMount::links) {
+        for(auto id:Mount::installationOrder()) {
+            const auto& l=UnitMount::links.at(id);
             w.word(id);w.word(l.parentId);w.str(l.slot);
             w.word(l.offset.X);w.word(l.offset.Y);w.word(l.offset.Z);
             w.word(l.turret);w.word(l.transportFire);w.word(l.carrierId);w.word(l.orderId);
@@ -569,6 +576,34 @@ bool saveState(IStream* stream) {
         header[0]=infantryCastArtSaveTag;
         header[1]=static_cast<DWORD>(w.bytes.size());
     }
+    if(saveMapRules) {
+        w.word(static_cast<DWORD>(mapRules.size()));
+        for(const auto& [id,section]:mapRules) {
+            w.str(section.name);w.word(static_cast<DWORD>(section.entries.size()));
+            for(const auto& [key,value]:section.entries) {w.str(key);w.str(value);}
+        }
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=mapPassiveRulesSaveTag;
+        header[1]=static_cast<DWORD>(w.bytes.size());
+    }
+    if(saveGlobals) {
+        w.word(static_cast<DWORD>(GlobalVariables::values.size()));
+        for(const auto& [name,value]:GlobalVariables::values) {w.str(name);w.word(static_cast<DWORD>(value));}
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=globalVariablesSaveTag;
+        header[1]=static_cast<DWORD>(w.bytes.size());
+    }
+    if(savePlayerVariables) {
+        w.word(static_cast<DWORD>(PlayerVariables::variables.size()));
+        for(const auto& [name,variable]:PlayerVariables::variables) {
+            w.str(name);w.word(static_cast<DWORD>(variable.initial));
+            w.word(static_cast<DWORD>(variable.players.size()));
+            for(const auto& [house,value]:variable.players) {w.word(house);w.word(static_cast<DWORD>(value));}
+        }
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=playerVariablesSaveTag;
+        header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -582,7 +617,7 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>infantryCastArtSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>playerVariablesSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
@@ -1193,6 +1228,7 @@ bool loadState(IStream* stream) {
     std::set<std::pair<DWORD,string>> usedMountSlots;
     if(header[0]>=mountSaveTag) for(DWORD n=r.word();r.ok && n--;) {
         auto id=r.word();UnitMount::Link l;
+        l.installation=mounts.size()+1;
         l.parentId=r.word();l.slot=r.str();
         l.offset={static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
         auto turret=r.word(),fire=r.word();
@@ -1328,9 +1364,44 @@ bool loadState(IStream* stream) {
         if(!id || seq>=std::size(InfantryCastArt::sequences) ||
            !castArt.emplace(id,InfantryCastArt::Playback{static_cast<Sequence>(seq),start}).second) r.ok=false;
     }
+    MapRules restoredMapRules;
+    if(header[0]>=mapPassiveRulesSaveTag) for(auto n=r.word();r.ok && n--;) {
+        auto name=r.str();auto count=r.word();
+        auto id=lower(name);
+        if(name.empty() || !count || restoredMapRules.contains(id)) {r.ok=false;break;}
+        MapRuleSection section{std::move(name),{}};
+        for(;r.ok && count--;) {
+            auto key=r.str(2047),value=r.str(32767);
+            if(key.empty()) r.ok=false;
+            else section.entries.emplace_back(std::move(key),std::move(value));
+        }
+        restoredMapRules.emplace(std::move(id),std::move(section));
+    }
+    GlobalVariables::Values restoredGlobals;
+    if(header[0]>=globalVariablesSaveTag) for(auto n=r.word();r.ok && n--;) {
+        auto name=r.str();
+        auto value=static_cast<int>(r.word());
+        if(!GlobalVariables::validName(name) || !restoredGlobals.emplace(name,value).second) r.ok=false;
+    }
+    PlayerVariables::Registry restoredPlayers;
+    if(header[0]>=playerVariablesSaveTag) for(auto n=r.word();r.ok && n--;) {
+        auto name=r.str();
+        auto initial=static_cast<int>(r.word());
+        auto count=r.word();
+        if(!GlobalVariables::validName(name) || count>128 || restoredPlayers.contains(name)) {r.ok=false;break;}
+        auto& players=restoredPlayers.try_emplace(name,initial).first->second.players;
+        for(;r.ok && count--;) {
+            auto house=r.word();
+            auto value=static_cast<int>(r.word());
+            if(house>=128 || !players.emplace(static_cast<int>(house),value).second) r.ok=false;
+        }
+    }
     if(!r.ok || r.pos!=data.size()) return fail("invalid or trailing payload fields");
     // Parsing above must not mutate live state, including sequence and signal IDs.
     reset();
+    mapRules.swap(restoredMapRules);
+    GlobalVariables::values.swap(restoredGlobals);
+    PlayerVariables::variables.swap(restoredPlayers);
     InfantryCastArt::playing.swap(castArt);
     // Older saves allocated a blank reward for every eligible building.
     std::erase_if(rewards,[](const auto& entry){return !entry.second.claimed && entry.second.authorized<0;});
@@ -1356,7 +1427,7 @@ bool loadState(IStream* stream) {
     linkedGrants.swap(restoredLinks);
     nextSignalChain=restoredNextSignalChain;
     sequenceState.commit();
-    if(ready) ArtSp::TipsLabel::readRules();
+    if(ready) {ActionSequence::load();ArtSp::TipsLabel::readRules();}
     LuaAnim::entries.swap(restoredLuaAnimations);
     if(r.ok && r.pos==data.size()) {hitSequences.swap(restoredHitSequences);observedHits.swap(restoredObservedHits);Research::seenOffers.swap(seen);}
     if(r.ok && r.pos==data.size()) {

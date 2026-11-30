@@ -25,12 +25,12 @@ void forget(TechnoClass* unit) {
     if(std::erase_if(active,[unit](const Provider& provider){return provider.unit==unit;})) grid.invalidate();
 }
 
-namespace {
 bool bypassesShield(WeaponTypeClass* weapon) {
     return weapon && (weapon->DiskLaser || weapon->IsRailgun || weapon->IsSonic || weapon->IsMagBeam ||
         (weapon->IsRadBeam && weapon->Warhead && weapon->Warhead->Temporal));
 }
 
+namespace {
 Hit firstOnSegment(TechnoClass* firer,HouseClass* house,bool instant,const CoordStruct& from,const CoordStruct& to) {
     return intersectShields(firer,house,instant,from,to,[&](auto&& visit){grid.visit(from,to,visit);});
 }
@@ -55,10 +55,12 @@ Hit first(BulletClass* bullet,const CoordStruct& from,const CoordStruct& to) {
 }
 
 CoordStruct beamEnd(TechnoClass* firer,WeaponTypeClass* weapon,const CoordStruct& from,const CoordStruct& to,HouseClass* owner) {
-    if(active.empty() || !weapon || !weapon->Projectile || !weapon->Projectile->Inviso || bypassesShield(weapon))
-        return to;
-    const auto hit=firstOnSegment(firer,firer?firer->Owner:owner,true,from,to);
-    return hit.guard?hit.point:to;
+    if(!weapon || !weapon->Projectile || !weapon->Projectile->Inviso || bypassesShield(weapon)) return to;
+    const auto house=firer?firer->Owner:owner;
+    const auto shield=active.empty()?Hit{}:firstOnSegment(firer,house,true,from,to);
+    const auto wall=EntityWalls::instantBeamImpact(firer,house,from,to);
+    if(wall.building && (!shield.guard || wall.fraction<=shield.fraction)) return wall.point;
+    return shield.guard?shield.point:to;
 }
 
 // FireAt still holds the actual weapon and firer here. Clip the returned visual
@@ -83,7 +85,7 @@ DEFINE_HOOK(0x6FD51E,SF_ShieldBoltEnd,6) {
     auto muzzle=R->EBX<CoordStruct*>();
     auto firer=R->Stack<TechnoClass*>(0x3C);
     R->Stack(0x3C,muzzle);
-    if(!active.empty()) {
+    if(!active.empty() || EntityWalls::hasInvisoBlockers()) {
         const auto end=beamEnd(firer,R->Stack<WeaponTypeClass*>(0x38),*muzzle,
             {R->EAX<int>(),R->EDI<int>(),R->EBP<int>()});
         R->EAX(end.X);

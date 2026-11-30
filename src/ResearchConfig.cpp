@@ -1,6 +1,7 @@
 #include "ResearchInternal.h"
 #include "BuildingResearch.h"
 #include "ConfigText.h"
+#include "UISkin.h"
 #include <CCINIClass.h>
 #include <TechnoTypeClass.h>
 #include <fstream>
@@ -181,6 +182,28 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         "repeatable","mixedraritypool","raritycolor.common","raritycolor.rare","raritycolor.epic","raritycolor.insane",
         "rarityweight.common","rarityweight.rare","rarityweight.epic","rarityweight.insane",
         "rarityname.common","rarityname.rare","rarityname.epic","rarityname.insane"});
+    UISkin::shared={};
+    UISkin::sides.clear();
+    auto readSkin=[&](const string& sec,UISkin::Paths& paths) {
+        for(size_t i=0;i<UISkin::assets.size();++i) {
+            auto key=UISkin::assets[i].key;
+            auto path=literalField(sec,key);
+            auto ext=lower(path);
+            if(path.empty() || ext.ends_with(".png") || ext.ends_with(".pcx")) paths[i]=std::move(path);
+            else warn(sec,key,"界面贴图应为 PNG 或 PCX，使用后备贴图");
+        }
+    };
+    if(hasSection("starfall.ui")) readSkin("starfall.ui",UISkin::shared);
+    auto readSideSkins=[&](const auto& sections) {
+        constexpr std::string_view prefix="starfall.ui.";
+        for(const auto& [section,ignored]:sections) {
+            if(!section.starts_with(prefix) || section.size()==prefix.size()) continue;
+            auto [it,added]=UISkin::sides.try_emplace(section.substr(prefix.size()));
+            if(added) readSkin(section,it->second);
+        }
+    };
+    readSideSkins(fields);
+    readSideSkins(ruleSections);
     warnUnknown("starfall.researchsounds",{"button","cards","refresh","select","available"});
     auto enabled=lower(field("starfall.research","Enabled","yes"));
     Research::enabled=enabled!="no" && enabled!="false" && enabled!="0";
@@ -465,7 +488,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             if(!stage.condition.compile(lower(field(stageId,"Condition.Formula"))) || !stage.condition.validForResearch() ||
                !std::all_of(stage.condition.counterNames().begin(),stage.condition.counterNames().end(),
                     [](const string& key){return knownResearchVariable(key);})) {
-                warn(stageId,"Condition.Formula","阶段公式无效或引用未声明的科研计数，已忽略该阶段");continue;
+                warn(stageId,"Condition.Formula","阶段公式无效或引用未声明的变量，已忽略该阶段");continue;
             }
             if(readTierEffects(stageId,stage.effects)) o.stages.push_back(std::move(stage));
         }
@@ -474,7 +497,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         if(!label.empty()) o.name=std::move(label);
         if(!brief.empty()) o.summary=std::move(brief);
         if(!detail.empty()) o.detail=std::move(detail);
-        if(!compileDetail(o)) warn(id,"Detail","公式无效，请使用已声明的科研计数和数值运算；无效公式显示为 —");
+        if(!compileDetail(o)) warn(id,"Detail","公式无效，请核对变量名称和数值运算；无效公式显示为 —");
         const auto precision=field(id,"Detail.Decimals");
         if(!precision.empty()) {
             int decimals=number(precision);

@@ -6,11 +6,11 @@ bool shot=false, done=false;
 // A second outpost is already on cooldown when the shared frame-120 save is made.
 void checkCooldown(int frame,bool load,HouseClass* house) {
     constexpr CellStruct secondSite{75,90}, station{73,90};
-    if(frame<20 || frame>440) return;
+    if(frame<20 || frame>448) return;
     if(frame==20 && !load) placeBuilding("ASGNDPOST",secondSite,house)->IronCurtain(600,house,false);
     auto post=outpost(secondSite);
     if(frame==50 && !load) rally(post,station);
-    if(frame!=96 && (frame<121 || frame>403) && frame!=440) return;
+    if(frame!=96 && (frame<121 || frame>403) && frame!=440 && frame!=448) return;
     auto nearby=[&](HouseClass* owner) -> UnitClass* {
         for(auto u:UnitClass::Array) {
             auto pos=u->GetMapCoords();
@@ -28,6 +28,13 @@ void checkCooldown(int frame,bool load,HouseClass* house) {
     if(frame>=121 && frame<404 && nearby(house)) check(false,"ground cooldown shortened after save");
     if(frame==440) {
         check(post && nearby(house),"pending ground cooldown survived save");
+        nearby(house)->UnInit();
+    }
+    if(frame==448) {
+        auto& slot=GroundGuards::slots.at(post->UniqueID);
+        const auto deadline=slot.readyFrame;
+        check(!slot.child && deadline>448 && post->SetOwningHouse(HouseClass::FindNeutral(),false) &&
+              slot.readyFrame==deadline && !slot.child,"capture preserves pending guard replacement");
         post->UnInit();
     }
 }

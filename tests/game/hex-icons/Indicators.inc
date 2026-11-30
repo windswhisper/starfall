@@ -1,11 +1,11 @@
 namespace {
 void testIndicators() {
     namespace I=ActiveHUD::Indicator;
-    auto ring=I::texture("","sfindicator_ring.png",111);
-    auto target=I::texture("","sfindicator_target.png",112);
-    auto arrow=I::texture("","sfindicator_arrow.png",113);
+    auto ring=I::texture("",Slot::Ring);
+    auto target=I::texture("",Slot::Target);
+    auto arrow=I::texture("",Slot::Arrow);
     check(ring->content.Width>0 && target->content.Width>0 && arrow->content.Width>0,"indicator PNG resources decoded");
-    check(I::texture("missing-indicator.png","sfindicator_ring.png",111)==ring,"indicator missing PNG falls back");
+    check(I::texture("missing-indicator.png",Slot::Ring)==ring,"indicator missing PNG falls back");
     auto view=DSurface::ViewBounds;
     auto surface=DSurface::Composite;
     const int bg=color(18,30,37);

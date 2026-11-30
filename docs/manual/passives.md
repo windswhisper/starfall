@@ -148,6 +148,25 @@ Trigger=OnPassiveGained
 ; This passive becomes newly available on the holder.
 ; None.
 
+Trigger=OnEnter
+; A unit boards a transport, garrisons a building, enters a tank bunker, or is admitted to an absorber. Self is the entrant, Target is its host.
+
+Trigger=OnUnitEntered
+; The host accepts a unit. Self is the host and Target is the entrant. Each completed entry queues OnEnter first.
+
+Trigger=OnBuildingCaptured
+; An engineer captures the holder. Target is the engineer. House filters use the building's new owner.
+
+Trigger=OnBuildingInfiltrated
+; A spy successfully infiltrates the holder. Target is the infiltrator.
+
+Trigger=OnUnitRecycled
+; A grinder recycles an infantry unit or vehicle. Target is the recycled unit. Target.Cost remains available for rewards after removal.
+; Actions that require a living unit, such as Heal, can only affect a target that still exists.
+
+Trigger=OnPassengerEntered
+; A passenger joins the holder’s transport manifest. Self is the carrier and Target is the entering passenger.
+
 Trigger=OnPassengerConsumed
 ; Holder's direct passenger is consumed by Starfall's action.
 ; Consumed passenger's saved information.
@@ -221,7 +240,7 @@ Action.Amount=10
 
 Each action takes a fresh snapshot of direct members in engine order. A carried transport receives the action itself. Its own passengers are a separate group. An empty group contributes no success, and one successful member is enough for the action to succeed. Trigger chance, cooldown, filters and formula variables keep their ordinary event semantics. Actions that need a map position skip members in limbo. For `RunScript`, iterate `ctx.self:occupants()` in Lua. `Transform` with `LandFirst=yes` requires a single recipient.
 
-The positional actions are exactly `FireWeapon`, `DetonateWarhead`, `SpawnUnit`, `SpawnBuilding`, `SpawnCrate`, `SpawnPickup`, `RemovePickup`, `PlayAnim`, `PlaySound`, `ShakeScreen`, and `SpawnParticleSystem`. They accept `VictimLocation`; Lua can supply a point table as their `Target`. A missing/dead unit does not become a valid heal or transformation target merely because its old position is known.
+The positional actions are exactly `FireWeapon`, `DetonateWarhead`, `SpawnUnit`, `SpawnBuilding`, `SpawnTerrain`, `SpawnCrate`, `SpawnPickup`, `RemovePickup`, `PlayAnim`, `PlaySound`, `ShakeScreen`, and `SpawnParticleSystem`. They accept `VictimLocation`; Lua can supply a point table as their `Target`. A missing/dead unit does not become a valid heal or transformation target merely because its old position is known.
 
 ### Event pipeline and snapshots
 
@@ -276,6 +295,10 @@ Filter.TargetKind=(list)
 ; List: All,Infantry,Vehicle,Aircraft,Building,Other,None.
 ; Default: All
 
+Filter.EntryKind=(entry kind list)
+; OnEnter and OnUnitEntered accept Transport, Garrison, TankBunker and Absorb. Separate values with commas. Defaults to all four.
+; Absorb matches completed InfantryAbsorb and UnitAbsorb admissions.
+
 Filter.TargetTypes=(unit type ID list)
 ; Example: MTNK,HTNK. Match any listed rules ID at the time of the event.
 ; Omit for any type. A configured list excludes events with no unit counterpart.
@@ -296,6 +319,11 @@ Cooldown=(number)
 MaxTriggers=(number)
 ; Nonnegative successful-trigger cap; zero means unlimited.
 ; Default: 0
+
+RemoveOnMaxTriggers=(yes/no)
+; Remove this passive from its holder after the final successful trigger. Requires a positive MaxTriggers to take effect.
+; Already scheduled results continue. A fresh acquisition starts at zero. Linked copies supplied by a parent passive retain their removal protection.
+; Default: no
 
 Interval=(number)
 ; Positive frames, required only for OnInterval; invalid on other triggers.
@@ -804,9 +832,13 @@ Action=RemoveAttachedUnit
 ; Optional Action.Target, Action.Slot, Action.UnitType, Action.Count.
 ; Silently remove matching children of the selected parent. See Removing attached units.
 
+Action=DetachUnit
+; Optional Action.Target, Action.Slot, Action.UnitType, Action.Count.
+; Release matching children alive on nearby traversable ground.
+
 Action=AttachUnit
-; Action.UnitType, placement and inheritance fields below.
-; Create and mount one child on a live unit or building. See Attached units.
+; Action.UnitType or Action.Child, plus the placement and inheritance fields below.
+; Mount one new or existing child on a live unit or building. See Attached units.
 
 Action=SpawnBuilding
 ; Action.BuildingType; optional Action.Owner=Self, Action.SearchRadius=3.
@@ -938,6 +970,31 @@ Maximum-health increases also add the increase to current health; decreases only
 
 `Action.Owner` accepts `Self,Attacker,Victim,Neutral,Player1,Player2,Player3,Player4,Player5,Player6,Player7,Player8`. Player numbers refer to starting positions. The `Owner` target/owner alias belongs to sequence contexts, not arbitrary ordinary passives.
 
+### Scenario-wide variables
+
+Declare signed 32-bit integer initial values in `[Starfall.GlobalVariables]`. Names are case-insensitive and accept 1–127 ASCII letters, digits or underscores. All players share the current value. Map declarations override matching names. Each new scenario starts from the initial values and saved games restore progress.
+
+```ini
+[Starfall.GlobalVariables]
+Wave=1
+
+[AdvanceWave]
+Trigger=OnDeploy
+Action=ChangeGlobalVariable
+Action.Variable=Wave
+Action.Amount=1
+```
+
+Use `$(Global.Wave)` in formulas, including research stage conditions and tooltip text. `ChangeGlobalVariable` adds a signed amount with saturation. `SetGlobalVariable` assigns the amount directly. Both accept integer literals or formulas, including zero. Formula values truncate toward zero. An invalid calculation leaves the variable unchanged.
+
+### Per-player variables
+
+Declare initial values in `[Starfall.PlayerVariables]`, for example `Kills=0`. Each house starts from that value and changes its own copy. Map declarations can override initial values. Player and global variables may use the same name.
+
+Use `$(Player.Kills)` in formulas. Event actions use the event house, continuous effects use the unit's owner, and research descriptions and stages use the corresponding house. Without a house, reading a player variable makes that calculation fail and writes are skipped.
+
+`ChangePlayerVariable` adds to the value and `SetPlayerVariable` assigns it. Both use `Action.Variable` and `Action.Amount` with the same signed integer and formula rules as global variables. Each player's value survives save/load.
+
 ### Changing a research counter
 
 ```ini
@@ -956,7 +1013,7 @@ See [custom ground pickups](miscellaneous.md#custom-ground-pickups).
 
 ### Attached units
 
-`AttachUnit` creates one real infantry or vehicle as a child on a live infantry unit, vehicle, aircraft or building on the map. Each successful activation installs one child. Attachments cannot host further children. Use the same installer for different parent types.
+`AttachUnit` installs one new or existing infantry unit or vehicle on a live infantry unit, vehicle, aircraft or building on the map. Each successful activation installs one child. Attachments cannot host further children. Use the same installer for different parent types.
 
 ```ini
 [Starfall.PassiveTypes]
@@ -985,7 +1042,10 @@ AttachNode.SternRight.FLH=-160,-96,120
 ```ini
 [MountActionID]
 Action.UnitType=(text or ID)
-; Required infantry or vehicle type ID.
+; Create a new infantry or vehicle. Specify exactly one of Action.UnitType and Action.Child.
+
+Action.Child=(Self, Target, Attacker, Victim or Sender)
+; Mount an existing same-owner infantry or vehicle, either on the ground or directly aboard the selected parent. Sender is only available for OnSignal.
 
 Action.Target=(target selector)
 ; Parent unit or building. Defaults to Self. Lua may supply a live unit handle.
@@ -1027,6 +1087,29 @@ The child follows its parent's position, rotation and ownership. It aims indepen
 
 The child keeps its native type passives. Only its direct parent can grant, remove or change its passives and stacks. Parent state inheritance shares eligible firepower, armor, fire rate, range, multishot, visual and projectile scale, tint, weapon-slot disabling, EMP and berserk effects. Conditions and formulas use the parent as the source. The same passive ID is evaluated once. Movement speed, power output, weapon replacement, attached animations and passive distribution stay with their original holder. Every attachment resists mind control. Damage immunity applies while either the parent or the child is immune, regardless of the exclusion list.
 
+### Mounting a passenger and releasing it
+
+A Battle Fortress configured to admit an MTNK can mount the original passenger on entry. Its health, veterancy and passives stay with the tank. A successful installation frees its transport space. If the slot is occupied, the next tank stays aboard. Units carrying passengers or their own mounts cannot become children.
+
+```ini
+[Starfall.PassiveTypes]
+0=BoardTank
+
+[BFRT]
+Starfall.Passives=BoardTank
+AttachSlots=TankBay
+AttachNode.TankBay.FLH=0,0,160
+
+[BoardTank]
+Trigger=OnPassengerEntered
+Filter.TargetTypes=MTNK
+Action=AttachUnit
+Action.Child=Target
+Action.Slot=Auto
+```
+
+Use `Action=DetachUnit` on the parent to release an installed unit alive. It accepts the same slot, type and count filters as `RemoveAttachedUnit`. It tries free traversable cells within three cells of the parent. A transported parent or unavailable landing site leaves the child installed. Zero successful releases stop the current ordered action list.
+
 ### Removing attached units
 
 `Action=RemoveAttachedUnit` selects the **parent** with `Action.Target` (default `Self`). It supports buildings and transported parents. Each successful removal releases the slot immediately, ignores the child's damage immunity and bypasses damage, death, kill and passenger-consumption events. The parent retains its own seat when transported.
@@ -1065,6 +1148,8 @@ Action.UnitType=E1
 ```
 
 ### Building creation
+
+Use `Action=SpawnTerrain` with a registered `Action.TerrainType` such as `TREE01` to place one terrain object. `Action.SearchRadius` defaults to 0 (exact cell). Set it to 1–32 to try the nearest available cell within that radius. Trees have no owner and do not populate `Spawned`.
 
 `SpawnBuilding` uses the target cell as the foundation's top-left anchor (not the building's center). `Action.Target` defaults to `Self`; it also accepts the usual positional recipients, including `VictimLocation`. Lua can pass `Target={x=60,y=62}` or `Target=ctx.point`. `Action.BuildingType` must name an existing standalone building type. Upgrade attachments (`PowersUpBuilding`), overlay walls (`ToOverlay`), and pavement (`ToTile`) are rejected; `Action.UnitType` and `Action.Destination` do not apply.
 
@@ -1394,7 +1479,7 @@ Comparisons bind less tightly than arithmetic and return 0 or 1. Chained compari
 | `Self.DestinationDistance` | Horizontal straight-line distance in cells to the holder’s current move destination at evaluation time. Unavailable without a valid movement order. |
 | `Self.Cost` | Holder type's base Cost, before country/factory/research discounts. |
 | `Self.Ammo` | Ammo count; unlimited ammo is `-1`. |
-| `Self.Passengers` | Direct passenger count. |
+| `Self.Passengers` | Direct passenger count. For an absorber, each infantry unit or vehicle currently inside counts as one. |
 | `Self.Rank` | Current rank: 0 rookie, 1 veteran, 2 elite. **WhileState only.** |
 | `Self.GattlingStage`, `Self.MaxGattlingStage` | **WhileState only.** Current weapon stage (1 through `WeaponStages`) and stage count. An uncharged Gattling starts at 1. Both values are 0 for units without configured Gattling stages. Reevaluated at each state tick, including while idle. |
 | `Owner.PowerOutput`, `Owner.PowerDrain`, `Owner.PowerSurplus` | Current owning house's total supply, total drain, and supply minus drain (may be negative). **WhileState only.** Recomputed with continuous states after native power-grid updates; no local-player data or RNG. |

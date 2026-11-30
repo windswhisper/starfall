@@ -159,6 +159,34 @@ Action.Amount=(非零有符号整数或公式)
 ; 必填；结果限制在 0–2147483647。
 ```
 
+### 修改玩家局部变量
+
+```ini
+[被动 ID 或结果节 ID]
+Action=(ChangePlayerVariable 或 SetPlayerVariable)
+; 对事件所属玩家的变量累加或赋值。
+
+Action.Variable=(变量名)
+; 必填，填写 [Starfall.PlayerVariables] 中声明的名称。
+
+Action.Amount=(有符号整数或公式)
+; 必填，允许 0 和负数。公式结果向零截断，累加超出 32 位有符号整数范围时取边界值。
+```
+
+### 修改全局变量
+
+```ini
+[被动 ID 或结果节 ID]
+Action=(ChangeGlobalVariable 或 SetGlobalVariable)
+; ChangeGlobalVariable 在当前值上加减；SetGlobalVariable 直接赋值。
+
+Action.Variable=(变量名)
+; 必填，填写 [Starfall.GlobalVariables] 中声明的名称，例如 Wave。
+
+Action.Amount=(有符号整数或公式)
+; 必填，可填 0 或负数。公式结果向零截断，累加超出 32 位有符号整数范围时取边界值。
+```
+
 ## 属性、等级与弹药
 
 这些结果改变单位属性累计值、等级或弹药。
@@ -364,21 +392,43 @@ Action.Owner=(所属方)
 ; 默认值：Self；Player 编号对应出生点。
 ```
 
+### 生成树木与地形对象
+
+```ini
+[被动 ID 或结果节 ID]
+Action=SpawnTerrain
+; 在目标格放置一个地形对象。
+
+Action.TerrainType=(地形对象 ID)
+; 必填，例如 TREE01。
+
+Action.SearchRadius=(整数格数)
+; 目标格不可用时，在圆形范围内选最近的可用格。
+; 默认值：0，仅尝试目标格；范围：0–32。
+```
+
 ### 挂载子单位
 
 ```ini
 [挂载结果节 ID]
 Action=AttachUnit
-; 创建一个挂载子单位。
+; 挂载一个新建或现有的子单位。
 
 Action.UnitType=(步兵或载具类型 ID)
-; 指定子单位类型；必填。
+; 创建该类型的子单位。与 Action.Child 二选一。
+
+Action.Child=(Self、Target、Attacker、Victim 或 Sender)
+; 挂载一个现有的同所属方步兵或载具。Sender 仅用于 OnSignal。
 
 Action.Target=(目标名称)
 ; 作为母体的单位或建筑；默认值：Self。
 
 ```
 具体参数和说明详见[挂载子单位](attachments.md)。
+
+### 卸下挂载单位
+
+`Action=DetachUnit` 将指定槽位或类型的子单位放回母体附近地面，参数见[卸下挂载单位](attachments.md#卸下挂载单位)。
 
 ### 移除挂载单位
 

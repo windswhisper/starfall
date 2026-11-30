@@ -438,6 +438,13 @@ DEFINE_HOOK(0x7441B0,SF_ForceMoveOccupation,5) {
     return ForceMove::unreserved(R->ECX<AbstractClass*>())?0x74420B:0;
 }
 
+// UnitClass::Explode is about to copy its animation's Z from ECX to a local coordinate.
+DEFINE_HOOK(0x73873B,SF_ForceMoveVehicleExplosion,5) {
+    if(const auto motion=ForceMove::find(R->ESI<UnitClass*>()))
+        R->ECX(R->ECX<int>()+motion->lift());
+    return 0;
+}
+
 // DrawIt takes a screen point by reference. Keep the native position grounded.
 DEFINE_HOOK_AGAIN(0x518F90,SF_ForceMoveDraw,7)
 DEFINE_HOOK(0x73CEC0,SF_ForceMoveDraw,5) {

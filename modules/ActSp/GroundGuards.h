@@ -21,5 +21,6 @@ struct Config {
 };
 bool anyConfigured();
 const Config* config(BuildingClass* building);
+void ownerChanged(BuildingClass* post);
 void forget(DWORD postId);
 }

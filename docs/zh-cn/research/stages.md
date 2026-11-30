@@ -12,7 +12,7 @@ Stages=(阶段 ID 列表)
 
 [阶段 ID]
 Condition.Formula=(科研公式)
-; 非零时完成该阶段，公式可读取已声明的科研计数器。
+; 非零时完成该阶段，公式可读取科研计数器、羁绊数量、全局变量和玩家局部变量。
 ; 例如：$(Research.SomeTask.Count>100)
 
 Effect=(科研结果名称)

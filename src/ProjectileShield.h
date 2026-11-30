@@ -28,6 +28,7 @@ struct Hit {
     double fraction=1;
     double multiplier=1;
 };
+bool bypassesShield(WeaponTypeClass* weapon);
 Hit first(BulletClass* bullet,const CoordStruct& from,const CoordStruct& to);
 CoordStruct beamEnd(TechnoClass* firer,WeaponTypeClass* weapon,const CoordStruct& from,const CoordStruct& to,HouseClass* owner=nullptr);
 void intercept(BulletClass* bullet,const Hit& hit,bool directOnly=false,bool contactAnimation=true);

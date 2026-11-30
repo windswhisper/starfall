@@ -88,6 +88,12 @@ class HealthFormula {
             const auto len=input.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.");
             const auto name=input.substr(0,len);
             input.remove_prefix(name.size());
+            if(name.starts_with("global.") || name.starts_with("player.")) {
+                auto id=name.substr(7);
+                if(id.empty() || id.size()>127 || id.find('.')!=id.npos) return false;
+                counters.emplace_back((name.starts_with("player.")?"!":"@")+std::string(id));
+                return emit(Op::ResearchCounter,static_cast<double>(counters.size()-1));
+            }
             if(name.starts_with("bond.") && name.ends_with(".count") && name.size()>11) {
                 const auto id=name.substr(5,name.size()-11);
                 if(id.find('.')!=id.npos) return false;
@@ -191,9 +197,11 @@ public:
         for(size_t pc=0;pc<code.size();) {
             auto ins=code[pc++];
             switch(ins.op) {
-                case Op::ResearchCounter:
-                    if(!readCounter || house<0) {if(missing) *missing=true;return {};}
-                    stack[used++]=readCounter(house,counters[static_cast<size_t>(ins.number)]);break;
+                case Op::ResearchCounter: {
+                    const auto& key=counters[static_cast<size_t>(ins.number)];
+                    if(!readCounter || (house<0 && !key.starts_with('@'))) {if(missing) *missing=true;return {};}
+                    stack[used++]=readCounter(house,key);break;
+                }
                 case Op::Literal: stack[used++]=ins.number; break;
                 case Op::SelfRank:
                     if(!live) {if(missing) *missing=true;return {};}

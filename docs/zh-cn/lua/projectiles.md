@@ -28,6 +28,7 @@ ProjectileScript.Life=(整数帧)
 | `p:heightAboveGround()` | 当前相对地面的高度，单位为格。 |
 | `p:target()`、`p:targetPoint()` | 存活地图目标句柄及三维瞄准点；失去目标后保留最后瞄准点。目标句柄支持 `id`、`alive`、`position` 和 `type`。 |
 | `p:firer()` | 存活的原始开火者句柄，否则为 `nil`。 |
+| `p:randomInt(min, max)` | 使用同步随机数从闭区间取整数；参数须为有序的 32 位有符号整数。 |
 | `p:groundPoint(point)` | 返回指定位置的地面或桥面坐标；省略时使用当前位置。 |
 | `p:nearbyUnits(point, radius, filter)` | 查询附近单位；半径 0–128 格，结果按对象 ID 排序。 |
 | `p:setVelocity(x, y, z)` | 从当前帧开始修改持续速度。 |

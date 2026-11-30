@@ -231,11 +231,4 @@ bool Research::claimFree(RewardId id,int house,int option) {
     return true;
 }
 
-DEFINE_HOOK(0x519F84, SF_EngineerResearchBuilding, 6) {
-    BuildingResearch::authorizeBuildingReward(R->ESI<InfantryClass*>(),R->EDI<BuildingClass*>(),Research::BuildingRewardSource::Engineer);
-    return 0;
-}
-DEFINE_HOOK(0x51A002, SF_SpyResearchBuilding, 6) {
-    BuildingResearch::authorizeBuildingReward(R->ESI<InfantryClass*>(),R->EDI<BuildingClass*>(),Research::BuildingRewardSource::Spy);
-    return 0;
-}
+

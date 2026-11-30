@@ -243,7 +243,7 @@ Drone.GroundRespawnDelay=300
 Drone.GuardRange=5
 ```
 
-Use `Drone.GroundUnit=E1` to dispatch a GI. Once assigned a guard cell, the building dispatches its guard from a passable empty cell next to its foundation. It waits if all exits are blocked. The guard uses its own pathfinding and weapons. `Drone.GroundRespawnDelay` is measured in game frames and defaults to `300` (`0..1000000`). On capture, the previous owner keeps the old guard and the new owner gets a replacement after the delay. If the building is sold or destroyed, a surviving guard becomes an ordinary unit. The guard assignment and replacement timer survive save/load. [Ground outpost example](../../examples/GrizzlyGroundOutpost/README.md)
+Use `Drone.GroundUnit=E1` to dispatch a GI. Once assigned a guard cell, the building dispatches its guard from a passable empty cell next to its foundation. It waits if all exits are blocked. The guard uses its own pathfinding and weapons. `Drone.GroundRespawnDelay` is measured in game frames and defaults to `300` (`0..1000000`). When the building changes owner, its existing ground guard transfers with it. A pending replacement retains its remaining delay. If the building is sold or destroyed, a surviving guard becomes an ordinary unit. The guard assignment and replacement timer survive save/load. [Ground outpost example](../../examples/GrizzlyGroundOutpost/README.md)
 
 #### Parking a ground vehicle at its building
 
@@ -285,7 +285,7 @@ BetterGarrison.RangeBonus=2
 BetterGarrison.FireRateMultiplier=1.25
 ```
 
-Occupants use their transport weapons according to `OpenTransportWeapon` and `FireInTransport` and reload independently. The longest-serving current occupant's weapon determines which targets can be ordered. Each occupant prioritizes the ordered target when able and otherwise acquires eligible hostile targets. Click an eligible neutral object to attack it manually. Hold Ctrl and left-click eligible empty ground to force-fire. The pointer shows a stationary attack when a garrison can fire at the target. Range is measured from the building's center, and projectiles launch from the assigned garrison ports.
+Occupants use their transport weapons according to `OpenTransportWeapon` and `FireInTransport` and reload independently. The longest-serving current occupant's weapon determines which targets can be ordered. Each occupant prioritizes the ordered target when able and otherwise acquires eligible hostile targets. Click an eligible neutral object to attack it manually. Hold Ctrl and left-click eligible empty ground to force-fire. The pointer shows a stationary attack when a garrison can fire at the target. Range is measured from the building's center, and projectiles launch from the assigned garrison ports. Giving the building a Stop order interrupts every occupant’s current attack, including bursts and force-fire on the ground. Occupants retain their reload progress and can reacquire targets on a subsequent guard scan.
 
 ```ini
 [General]
@@ -408,6 +408,7 @@ Configure an ordinary building, wall segment or post in its own building type se
 ProjectileBlocker.Enabled=yes
 ProjectileBlocker.Height=4
 ProjectileBlocker.BlockAllied=no
+ProjectileBlocker.BlockInviso=yes
 ```
 
 ```ini
@@ -424,9 +425,13 @@ ProjectileBlocker.BlockAllied=(boolean)
 ; Enables interception of the owner's and allies' rounds. The firing building can always shoot out.
 ; Default: no
 
+ProjectileBlocker.BlockInviso=(boolean)
+; Checks instantaneous projectiles along the line from the firing origin to impact.
+; Default: no. Requires ProjectileBlocker.Enabled=yes.
+
 ```
 
-A shooter can aim at a unit behind cover. A low shot strikes the first blocking face. A high arc clears the roof, and a descending missile can hit the roof. The original warhead detonates at the contact point with the building as its target. Its armor, damage and splash rules still apply. Instant projectiles, lasers and electric bolts bypass this collision check.
+A shooter can aim at a unit behind cover. A low shot strikes the first blocking face. A high arc clears the roof, and a descending missile can hit the roof. The original warhead detonates at the contact point with the building as its target. Its armor, damage and splash rules still apply. With `BlockInviso=yes`, ordinary lasers, electric bolts and radiation beams using an Inviso projectile end at the contact point. The nearest building or spherical shield intercepts the shot. Disk lasers, railguns, magnetic beams, temporal beams and sonic weapons keep their usual behavior.
 
 On an entity wall with interception enabled, omitting both wall flags permits aiming past that segment. An explicit `EntityWall.BlocksProjectiles=yes` or `EntityWall.HighWall=yes` still applies its targeting restriction before firing. Once a shot is in flight, that segment uses its configured height and allegiance filter. Ordinary terrain, other walls and weapon restrictions still apply.
 
@@ -455,6 +460,7 @@ The module returns a table with any of `onLaunch(p)`, `onTick(p)` and `onTravel(
 | `p:heightAboveGround()` | Local height in cells. |
 | `p:target()`, `p:targetPoint()` | Live on-map target unit handle (supports `id/alive/position/type`) or nil; 3D aim point for a unit or ground shot. Losing the unit retains its last known aim point. |
 | `p:firer()` | Original shooter handle while alive, otherwise `nil`. The firing house remains available to projectile actions after the shooter is lost. |
+| `p:randomInt(min, max)` | Draw a synchronized integer from an inclusive range of signed 32-bit integers. |
 | `p:groundPoint(point)` | Returns `{x,y,z}` on the terrain or bridge deck at fractional X/Y. Omit the point to project the current position. |
 | `p:nearbyUnits(point,radius,filter)` | Horizontal radius in cells (0–128), live on-map units sorted by object ID. Accepts `houses`, `types`, `visibleOnly` and `includeSelf` as in `ctx:nearbyUnits`. Here `includeSelf` includes the shooter. House relations use the firing house. |
 | `p:action(name,fields)` | Execute one of the five actions below. Returns a success boolean. |

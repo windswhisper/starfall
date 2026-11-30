@@ -13,6 +13,38 @@
 See [Passive visual fields](passives.md#passive-visual-fields) in the passive guide.
 
 
+### Shared and faction UI textures
+
+Set shared artwork in `[Starfall.UI]`. Override any individual field in `[Starfall.UI.<SideID>]`, using the ID from the native `[Sides]` list. The viewer's side determines the skin, including when inspecting another player's research in diplomacy. An omitted or unreadable faction image falls back to the shared image, then to the built-in artwork. An explicit project icon, skill icon or skill targeting texture takes precedence when it loads.
+
+| Field | Artwork |
+| --- | --- |
+| `Active.ButtonFrame` | 64×64 active skill frame. Keep the 44×44 icon opening transparent. |
+| `Active.DefaultIcon` | Fallback active skill icon. |
+| `Research.Button` | Research button face beneath the progress border. |
+| `Research.Card` | Background stretched to each card under its icon and text. |
+| `Research.DefaultIcon` | Fallback research icon on cards, badges, diplomacy rows and bond tooltips. |
+| `Active.Indicator.Ring` | Area targeting ring. |
+| `Active.Indicator.Target` | Target reticle. |
+| `Active.Indicator.Arrow` | Directional targeting arrow. |
+
+All eight fields accept loose PNG files with alpha or engine-loadable PCX files with magenta transparency.
+
+```ini
+[Starfall.UI]
+Active.ButtonFrame=skill_frame.png
+Research.Card=research_card.png
+
+[Starfall.UI.GDI]
+Research.Card=allied_card.png
+
+[Starfall.UI.Nod]
+Research.Card=soviet_card.png
+
+[Starfall.UI.ThirdSide]
+Research.Card=yuri_card.png
+```
+
 ### Icons, text, and audio
 
 Research and active icons accept PNG and engine-loadable PCX. PNG transparency is supported; invalid/missing resources use the appropriate built-in fallback. Research rarity colors: Common preserves original colors, Rare uses blue/purple, Epic gold, Insane red. Keep UI resource names separate from animation IDs.

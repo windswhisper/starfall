@@ -33,12 +33,12 @@ Vec screen(CoordStruct p) {
     auto point=project(p);
     return {static_cast<double>(point.X),static_cast<double>(point.Y)};
 }
-std::shared_ptr<const PngImage> texture(const std::string& custom,const char* fallback,int resource) {
+std::shared_ptr<const PngImage> texture(const std::string& custom,Slot fallback) {
     if(!custom.empty()) {
         auto image=imageFor(custom,0,std::nullopt,true);
         if(!image->pixels.empty() && image->content.Width>0) return image;
     }
-    return imageFor(fallback,resource,std::nullopt,true);
+    return skinImage(fallback);
 }
 struct Region {double x,y,w,h;};
 Region content(const PngImage& image) {
@@ -111,7 +111,7 @@ bool paint(const PngImage& image,Region src,Vec origin,Vec u,Vec v,bool valid,in
 }
 bool marker(CoordStruct center,int radius,const std::string& custom,bool area,bool valid,int opacity,
             ULONGLONG milliseconds=GetTickCount64()) {
-    auto image=texture(custom,area?"sfindicator_ring.png":"sfindicator_target.png",area?111:112);
+    auto image=texture(custom,area?Slot::Ring:Slot::Target);
     double angle=area?rotation(milliseconds):0;
     double diameter=radius*2.0*(area?1:reticleScale(milliseconds));
     double sine=std::sin(angle),cosine=std::cos(angle);
@@ -132,7 +132,7 @@ ArrowSlices slices(double length,double width,Region src,int headPercent,int tai
 bool direction(CoordStruct from,CoordStruct to,const ActiveSkills::Spec& spec,bool valid) {
     double dx=static_cast<double>(to.X)-from.X,dy=static_cast<double>(to.Y)-from.Y,length=std::hypot(dx,dy);
     if(length<1) return false;
-    auto image=texture(spec.arrowTexture,"sfindicator_arrow.png",113);
+    auto image=texture(spec.arrowTexture,Slot::Arrow);
     auto src=content(*image);if(src.w<=0 || src.h<=0) return false;
     double width=spec.arrowWidth*Unsorted::LeptonsPerCell;
     auto parts=slices(length,width,src,spec.arrowHead,spec.arrowTail);

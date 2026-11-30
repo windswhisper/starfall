@@ -99,8 +99,46 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
         check(unitStacks(fresh,"fieldlogisticsbonus")==2 && std::abs(fresh->SpeedMultiplier-1.2)<0.00001 &&
             eventSnapshot("onkill",fresh,victim,fresh,victim,0).stackSnapshot["fieldlogisticsbonus"]==2 &&
             unitStacks(victim,"fieldlogisticsbonus")==0,"repeat passive stacks reach reinforcements and event snapshots");
+        check(skills.contains("advancewave") && !skills.contains("missingwave") &&
+            Research::describe(13,h)==L"Wave -2","global declaration and unknown reference validation");
+        check(get("wavereward") && Research::grantNamed(f,foe->Type->ID,"wavereward")>=0,"both houses own global stage");
+        auto cashA=house->Available_Money(),cashB=foe->Available_Money();
+        Objects live;live.emplace(tanks[0]->UniqueID,tanks[0]);
+        Event globalEvent=eventSnapshot("ondeploy",tanks[0],nullptr,nullptr,nullptr,0);
+        TechnoClass* contributor=tanks[0];
+        check(applyResults(skills.at("advancewave"),globalEvent,contributor,live) &&
+            Research::describe(13,h)==L"Wave 4" && Research::describe(13,f)==L"Wave 4" &&
+            house->Available_Money()==cashA+7 && foe->Available_Money()==cashB+7,"global actions share live value and trigger both stages");
+        check(get("localwavereward") && Research::grantNamed(f,foe->Type->ID,"localwavereward")>=0 &&
+            Research::describe(14,h)==L"Personal -5" && Research::describe(14,f)==L"Personal -5","map initializes player variables independently");
+        cashA=house->Available_Money();cashB=foe->Available_Money();
+        check(skills.contains("localwave") && applyResults(skills.at("localwave"),globalEvent,contributor,live) &&
+            Research::describe(14,h)==L"Personal 1" && Research::describe(14,f)==L"Personal -5" &&
+            Research::describe(13,h)==L"Wave 4" && house->Available_Money()==cashA+19 && foe->Available_Money()==cashB,
+            "player actions affect only acting house and its stage");
+        check(Research::writePlayerVariable(f,"wave",-7,true),"second player stores a separate negative value");
         check(ScenarioClass::SaveGame("Saved Games\\ResearchCounter.sav",L"Research counter"),"saved");
     } else {
+        check(Research::describe(13,f)==L"Wave 4" && Research::counter(-1,"@reservestock")==-8,"shared global survives reload");
+        Objects live;
+        Event noOwner{};noOwner.owner=-1;
+        auto set=[&](const char* amount) {
+            ScriptFields fields{{"action","setglobalvariable"},{"action.variable","wave"},{"action.amount",amount}};
+            Skill step{};step.id="globaltest";step.trigger="onmaptrigger";
+            return readAction(step,step.id,&fields) && apply(step.actions.front(),noOwner,nullptr,live,0);
+        };
+        check(!set("$(1/0)") && Research::describe(13,h)==L"Wave 4" &&
+            set("$(0-Global.Wave)") && Research::describe(13,f)==L"Wave -4" &&
+            set("0") && Research::describe(13,h)==L"Wave 0","ownerless formulas and explicit zero work without overwriting on failure");
+        check(Research::describe(14,h)==L"Personal 1" && Research::describe(14,f)==L"Personal -7",
+            "separate player values survive reload");
+        ScriptFields fields{{"action","setplayervariable"},{"action.variable","wave"},{"action.amount","0"}};
+        Skill local{};local.id="personalreset";local.trigger="onmaptrigger";
+        check(readAction(local,local.id,&fields) && !apply(local.actions.front(),noOwner,nullptr,live,0) &&
+            !set("$(Player.Wave)") && Research::describe(13,h)==L"Wave 0","ownerless player variable reads and writes fail");
+        noOwner.owner=f;
+        check(apply(local.actions.front(),noOwner,nullptr,live,0) && Research::describe(14,f)==L"Personal 0" &&
+            Research::describe(14,h)==L"Personal 1","zero assignment uses event house without a unit");
         check(Research::acquisitionCount(h,"fieldlogistics")==2 && unitStacks(tanks[0],"fieldlogisticsbonus")==2 &&
             get("fieldlogistics") && unitStacks(tanks[0],"fieldlogisticsbonus")==3,"repeat stacks survive save and advance again");
         check(Research::counter(h,key)==100 && Research::counter(f,reserve)==7 &&

@@ -41,13 +41,8 @@ void readDefinitions() {
         }
         if(type=="autoenter") {
             auto kinds=split(read(id,"AutoEnter.Kinds","Transport,Garrison,TankBunker"));
-            for(const auto& k:kinds) {
-                if(k=="transport") def.enterKinds|=CommandBarOrders::Transport;
-                else if(k=="garrison") def.enterKinds|=CommandBarOrders::Garrison;
-                else if(k=="tankbunker") def.enterKinds|=CommandBarOrders::TankBunker;
-                else {def.enterKinds=0;break;}
-            }
-            if(!def.enterKinds) {invalidField(id,"AutoEnter.Kinds requires Transport, Garrison or TankBunker");continue;}
+            def.enterKinds=CommandBarOrders::parseEntryKinds(kinds);
+            if(!def.enterKinds || (def.enterKinds&CommandBarOrders::Absorb)) {invalidField(id,"AutoEnter.Kinds requires Transport, Garrison or TankBunker");continue;}
         } else {
             if(read(id,"AreaAttack.Select","Random")!="random") {invalidField(id,"AreaAttack.Select requires Random");continue;}
             def.houses=split(read(id,"AreaAttack.Houses","Enemies"));

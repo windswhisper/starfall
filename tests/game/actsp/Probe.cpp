@@ -1,5 +1,6 @@
 #include "../../../src/Starfall.cpp"
 #include <MouseClass.h>
+#include <CommandClass.h>
 #include <WWKeyboardClass.h>
 #include "../../../modules/ActSp/GroundGuards.h"
 

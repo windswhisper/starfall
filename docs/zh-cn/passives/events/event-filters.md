@@ -19,6 +19,10 @@ Filter.TargetTypes=(单位类型 ID 列表)
 ; 省略时不限类型。填写后，没有单位对方的事件不计数。
 ; 与 Filter.TargetHouse、Filter.TargetKind 同时生效。
 
+Filter.EntryKind=(进入方式列表)
+; 用于 OnEnter、OnUnitEntered。可选 Transport（登车）、Garrison（步兵驻军）、TankBunker（坦克入堡）、Absorb（反应炉收容）。
+; 英文逗号分隔，省略时四种方式均可触发。Absorb 包括 InfantryAbsorb 收容步兵和 UnitAbsorb 收容载具。
+
 Condition.Count=(正整数)
 ; 每个单位分别累计合格事件，达到次数后重置并判定概率。
 ; 默认值：1
@@ -34,6 +38,10 @@ Cooldown=(非负整数帧)
 MaxTriggers=(非负整数)
 ; 成功触发次数上限；0 表示不限。
 ; 默认值：0
+
+RemoveOnMaxTriggers=(yes/no)
+; 达到 MaxTriggers 后，从持有者身上移除本被动。已排入延时的后续结果继续执行。重新获得时从 0 次开始。
+; 默认值：no。MaxTriggers=0 时无效；父被动持续提供的关联被动受移除保护。
 
 Condition.Formula=(公式)
 ; 公式结果非零时条件成立。例如 $(Event.Damage >= 20) 表示单次伤害至少 20 点。

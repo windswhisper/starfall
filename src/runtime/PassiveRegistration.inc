@@ -251,11 +251,32 @@ void readWeaponScripts() {
         }
     }
 }
+template<class Registry>
+void readVariableDeclarations(const string& variablesSection,Registry& current) {
+    Registry variables;
+    for(const auto& name:sectionKeys(variablesSection)) {
+        auto raw=read(variablesSection,name.c_str());
+        auto text=std::string_view(raw);
+        if(text.starts_with('+')) text.remove_prefix(1);
+        int value=0;
+        auto parsed=std::from_chars(text.data(),text.data()+text.size(),value);
+        if(!GlobalVariables::validName(name) || parsed.ec!=std::errc{} || parsed.ptr!=text.data()+text.size() || raw.starts_with("+-")) {
+            invalidField(variablesSection,name+"="+raw+" (expected a variable name and signed integer)");
+            continue;
+        }
+        auto saved=current.extract(name);
+        if(saved.empty()) variables.try_emplace(name,value);
+        else variables.insert(std::move(saved));
+    }
+    current.swap(variables);
+}
 void loadPassiveDefinitions() {
     installRangeGetter<UnitClass>();installRangeGetter<InfantryClass>();
     ForceMove::installTargeting();
     installRangeGetter<AircraftClass>();installRangeGetter<BuildingClass>();
     indexRulesSections();
+    readVariableDeclarations("Starfall.GlobalVariables",GlobalVariables::values);
+    readVariableDeclarations("Starfall.PlayerVariables",PlayerVariables::variables);
     readPercentLimits();
     std::set<string> ids;
     auto addPassive=[&](const string& id) {
@@ -273,6 +294,7 @@ void loadPassiveDefinitions() {
         }
         for(const auto& id:standalonePassiveIds(registry)) addPassive(id);
     }
+    for(const auto& id:mapPassiveIds(registry)) addPassive(id);
     const string pickupRegistry="Starfall.PickupTypes";
     for(const auto& key:sectionKeys(pickupRegistry)) {
         auto id=read(pickupRegistry,key.c_str());
@@ -308,6 +330,9 @@ void loadPassiveDefinitions() {
         s.cooldown=number(read(id,"Cooldown",active && includes({"jumpto","ejectpassengers"},read(id,"Action"))?"120":"0"));
         s.chance=number(read(id,"Chance","100%"),true);
         s.maxTriggers=number(read(id,"MaxTriggers","0"));
+        auto removeOnLimit=read(id,"RemoveOnMaxTriggers","no");
+        if(removeOnLimit!="yes" && removeOnLimit!="no") {invalidField(id,"RemoveOnMaxTriggers="+removeOnLimit);continue;}
+        s.removeOnMaxTriggers=removeOnLimit=="yes";
         auto interval=read(id,"Interval");
         if(s.trigger=="oninterval" || !interval.empty()) {
             s.interval=number(interval);
@@ -341,7 +366,7 @@ void loadPassiveDefinitions() {
                 if(invalid) invalidField(id,string(key)+"="+read(id,key));
             continue;
         }
-        if(!includes({"onkill","ondealdamage","ontakedamage","onbeforedealdamage","onbeforetakedamage","ondeath","onfire","onbeforefire","onmoveorder","onattackorder","ondeploy","onpromote","onpromoteveteran","onpromoteelite","oninterval","onpassivegained","onbuilt","onbuildingupgrade","onpassengerconsumed","onsignal","oncast"},s.trigger)) {
+        if(!includes({"onkill","ondealdamage","ontakedamage","onbeforedealdamage","onbeforetakedamage","ondeath","onfire","onbeforefire","onmoveorder","onattackorder","ondeploy","onpromote","onpromoteveteran","onpromoteelite","oninterval","onpassivegained","onbuilt","onbuildingupgrade","onpassengerconsumed","onpassengerentered","onenter","onunitentered","onbuildingcaptured","onbuildinginfiltrated","onunitrecycled","onsignal","oncast"},s.trigger)) {
             invalidField(id,"Trigger="+s.trigger);continue;
         }
         if(s.trigger=="onsignal" && (s.signal.empty() || s.signal.size()>127)) {invalidField(id,"Signal");continue;}
@@ -425,6 +450,12 @@ void loadPassiveDefinitions() {
         saveSkill();
         anyPassiveVisuals|=s.anim || s.tint.has_value();
         anyIntervals|=s.trigger=="oninterval";
+        anyBoardEvents|=s.trigger=="onpassengerentered";
+        if(s.trigger=="onenter") interactionEvents.entrant|=s.entryKinds;
+        if(s.trigger=="onunitentered") interactionEvents.host|=s.entryKinds;
+        interactionEvents.capture|=s.trigger=="onbuildingcaptured";
+        interactionEvents.infiltrate|=s.trigger=="onbuildinginfiltrated";
+        interactionEvents.recycle|=s.trigger=="onunitrecycled";
         anyMoveOrders|=s.trigger=="onmoveorder";
         anyAttackOrders|=s.trigger=="onattackorder";
         observePromotions|=s.trigger=="onpromote" || s.trigger=="onpromoteveteran" || s.trigger=="onpromoteelite";

@@ -2,8 +2,7 @@
 #include <BuildingClass.h>
 #include <HouseClass.h>
 #include <MapClass.h>
-#include <algorithm>
-#include <vector>
+#include "SpawnSite.h"
 
 // Shared by INI results, Lua actions and superweapon sequences.
 namespace BuildingSpawn {
@@ -54,22 +53,6 @@ bool createAt(BuildingTypeClass* type,HouseClass* owner,CellStruct anchor) {
 }
 bool create(BuildingTypeClass* type,HouseClass* owner,const CoordStruct& location,int radius) {
     if(!supported(type) || !owner || owner->Defeated || owner->IsObserver() || radius<0 || radius>32) return false;
-    auto& map=MapClass::Instance;
-    const auto center=CellClass::Coord2Cell(location);
-    if(center.X<0 || center.Y<0 || center.X>=512 || center.Y>=512 || !map.IsWithinUsableArea(center,false)) return false;
-    std::vector<CellStruct> offsets;
-    for(int y=-radius;y<=radius;++y) for(int x=-radius;x<=radius;++x)
-        if(x*x+y*y<=radius*radius) offsets.push_back({static_cast<short>(x),static_cast<short>(y)});
-    // Nearest anchor first; ties use Y, then X. No local UI state or RNG is used
-    // to choose a site, so peers resolve simultaneous results identically.
-    std::sort(offsets.begin(),offsets.end(),[](CellStruct a,CellStruct b) {
-        const int da=a.X*a.X+a.Y*a.Y,db=b.X*b.X+b.Y*b.Y;
-        return da!=db?da<db:a.Y!=b.Y?a.Y<b.Y:a.X<b.X;
-    });
-    for(auto offset:offsets) {
-        CellStruct anchor{static_cast<short>(center.X+offset.X),static_cast<short>(center.Y+offset.Y)};
-        if(createAt(type,owner,anchor)) return true;
-    }
-    return false;
+    return SpawnSite::find(location,radius,[&](CellStruct anchor){return createAt(type,owner,anchor);});
 }
 }

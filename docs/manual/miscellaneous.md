@@ -56,12 +56,23 @@ Starfall.Actions=(list)
 Starfall.Target=(Point)
 ; Point only; default point behavior.
 
+SW.RequiresHouse=(none, owner, allies, team, enemies, others, all)
+; Restricts the owner of an object in the selected cell. Default none (unrestricted).
+SW.RequiresTarget=(none, land, water, empty, infantry, units, buildings, all)
+; Restricts the selected cell's terrain and contents. Default none (unrestricted).
+SW.AffectsHouse=(none, owner, allies, team, enemies, others, all)
+; Eligible recipients of unit-targeted results. Default all. None excludes every house.
+SW.AffectsTarget=(none, land, water, empty, infantry, units, buildings, all)
+; Eligible terrain and object classes for unit-targeted results. Default all. None imposes no restriction.
+
 RechargeTime=(number)
 ; Native game minutes, not Starfall frames.
 
 ```
 
 Direct INI steps support positional actions targeting `Point` (or omitted target), money/research-point actions targeting `Owner` (or omitted target), and `RunScript` with no explicit target. SpawnUnit and SpawnBuilding owner may use `Owner`/`Self`, `Neutral`, or player-slot aliases. To heal, damage, or move particular units from Lua, first obtain live handles and pass them explicitly.
+
+These four filters use Ares-compatible values and work with Starfall alone. Combine values with commas. Terrain and contents must each match if specified. `units` covers vehicles and aircraft, `team` covers the owner and allies, and `others` covers allies and enemies. Empty cells have no house to check. Invalid targeting preserves the charge. Unit results recheck the recipient when they execute, including scheduled Lua callbacks. Queries can still see other units. A warhead detonated at a point uses its own area damage rules.
 
 **Native rules fragment**, assuming the referenced native names exist:
 

@@ -3,6 +3,8 @@
 #include "PassiveTypes.h"
 
 class CCINIClass;
+class TechnoClass;
+class TechnoClass;
 
 namespace ActionSequence {
 using PassiveRules::ScriptFields;
@@ -32,6 +34,8 @@ void reset();
 const Skill* stepFor(const Cast& cast,const string& section);
 void retire(DWORD id);
 bool consumeCommand(int sender,int index,CellStruct point);
+bool allowsUnit(DWORD castId,TechnoClass* target);
+bool allowsUnit(DWORD castId,TechnoClass* target);
 
 // Implemented by the Starfall action executor.
 void executeSteps(DWORD id,const Cast& cast,const vector<Skill>& steps);

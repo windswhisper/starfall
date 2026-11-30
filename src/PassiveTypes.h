@@ -1,5 +1,6 @@
 #pragma once
 #include "ForceMoveSpec.h"
+#include "../modules/ActSp/CommandBarOrders.h"
 #include "ProjectileShield.h"
 #include "HealthFormula.h"
 #include "Research.h"
@@ -9,6 +10,7 @@
 
 class AnimTypeClass;
 class BuildingTypeClass;
+class TerrainTypeClass;
 class ParticleSystemTypeClass;
 class TechnoTypeClass;
 class WarheadTypeClass;
@@ -57,7 +59,7 @@ struct TooltipSegment {
     ConfigFormula number;
 };
 struct PassiveAction {
-    string counter;
+    string counter,variable;
     ConfigFormula formula;
     ConfigFormula amountFormula;
     ConfigFormula signalFormula;
@@ -74,7 +76,7 @@ struct PassiveAction {
     std::optional<Research::Rarity> researchRarity;
     vector<string> researchOptions;
     Powerup crateType=randomCrate;
-    string mountNode,mountSlot,mountAnchor;
+    string mountNode,mountSlot,mountAnchor,mountChild;
     int removeMountCount=1;
     CoordStruct mountOffset{};
     bool transportFire=true;
@@ -84,6 +86,7 @@ struct PassiveAction {
     vector<int> randomWeights;
     int randomCount=1,randomWeightTotal=0;
     BuildingTypeClass* buildingType=nullptr;
+    TerrainTypeClass* terrainType=nullptr;
     string owner;
     string action, target, passive, weapon, order;
     WarheadTypeClass* warhead=nullptr;
@@ -117,6 +120,7 @@ constexpr size_t powerMultiplierIndex=5;
 constexpr size_t experienceMultiplierIndex=6;
 constexpr size_t visualScaleMultiplierIndex=7, projectileScaleMultiplierIndex=8;
 struct Skill {
+    unsigned entryKinds=CommandBarOrders::allEntryKinds;
     DeployPosture deployPosture=DeployPosture::None;
     std::array<double,stateMultiplierKeys.size()> multipliers={1,1,1,1,1,1,1,1,1};
     ConfigFormula conditionFormula;
@@ -157,6 +161,7 @@ struct Skill {
     vector<string> houses, kinds;
     vector<TechnoTypeClass*> targetTypes;
     int count, chance, cooldown, maxTriggers=0, stackMax=INT_MAX;
+    bool removeOnMaxTriggers=false;
     int requiredMask=0,requiredBits=0;
     unsigned stateDelayFrames=0;
     int interval=0;

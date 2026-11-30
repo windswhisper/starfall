@@ -1,4 +1,5 @@
 #include "../../../src/Starfall.cpp"
+#include <TerrainClass.h>
 
 namespace {
 void check(bool ok,const char* message) {
@@ -77,6 +78,10 @@ void terrain(BuildingTypeClass* type,HouseClass* owner) {
     check(edge,"map edge covered");
 }
 void verify() {
+    for(CellStruct planted:{CellStruct{72,85},CellStruct{72,84}}) {
+        auto tree=MapClass::Instance.GetCellAt(planted)->GetTerrain(false);
+        check(tree && tree->Type==TerrainTypeClass::Find("TREE01"),"planted tree persists at its cell");
+    }
     int count,power;DWORD holderId;std::ifstream saved("spawn-building.ids");saved>>count>>power>>holderId;
     if(plants()!=count+1) std::ofstream("spawn-building.log",std::ios::app)<<"plant count "<<plants()<<" expected "<<count+1<<'\n';
     check(saved.good() && plants()==count+1,"pending INI result executes exactly once");
@@ -162,6 +167,18 @@ DEFINE_HOOK(0x55B4EB,SF_TestSpawnBuilding,5) {
         Event event=eventSnapshot("onkill",holder,victim,holder,victim,0);
         event.hasImpact=true;event.impact=coords({90,65});event.victim=0;
         Objects live;live.emplace(holder->UniqueID,holder);
+        {
+            check(skills.contains("planttree"),"registered terrain result");
+            auto plant=skills.at("planttree").actions.at(0);
+            auto planting=event;
+            planting.impact=coords({72,85});
+            check(!parse({{"action","spawnterrain"},{"action.terraintype","missing_tree"}}),"reject unknown terrain");
+            check(apply(plant,planting,holder,live,0),"plant tree at recorded target location");
+            int trees=TerrainClass::Array.Count;
+            check(!apply(plant,planting,holder,live,0) && TerrainClass::Array.Count==trees,"exact placement preserves tree");
+            plant.searchRadius=1;
+            check(apply(plant,planting,holder,live,0) && TerrainClass::Array.Count==trees+1,"plant nearby on occupied target");
+        }
         Skill result{};result.id="location";result.trigger="onkill";
         ScriptFields fields{{"action","spawnbuilding"},{"action.buildingtype","gapowr"},{"action.target","victimlocation"},{"action.owner","victim"}};
         check(readAction(result,result.id,&fields) && apply(result.actions.front(),event,holder,live,0) &&

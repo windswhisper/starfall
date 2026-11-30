@@ -1,4 +1,6 @@
 #include "ResearchInternal.h"
+#include "GlobalVariables.h"
+#include "PlayerVariables.h"
 #include "ConfigText.h"
 #include <random>
 #include <deque>
@@ -42,6 +44,11 @@ std::map<int,int> points;
 std::map<string,string> counterProjects;
 CounterValues counterValues;
 int counter(int house,const string& key) {
+    if(key.starts_with('!')) {
+        auto it=PlayerVariables::variables.find(std::string_view(key).substr(1));
+        return house<0 || it==PlayerVariables::variables.end()?0:it->second.read(house);
+    }
+    if(key.starts_with('@')) return GlobalVariables::value(std::string_view(key).substr(1));
     if(key.starts_with('#')) {
         auto it=bondIndex.find(key.substr(1));
         return it==bondIndex.end()?0:bondCount(house,bonds[it->second]);
@@ -66,6 +73,34 @@ bool changeCounter(int house,const string& key,int delta) {
         if(group->second.empty()) counterValues.erase(group);
     }
     Detail::checkStages(house,&key);
+    return true;
+}
+static int variableResult(int previous,int amount,bool assign) {
+    return assign?amount:static_cast<int>(std::clamp<long long>(1LL*previous+amount,INT_MIN,INT_MAX));
+}
+bool writePlayerVariable(int house,const string& name,int amount,bool assign) {
+    if(house<0 || house>=128) return false;
+    auto it=PlayerVariables::variables.find(name);
+    if(it==PlayerVariables::variables.end()) return false;
+    auto& variable=it->second;
+    int previous=variable.read(house);
+    int next=variableResult(previous,amount,assign);
+    if(next==previous) return false;
+    if(next==variable.initial) variable.players.erase(house);
+    else variable.players[house]=next;
+    const string key="!"+name;
+    Detail::checkStages(house,&key);
+    return true;
+}
+bool writeGlobalVariable(const string& name,int amount,bool assign) {
+    auto variable=GlobalVariables::values.find(name);
+    if(variable==GlobalVariables::values.end()) return false;
+    int previous=variable->second;
+    int next=variableResult(previous,amount,assign);
+    if(next==previous) return false;
+    variable->second=next;
+    const string key="@"+name;
+    for(const auto& [house,owned]:unlocked) Detail::checkStages(house,&key);
     return true;
 }
 GlobalIncome globalIncome;
@@ -312,6 +347,7 @@ void reset() {
     repeatCounts.clear();
     freeRewardSound="builtin:available";
     ++uiGeneration;soundFiles={};enabled=true;announceSelection=true;showAvailableAnimation=true;allowAIResearch=false;sharedRaritySequence=false;
+    GlobalVariables::values.clear();PlayerVariables::variables.clear();
     counterValues.clear();counterProjects.clear();stageProgress.clear();bondProgress.clear();bonds.clear();bondIndex.clear();memberBonds.clear();
     globalIncome={};
     raritySequenceSeed.reset();

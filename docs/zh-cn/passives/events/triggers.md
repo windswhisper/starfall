@@ -38,6 +38,24 @@ Trigger=OnPromoteVeteran
 Trigger=OnPromoteElite
 ; 晋升至精英时。
 
+Trigger=OnEnter
+; 单位完成登车、驻军、进入坦克碉堡或被反应炉收容时。Self 为进入者，Target 为接收它的载具或建筑。
+
+Trigger=OnUnitEntered
+; 载具或建筑接收一个单位时。Self 为载具或建筑，Target 为刚进入的单位。每个单位单独判定，先结算进入者的 OnEnter。
+
+Trigger=OnBuildingCaptured
+; 工程师成功占领建筑时。Self 为占领后的建筑，Target 为工程师；所属关系按占领后判定。
+
+Trigger=OnBuildingInfiltrated
+; 间谍成功渗透建筑时。Self 为被渗透的建筑，Target 为渗透者。
+
+Trigger=OnUnitRecycled
+; 回收站成功回收一个步兵或载具时。Self 为回收站，Target 为被回收单位。单位消失后仍可按 Target.Cost 发奖；回血等需要存活目标的结果无法再作用于它。
+
+Trigger=OnPassengerEntered
+; 乘客进入持有者的乘客列表时，Self 为运输单位，Target 为刚进入的乘客。
+
 Trigger=OnPassengerConsumed
 ; 持有者的直接乘客被流火结果消耗时。
 

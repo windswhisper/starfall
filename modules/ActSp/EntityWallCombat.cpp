@@ -20,12 +20,7 @@ struct Fraction {
     int64_t n,d;
     bool operator<(const Fraction& other) const { return n*other.d<other.n*d; }
 };
-struct Impact {
-    BuildingClass* building=nullptr;
-    CoordStruct point{};
-    bool physical=false;
-    double fraction=1;
-};
+using Impact=BuildingImpact;
 
 bool valid(CellStruct at) {
     return static_cast<unsigned>(at.X)<512 && static_cast<unsigned>(at.Y)<512;
@@ -109,12 +104,20 @@ bool launchesFrom(BuildingClass* building,TechnoClass* firer) {
     return firer->WhatAmI()==AbstractType::Infantry &&
         building->Occupants.FindItemIndex(static_cast<InfantryClass*>(firer))>=0;
 }
+Impact blockerContact(BuildingClass* b,CellClass* cell,const BlockerRules& spec,bool instant,
+                      TechnoClass* firer,HouseClass* house,const CoordStruct& from,const CoordStruct& to,Fraction enter,Fraction leave) {
+    if((instant && !spec.blockInviso) || launchesFrom(b,firer) ||
+       (!spec.blockAllied && house && b->Owner && b->Owner->IsAlliedWith(house))) return {};
+    return contact(b,cell->MapCoords,spec,from,to,enter,leave);
+}
 bool physicalRound(BulletClass* bullet) {
     const auto w=bullet->WeaponType;
     return !bullet->Type->Inviso && !(w && (w->IsLaser || w->DiskLaser || w->IsElectricBolt || w->IsRadBeam || w->IsRailgun || w->IsSonic));
 }
 Impact firstImpact(BulletClass* bullet,const CoordStruct& from,const CoordStruct& to,bool includeLegacy,bool piercing=false) {
-    const bool physical=hasProjectileBlockers() && physicalRound(bullet);
+    const bool instant=bullet->Type->Inviso;
+    const bool physical=instant ? hasInvisoBlockers() && !ProjectileShield::bypassesShield(bullet->WeaponType)
+                                : hasProjectileBlockers() && physicalRound(bullet);
     const bool legacy=includeLegacy && hasBarriers() && (bullet->Type->SubjectToWalls || bullet->Type->SubjectToCliffs);
     if(!physical && !legacy) return {};
     const WallShot shot{bullet->Owner,piercing?nullptr:bullet->Target,CellClass::Coord2Cell(bullet->SourceCoords),CellClass::Coord2Cell(bullet->TargetCoords),
@@ -122,9 +125,7 @@ Impact firstImpact(BulletClass* bullet,const CoordStruct& from,const CoordStruct
     auto house=physical?firingHouse(bullet):nullptr;
     return trace(from,to,[&](BuildingClass* b,CellClass* cell,Fraction enter,Fraction leave)->Impact {
         if(auto spec=blockerRules(b->Type)) {
-            if(physical && !launchesFrom(b,bullet->Owner) &&
-               (spec->blockAllied || !house || !b->Owner || !b->Owner->IsAlliedWith(house)))
-                return contact(b,cell->MapCoords,*spec,from,to,enter,leave);
+            if(physical) return blockerContact(b,cell,*spec,instant,bullet->Owner,house,from,to,enter,leave);
         } else if(legacy && wallBlocks(b,cell,shot)) {
             auto point=b->GetCoords();
             if(piercing) {
@@ -148,6 +149,21 @@ void applyHit(BulletClass* bullet,const Impact& hit) {
 // Only live during the synchronous native explosion. Nested explosions of
 // other bullets keep their ordinary target snapping and warhead behavior.
 BulletClass* surfaceImpact=nullptr;
+void explodeAt(BulletClass* bullet,const Impact& hit,bool destroy) {
+    applyHit(bullet,hit);
+    const auto previous=surfaceImpact;
+    surfaceImpact=bullet;
+    bullet->Explode(destroy);
+    surfaceImpact=previous;
+}
+}
+
+BuildingImpact instantBeamImpact(TechnoClass* firer,HouseClass* house,const CoordStruct& from,const CoordStruct& to) {
+    if(!hasInvisoBlockers() || from==to) return {};
+    return trace(from,to,[&](BuildingClass* b,CellClass* cell,Fraction enter,Fraction leave)->Impact {
+        auto spec=blockerRules(b->Type);
+        return spec?blockerContact(b,cell,*spec,true,firer,house,from,to,enter,leave):Impact{};
+    });
 }
 
 bool piercingStep(BulletClass* bullet,const CoordStruct& next,const ScriptImpact& hit) {
@@ -183,11 +199,7 @@ bool applyScriptedImpact(BulletClass* bullet,const ScriptImpact& hit) {
         ProjectileShield::intercept(bullet,{guard,hit.point,0,hit.multiplier});
         return true;
     }
-    applyHit(bullet,{static_cast<BuildingClass*>(guard),hit.point,true});
-    auto previous=surfaceImpact;
-    surfaceImpact=bullet;
-    bullet->Explode(true);
-    surfaceImpact=previous;
+    explodeAt(bullet,{static_cast<BuildingClass*>(guard),hit.point,true},true);
     return true;
 }
 
@@ -206,6 +218,7 @@ bool blocksAttack(TechnoClass* shooter,AbstractClass* target,WeaponTypeClass* we
 
 namespace {
 DWORD checkStep(BulletClass* bullet,const CoordStruct& next,bool destroy,bool includeLegacy) {
+    if(bullet->Type->Inviso && hasInvisoBlockers()) return 0; // Resolve the full incoming ray at detonation.
     auto hit=firstImpact(bullet,bullet->Location,next,includeLegacy);
     if(!bullet->Type->Inviso) {
         const auto shield=ProjectileShield::first(bullet,bullet->Location,next);
@@ -215,12 +228,8 @@ DWORD checkStep(BulletClass* bullet,const CoordStruct& next,bool destroy,bool in
         }
     }
     if(!hit.building) return 0;
-    applyHit(bullet,hit);
-    if(!hit.physical) return 0x467F9B;
-    const auto previous=surfaceImpact;
-    surfaceImpact=bullet;
-    bullet->Explode(destroy);
-    surfaceImpact=previous;
+    if(!hit.physical) {applyHit(bullet,hit);return 0x467F9B;}
+    explodeAt(bullet,hit,destroy);
     return 0x467FAF; // native removal following the explosion
 }
 }
@@ -257,7 +266,7 @@ DEFINE_HOOK(0x4897A4,ActSp_BlockerSurfaceDistance,5) {
 
 DEFINE_HOOK(0x468A3F,ActSp_EntityWallInstantHit,6) {
     auto bullet=R->EBX<BulletClass*>();
-    if(bullet->Type->Inviso && !ProjectileShield::configured) {
+    if(bullet->Type->Inviso && !ProjectileShield::configured && !hasInvisoBlockers()) {
         auto hit=firstImpact(bullet,bullet->SourceCoords,bullet->Location,true);
         if(hit.building) applyHit(bullet,hit);
     }
@@ -268,10 +277,16 @@ DEFINE_HOOK(0x468A3F,ActSp_EntityWallInstantHit,6) {
 // step. Resolve the muzzle-to-impact segment before native target snapping.
 DEFINE_HOOK(0x468D8A,ActSp_ShieldInstantImpact,6) {
     auto bullet=R->ESI<BulletClass*>();
-    if(bullet->Type->Inviso && ProjectileShield::configured) {
+    if(bullet!=surfaceImpact && bullet->Type->Inviso && (ProjectileShield::configured || hasInvisoBlockers())) {
         const auto wall=firstImpact(bullet,bullet->SourceCoords,bullet->Location,true);
         const auto shield=ProjectileShield::first(bullet,bullet->SourceCoords,bullet->Location);
-        if(wall.building && (!shield.guard || wall.fraction<=shield.fraction)) applyHit(bullet,wall);
+        if(wall.building && (!shield.guard || wall.fraction<=shield.fraction)) {
+            if(wall.physical) {
+                explodeAt(bullet,wall,R->Stack<bool>(0x40));
+                return 0x4690A6;
+            }
+            applyHit(bullet,wall);
+        }
         else if(shield.guard) {
             ProjectileShield::intercept(bullet,shield);
             return 0x4690A6;

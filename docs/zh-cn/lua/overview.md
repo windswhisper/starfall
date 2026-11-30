@@ -1,5 +1,9 @@
 # Lua 脚本简介
 
+![尤里 X 部署后让附近坦克浮起并自爆](media/yuri-tank-lift.webp)
+[查看 INI 规则](../../../examples/LuaScript/YuriTankLift.rules.ini)
+[查看 Lua 脚本](../../../examples/LuaScript/YuriTankLift.lua)
+
 [返回目录](../index.md)
 
 Lua 可为被动、主动技能、武器、弹头和地图触发编写自定义行为，也可控制支持的抛射体运动。脚本通过流火提供的上下文查询游戏状态、执行结果和安排延迟任务。

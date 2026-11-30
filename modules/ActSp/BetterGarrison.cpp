@@ -480,6 +480,15 @@ DEFINE_HOOK(0x4AB34A,ActSp_GarrisonAttackPointer,8) {
     return 0x4AB525;
 }
 
+// Stop normally skips stationary buildings that have no weapon of their own.
+// Continue through the native ClickedEvent path so one synchronized Idle is sent per selection.
+DEFINE_HOOK(0x730ED7,ActSp_GarrisonStopCommand,0xA) {
+    auto post=abstract_cast<BuildingClass*>(R->ESI<ObjectClass*>());
+    if(post && post->Occupants.Count && enabled(post) && post->Owner && post->Owner->IsControlledByCurrentPlayer())
+        return 0x730EE5;
+    return 0;
+}
+
 void BetterGarrison::applyOrder(TechnoClass* unit,EventClass* event) {
     auto post=abstract_cast<BuildingClass*>(unit);
     if(!post || !post->Occupants.Count || !post->Owner || !enabled(post)) return;
@@ -490,9 +499,20 @@ void BetterGarrison::applyOrder(TechnoClass* unit,EventClass* event) {
     }
 }
 
-void ActSp::stopOrder(TechnoClass* object) {
-    if(object) {
-        orders.erase(object->UniqueID);
-        HighPlatforms::forgetEntry(object->UniqueID);
+void ActSp::stopOrder(TechnoClass* object,void (*clearWeaponLocks)(TechnoClass*)) {
+    if(!object) return;
+    orders.erase(object->UniqueID);
+    HighPlatforms::forgetEntry(object->UniqueID);
+    clearWeaponLocks(object);
+    auto post=abstract_cast<BuildingClass*>(object);
+    if(!post || !post->Occupants.Count || !enabled(post)) return;
+    for(auto unit:post->Occupants) {
+        if(!resident(post,unit)) continue;
+        clearWeaponLocks(unit);
+        unit->SetTarget(nullptr);
+        unit->LastTarget=nullptr;
+        unit->CurrentBurstIndex=0;
+        // A ready occupant could otherwise reacquire and fire in this frame's scan.
+        if(unit->RearmTimer.GetTimeLeft()==0) unit->RearmTimer.Start(1);
     }
 }

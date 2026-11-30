@@ -524,12 +524,13 @@ int stateAccess(lua_State* L) {
     }
     return 0;
 }
-int randomInt(lua_State* L) {
+int drawRandomInt(lua_State* L,void (*consume)(lua_State*,unsigned)) {
     auto lo=luaL_checkinteger(L,2),hi=luaL_checkinteger(L,3);
     if(lo<INT_MIN || hi>INT_MAX || lo>hi) return luaL_error(L,"expected an ordered 32-bit integer range");
-    charge(L,1);
+    consume(L,1);
     lua_pushinteger(L,scriptTimers.range(static_cast<int>(lo),static_cast<int>(hi),Game::Seed));return 1;
 }
+int randomInt(lua_State* L) {return drawRandomInt(L,charge);}
 int randomPoint(lua_State* L) {
     luaL_checktype(L,2,LUA_TTABLE);
     lua_getfield(L,2,"center");auto center=pointAt(L,-1);lua_pop(L,1);

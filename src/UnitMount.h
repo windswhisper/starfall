@@ -6,6 +6,7 @@
 
 namespace UnitMount {
 struct Link {
+    unsigned long long installation=0;
     DWORD parentId=0;
     TechnoClass* parent=nullptr;
     FootClass* child=nullptr;

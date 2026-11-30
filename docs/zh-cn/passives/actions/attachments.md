@@ -2,15 +2,18 @@
 
 [返回目录](../../index.md) · [一次性结果](index.md)
 
-`AttachUnit` 在存活且位于地图上的步兵、载具、飞机或建筑上创建一个真实的步兵或载具子单位。每次成功执行创建一个，子单位不能继续挂载子单位。
+`AttachUnit` 在地图上的步兵、载具、飞机或建筑上挂载一个子单位。可以按类型新建，也可以指定现有单位。子单位不能继续挂载子单位。
 
 ```ini
 [挂载结果节 ID]
 Action=AttachUnit
-; 创建一个挂载子单位。
+; 挂载一个新建或现有的子单位。
 
 Action.UnitType=(步兵或载具类型 ID)
-; 指定子单位类型；必填。
+; 创建该类型的子单位。与 Action.Child 二选一。
+
+Action.Child=(Self、Target、Attacker、Victim 或 Sender)
+; 挂载一个现有的同所属方步兵或载具。Sender 仅用于 OnSignal。
 
 Action.Target=(目标名称)
 ; 作为母体的单位或建筑；默认值：Self。
@@ -47,12 +50,55 @@ AttachNode.节点名.Anchor=(Body 或 Turret)
 ; 设置命名节点相对本体或炮塔。
 ```
 
-子单位跟随母体位置、朝向和所属方，保留自己的原生类型被动。母体强制攻击地面时，子单位按自身武器射程攻击指定格。母体下达停止指令会打断当前攻击；普通移动指令会让子单位停火，移动结束后恢复自主索敌。母体在开放式运输载具内时，子单位跟随运输载具的指令。母体销毁时子单位移除；子单位销毁后槽位释放。同占地建筑变形保留挂载单位及偏移。
+子单位的位置随母体上的挂载点移动，所属方与母体一致，并保留自己的原生类型被动。子单位独立瞄准，无炮塔且可转向的载具会原地转动车体，保持在挂载点上。`Action.Anchor` 和 `AttachNode.节点名.Anchor` 决定挂载偏移随母体本体或炮塔转动。
+
+母体强制攻击地面时，子单位按自身武器射程攻击指定格。母体下达停止指令会打断当前攻击；普通移动指令会让子单位停火，移动结束后恢复自主索敌。母体在开放式运输载具内时，子单位跟随运输载具的指令。母体销毁时子单位移除；子单位销毁后槽位释放。同占地建筑变形保留挂载单位及偏移。
 
 狂风坦克首次获得被动时，会在车体后部上方挂载一名尤里新兵。新兵的挂载位置随车体移动和转向。
 
 ![车体挂载尤里新兵：狂风坦克携带挂载子单位](../media/lasher-mount-initiate.webp)
 [查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#LTNK,SFDemo_LasherMountInitiate)
+
+## 乘客登车后挂载
+
+战斗要塞需要先能搭载灰熊坦克。第一个登车的灰熊占用 TankBay，保留血量、经验和被动，同时腾出原来的乘客空间。槽位已满时，新登车的灰熊留在车内。
+
+```ini
+[Starfall.PassiveTypes]
+0=BoardTank
+
+[BFRT]
+Starfall.Passives=BoardTank
+AttachSlots=TankBay
+AttachNode.TankBay.FLH=0,0,160
+
+[BoardTank]
+Trigger=OnPassengerEntered
+Filter.TargetTypes=MTNK
+Action=AttachUnit
+Action.Child=Target
+Action.Slot=Auto
+```
+
+`Action.Child` 也可以指定地图上的地面单位。带有乘客或挂载子单位的目标无法安装。
+
+## 卸下挂载单位
+
+```ini
+[卸下结果节 ID]
+Action=DetachUnit
+Action.Target=Self
+; 指定母体，默认 Self。
+
+Action.Slot=TankBay
+; 可选，指定实际槽位名。
+Action.UnitType=MTNK
+; 可选，只卸下指定类型。
+Action.Count=1
+; 正整数或 All，默认 1，按安装时间从新到旧选择。
+```
+
+原单位在母体周围三格内寻找可通行的空格落地并待命。母体在运输中或找不到落点时，子单位保留在槽位上。一个都未卸下时，停止当前有序结果列表。
 
 ## 移除挂载单位
 

@@ -105,6 +105,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestBeforeDamage,5) {
         int normal=hit(base,nullptr,20);
         check(hit(chain,enemy,20)==(normal*3/2)/2+7,"outgoing before incoming");
         check(hit(invalid,nullptr,20)==normal,"no attacker skips finisher");
+        grantToUnit(shield,PassiveGrant{{"limitedblock","limitedhealing"},-1});
+        check(hit(shield,enemy,20)==0 && !ownsPassive(shield,"limitedblock"),"final intercepted hit blocked before passive removal");
+        shield->Health=UnitHealth::read(shield).maximum-20;
+        int woundedHp=shield->Health;
+        capture("onkill",shield,enemy,shield,enemy,0);dispatch();
+        check(shield->Health==woundedHp+5 && ownsPassive(shield,"limitedhealing"),"event passive remains before limit");
         std::ofstream("before-damage.id")<<shield->UniqueID;
         check(ScenarioClass::SaveGame("Saved Games\\BeforeDamage.sav",L"BeforeDamage"),"saved");
     } else {
@@ -113,6 +119,13 @@ DEFINE_HOOK(0x55B4EB,SF_TestBeforeDamage,5) {
         for(auto unit:friendly) if(unit->UniqueID==id) shield=unit;
         check(shield && triggerTotals[id]["blockonce"]==1,"trigger count loaded");
         check(hit(shield,enemy,80)>0,"blocked charge remains spent");
+        int woundedHp=shield->Health;
+        capture("onkill",shield,enemy,shield,enemy,0);
+        capture("onkill",shield,enemy,shield,enemy,0);dispatch();
+        check(shield->Health==woundedHp+5 && !ownsPassive(shield,"limitedhealing"),"final heal after load removes passive and skips queued duplicate");
+        grantToUnit(shield,PassiveGrant{{"limitedhealing"},-1});
+        capture("onkill",shield,enemy,shield,enemy,0);dispatch();
+        check(ownsPassive(shield,"limitedhealing") && triggerTotals[id]["limitedhealing"]==1,"reacquired limited passive starts fresh");
         auto target=friendly[1];
         UnitHealth::heal(target,UnitHealth::read(target).maximum/2-1);
         int normal=hit(target,nullptr,12);

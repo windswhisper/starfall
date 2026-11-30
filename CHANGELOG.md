@@ -1,5 +1,31 @@
 # 流火更新日志
 
+## 0.42（2026-12-01）
+
+- 新增进入单位与接收方的双向被动时机 `OnEnter`、`OnUnitEntered`，可用 `Filter.EntryKind` 筛选登车、驻军、坦克入堡和反应炉收容（`Absorb`）。反应炉可按 `Self.Passengers` 设置供电倍率。建筑新增工程师占领、间谍渗透、回收站回收单位三个被动时机。
+
+- 自定义点选超武支持 Ares 的 `SW.RequiresHouse`、`SW.RequiresTarget`、`SW.AffectsHouse`、`SW.AffectsTarget`。可分别限制释放落点与单位效果，无需加载 Ares。
+
+- 新增乘客登车时机 `OnPassengerEntered`。`AttachUnit` 可用 `Action.Child` 挂载现有单位，`DetachUnit` 可将原单位卸到母体附近。
+
+- 事件被动新增 `RemoveOnMaxTriggers`，可在最后一次成功触发后自动移除，默认关闭。
+
+- 建筑易主时，已派出的地面守卫随建筑转属；补员中的建筑保留剩余等待时间。
+
+- 对高级驻军建筑下达「停止」时，内部所有驻军同步停止当前攻击，包括对地强制开火。
+
+- 新增通用和分阵营的界面贴图配置，支持主动技能按钮框、默认图标、瞄准指示器、科研按钮和卡片。
+
+- 建筑拦截新增 `ProjectileBlocker.BlockInviso`（默认 `no`），可拦截瞬时弹体并截短对应光束，按路径与球形护盾比较先后。
+
+- 新增玩家局部变量 `[Starfall.PlayerVariables]`，公式用 `Player.变量名` 读取，可按事件所属玩家累加或赋值，进度随存档保存。
+
+- 新增对局共享的自定义整数变量，可在 `[Starfall.GlobalVariables]` 中声明，用 `Global.变量名` 参与公式，通过结果累加或赋值，支持存读档。
+
+- 新增一次性结果 `SpawnTerrain`，可在目标格生成树木等地形对象，并可设置附近选址半径。
+
+- 弹道 Lua 脚本新增同步随机整数方法 `p:randomInt(min, max)`。补充 ActSp 示例地图、Lua 示例及中文手册演示图。
+
 ## 0.41（2026-11-30）
 
 - 打断指令的主动技能成功释放时转向点选方向。步兵默认播放 `FireUp`，载具默认播放自身的 `Fire` 表现，两者均可用 `None` 关闭。

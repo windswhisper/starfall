@@ -86,6 +86,18 @@ void direct(FootClass* unit,CellClass* station,int radius) {
         unit->QueueMission(Mission::Move,true);
     }
 }
+bool syncOwner(BuildingClass* post,Slot& slot,FootClass* child) {
+    const int house=post->Owner->ArrayIndex;
+    if(slot.house!=house) {
+        if(slot.house>=0 && child && child->Owner!=post->Owner) {
+            child->SetOwningHouse(post->Owner,false);
+            if(child->Owner!=post->Owner) return false;
+            child->SetTarget(nullptr);
+        }
+        slot.house=house;
+    }
+    return true;
+}
 void update(BuildingClass* post,const Config& config,DWORD frame) {
     if(!post->IsAlive || post->Health<=0 || !post->Owner || post->Owner->Defeated) return;
     auto point=GuardPoints::station(post->UniqueID,config.initialPoint);
@@ -95,9 +107,9 @@ void update(BuildingClass* post,const Config& config,DWORD frame) {
     if(!station && !docks) return;
     auto& slot=slots[post->UniqueID];
     const int house=post->Owner->ArrayIndex;
-    const bool captured=slot.house>=0 && slot.house!=house;
     auto child=findChild(slot.child);
-    if(captured || (slot.child && (!child || child->Owner!=post->Owner))) {
+    if(!syncOwner(post,slot,child)) return;
+    if(slot.child && (!child || child->Owner!=post->Owner)) {
         if(child && slot.dock!=DockState::None) {
             BuildingDocks::release(post,child);
             if(child->IsOnMap && !child->InLimbo && slot.dock==DockState::Parked) {
@@ -110,7 +122,6 @@ void update(BuildingClass* post,const Config& config,DWORD frame) {
         slot={0,frame+config.delay,house};
         child=nullptr;
     }
-    slot.house=house;
     if(post->InLimbo || !post->IsOnMap || post->Deactivated || post->IsUnderEMP() ||
        post->IsBeingWarpedOut() || !post->IsPowerOnline() ||
        post->CurrentMission==Mission::Construction || post->CurrentMission==Mission::Selling) return;
@@ -128,6 +139,11 @@ void update(BuildingClass* post,const Config& config,DWORD frame) {
     if(docks && GroundDocks::update(post,child,slot,station,frame)) return;
     direct(child,station,config.radius);
 }
+}
+
+void ownerChanged(BuildingClass* post) {
+    auto it=slots.find(post->UniqueID);
+    if(it!=slots.end() && post->Owner) syncOwner(post,it->second,findChild(it->second.child));
 }
 
 void forget(DWORD postId) {

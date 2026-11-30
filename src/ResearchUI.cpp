@@ -14,6 +14,8 @@
 #include <PCX.h>
 #include "ResearchText.h"
 #include "ResearchImages.h"
+#include "UISkin.h"
+#include <SideClass.h>
 #include "SonicRipple.h"
 #include "ResearchAudio.h"
 #include <WWMouseClass.h>
@@ -357,6 +359,38 @@ std::shared_ptr<const PngImage> imageFor(const std::string& path,int resource,st
         return image.pixels.capacity()+2*(std::get<0>(key).size()+1)+sizeof(PngImage);
     });
 }
+using UISkin::Slot;
+
+int viewerSide() {
+    auto player=HouseClass::CurrentPlayer;
+    return !UISkin::sides.empty() && player && player->Type && !player->IsObserver() ? player->Type->SideIndex : -1;
+}
+std::shared_ptr<const PngImage> skinImage(Slot slot,std::optional<Research::Rarity> rarity={},bool grayscale=false,int* builtinCrop=nullptr) {
+    const auto index=static_cast<size_t>(slot);
+    auto configured=[&](const std::string& path) -> std::shared_ptr<const PngImage> {
+        if(path.empty()) return {};
+        bool png=!_stricmp(path.c_str()+path.size()-4,".png");
+        auto image=imageFor(path,0,rarity,png,grayscale);
+        if(image->pixels.empty()) return {};
+        if(builtinCrop) *builtinCrop=0;
+        return image;
+    };
+    if(auto side=SideClass::Array.GetItemOrDefault(viewerSide())) {
+        for(const auto& [id,paths]:UISkin::sides) {
+            if(_stricmp(side->ID,id.c_str())!=0) continue;
+            if(auto image=configured(paths[index])) return image;
+            break;
+        }
+    }
+    if(auto image=configured(UISkin::shared[index])) return image;
+    const auto& asset=UISkin::assets[index];
+    return imageFor(asset.filename,asset.resource,rarity,true,grayscale);
+}
+bool drawSkin(Slot slot,RectangleStruct rect,int crop=0,std::optional<Research::Rarity> rarity={},int opacity=255,
+              const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite,bool grayscale=false) {
+    auto image=skinImage(slot,rarity,grayscale,&crop);
+    return !image->pixels.empty() && drawPng(*image,rect,crop,opacity,clip,surface);
+}
 bool blit(const char* name, RectangleStruct rect,int crop=0,std::optional<Research::Rarity> rarity={},int opacity=255,const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite,bool grayscale=false) {
     // Zero IDs preserve legacy .pcx aliases for externally supplied PNGs.
     struct Builtin { const char* stem;int id; };
@@ -378,7 +412,7 @@ bool blit(const char* name, RectangleStruct rect,int crop=0,std::optional<Resear
 }
 void drawProjectIcon(const Research::Option& project,RectangleStruct rect,Surface* surface=DSurface::Composite,int opacity=255) {
     if(project.icon.empty() || !blit(project.icon.c_str(),rect,0,project.rarity,opacity,nullptr,surface))
-        blit("sfrdefault.pcx",rect,0,project.rarity,opacity,nullptr,surface);
+        drawSkin(Slot::ResearchIcon,rect,0,project.rarity,opacity,nullptr,surface);
 }
 std::wstring targetLabel(const Research::Option& option,bool compact) {
     if(!option.targetLabel.empty()) return option.targetLabel;
@@ -606,7 +640,7 @@ void drawTooltip(const Layout& l,int slot,int option, const RectangleStruct* anc
 void drawResearchButton(RectangleStruct tab,int points,double flash) {
     auto surface=DSurface::Composite;
     RectangleStruct face{tab.X+4,tab.Y+4,tab.Width-8,tab.Height-8};
-    if(!blit("sfrlab.pcx",face,5)) {
+    if(!drawSkin(Slot::ResearchButton,face,5)) {
         surface->FillRect(&face,color(17,29,48));
         ResearchText::draw(L"研",face.X+10,face.Y+8,color(212,236,255),20);
     }
@@ -662,7 +696,7 @@ void drawInfoTip(const RectangleStruct& icon) {
     RectangleStruct tip{std::max(view.X,icon.X+icon.Width-width),icon.Y+icon.Height+4,width,52};
     DSurface::Composite->FillRect(&tip,color(14,23,36));
     DSurface::Composite->DrawRect(&tip,color(75,111,131));
-    ResearchText::draw(L"流火实验室 0.41",tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
+    ResearchText::draw(L"流火实验室 0.42",tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
     ResearchText::draw(L"By 斩断云天",tip.X+10,tip.Y+28,color(159,194,210),14,width-20);
 }
 void centered(const std::wstring& text,RectangleStruct bounds,int y,int ink,int size,Surface* surface=DSurface::Composite) {
@@ -681,7 +715,7 @@ void centered(const std::wstring& text,RectangleStruct bounds,int y,int ink,int 
 }
 // Cache the scaled foreground and alpha, never pixels blended with the map.
 void drawCardSkin(RectangleStruct rect,Surface* surface=DSurface::Composite) {
-    auto art=imageFor("sfrcard.png",108,std::nullopt,true);
+    auto art=skinImage(Slot::ResearchCard);
     auto& skin=cardSkinCache();
     auto& [source,width,height,pixels,alpha]=skin;
     constexpr size_t maxSkinPixels=1024*1024;
@@ -778,14 +812,15 @@ void drawRefreshButton(RectangleStruct button,Point2D pointer,int accent,bool ac
 // opaque black and the partially transparent edges of text and tinted icons.
 struct CardPixel { WORD ink,coverage; };
 struct CardFace {
-    int project=-1,width=0,height=0;
+    int project=-1,width=0,height=0,side=-1;
     bool enabled=false;
     std::vector<CardPixel> pixels;
 };
 std::array<CardFace,Research::choices> cardFaces;
 
 bool prepareCardFace(CardFace& face,int index,int width,int height,bool enabled) {
-    if(face.project==index && face.width==width && face.height==height && face.enabled==enabled) return true;
+    int side=viewerSide();
+    if(face.project==index && face.side==side && face.width==width && face.height==height && face.enabled==enabled) return true;
     face.project=-1;
     ResearchImages::Bitmap scratch(GameCreate<BSurface>(width,height));
     if(!scratch) return false;
@@ -809,7 +844,7 @@ bool prepareCardFace(CardFace& face,int index,int width,int height,bool enabled)
         }
         scratch->Unlock();
     }
-    face.width=width;face.height=height;face.enabled=enabled;face.project=index;
+    face.width=width;face.height=height;face.enabled=enabled;face.project=index;face.side=side;
     return true;
 }
 

@@ -52,6 +52,7 @@ Place the DLL beside `gamemd.exe` and load it with a compatible Syringe loader. 
 | Game-root `Starfall.ini` | Optional Starfall-specific definitions and overrides. |
 | Engine-loaded `rulesmd.ini` and merged rules | Starfall fields can coexist with native rules. Native object definitions must be loaded by the game. |
 | Map unit-type sections | `Starfall.Passives` adds map-specific unit bindings; these bindings are saved. |
+| Map passive definitions | `[Starfall.PassiveTypes]`, the registered passive sections and action sections can be written on the map or loaded via its Ares `[#include]`. These definitions are saved with the scenario. |
 | Map action definitions | Supported ActionSequence and map-script fields have a persisted map overlay. |
 | Game-root `*.lua` | Lua source files, top directory only; no recursive discovery. |
 | `artmd.ini` animation section | Native animation properties. |
@@ -59,7 +60,7 @@ Place the DLL beside `gamemd.exe` and load it with a compatible Syringe loader. 
 
 Important lookup rules:
 
-1. Ordinary passive fields first read `Starfall.ini`, then fall back to the engine's merged rules if the file value is empty. An empty passive override is therefore not a reliable way to erase an inherited rules value.
+1. For captured map passive and action sections, a field present on the map takes precedence. Otherwise, ordinary passive fields read `Starfall.ini` and fall back to the engine's merged rules when the file value is empty.
 2. Research configuration has a separate reader: an explicitly present file field wins, including an empty value; otherwise it falls back to merged rules.
 3. ActionSequence fields merge engine rules, then file fields, then the captured map overlay. Do not assume this precedence applies to every subsystem.
 4. Passive registry values from the available sources are collected and normalized. Research registration uses nonnegative numeric keys; file entries replace merged-rule entries with the same numeric key.

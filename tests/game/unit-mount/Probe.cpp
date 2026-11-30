@@ -150,6 +150,25 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
     if(groundFire.parent) {groundFire.observe(frame);return 0;}
     if(frame==35 && GetFileAttributesA("reload.flag")==INVALID_FILE_ATTRIBUTES) {
         auto owner=HouseClass::CurrentPlayer;
+        {
+            auto fort=make("BFRT",owner,{80,65});
+            auto tank=make("MTNK",owner,{81,65});
+            auto spare=make("MTNK",owner,{82,65});
+            grantToUnit(fort,PassiveGrant{{"boardturret","unloadturret"},-1});
+            tank->Health=100;
+            for(auto passenger:{tank,spare}) {
+                passenger->Limbo();fort->EnterAsPassenger(passenger);passenger->Transporter=fort;
+                fort->EnteredOpenTopped(passenger);
+            }
+            dispatch();
+            check(UnitMount::mounted(tank) && tank->Health==100 && !tank->Transporter && tank->IsOnMap &&
+                  !tank->InOpenToppedTransport,"first boarded tank becomes the same live mounted unit");
+            check(!UnitMount::mounted(spare) && fort->Passengers.NumPassengers==1 && fort->Passengers.FirstPassenger==spare &&
+                  spare->Transporter==fort,"full slot keeps the second tank aboard");
+            capture("onkill",fort,spare,fort,spare,0);dispatch();
+            check(!UnitMount::mounted(tank) && tank->IsOnMap && !tank->InLimbo && tank->Health==100 &&
+                  tank->GetMapCoords()!=fort->GetMapCoords() && !tank->Transporter,"detach releases the original tank beside its carrier");
+        }
         auto parent=make("MTNK",owner,{55,62});
         auto dummy=make("MTNK",HouseClass::FindByPlayerAt(HouseClass::PlayerAtB),{57,62});
         dummy->Health=dummy->EstimatedHealth=16000;

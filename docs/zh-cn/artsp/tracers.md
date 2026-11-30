@@ -1,8 +1,14 @@
 # 武器曳光
 
+![美国大兵射出的子弹带有金色曳光](media/gi-weapon-tracer.webp)
+[查看武器规则](../../../examples/ActSp/example_rules_2.ini#M60,Para,M60E,ParaE)
+[查看美术配置](../../../examples/ActSp/example_art_2.ini#SFDemo_GIRifleTracer)
+
 [返回目录](../index.md)
 
 武器曳光在开火时绘制从武器出口飞向瞄准点的短光迹。武器绑定写在规则中，颜色和运动样式写在 art 配置中。
+
+美国大兵示例让站立与部署时的每发子弹都显示金色曳光，普通和精英武器共用一套样式。
 
 配置位置：`rulesmd.ini` 的武器节。
 

@@ -11,7 +11,7 @@ const outputPath = path.join(sourceDir, 'starfall.html');
 const index = fs.readFileSync(indexPath, 'utf8').replace(/\r\n/g, '\n');
 const home = fs.readFileSync(homePath, 'utf8').replace(/\r\n/g, '\n');
 const oldManual = fs.readFileSync(path.join(root, 'docs', 'manual.html'), 'utf8');
-const manualVersion = '0.41';
+const manualVersion = '0.42';
 const oldStyle = oldManual.match(/<style>([\s\S]*?)<\/style>/);
 if (!oldStyle) throw new Error('Cannot find the original manual stylesheet');
 
@@ -56,14 +56,11 @@ function headingId(text) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s+/g, '-');
 }
 const imageLine = /^!\[([^\]]*)\]\(([^)]+)\)\s*$/;
-const iniExampleLine = /^\[([^\]]+)\]\(([^#)]+\.ini)(?:#([^)]+))?\)\s*$/i;
+const codeExampleLine = /^\[([^\]]+)\]\(([^#)]+\.(ini|lua))(?:#([^)]+))?\)\s*$/i;
+const exampleRegistries = new Set(['Starfall.PassiveTypes', 'BuildingTypes', 'Starfall.UnitOrders']);
 const exampleDialogs = [];
 
-function readIniExample(sourceFile, reference, sectionList) {
-  const iniPath = path.resolve(path.dirname(sourceFile), reference);
-  const contents = fs.readFileSync(iniPath, 'utf8');
-  if (!sectionList) return contents.trimEnd();
-
+function selectIniSections(contents, iniPath, sectionList) {
   const sections = new Map();
   let section;
   for (const line of contents.split(/\r?\n/)) {
@@ -71,24 +68,31 @@ function readIniExample(sourceFile, reference, sectionList) {
     if (heading) {
       section = [line];
       sections.set(heading[1].trim(), section);
-    } else if (section && !/^\s*;-{3,}\s*$/.test(line)) {
+    } else if (/^\s*;\s*-{3,}(?:\s+.+?\s+-{3,})?\s*$/.test(line)) {
+      section = undefined;
+    } else if (section) {
       section.push(line);
     }
   }
   const names = sectionList.split(',').map(name => name.trim());
-  const registry = sections.get('Starfall.PassiveTypes') || [];
-  const entries = registry.slice(1).filter(line => {
-    const entry = line.match(/^\s*[^;=\s][^=]*=\s*([^;]+)/);
-    return entry && names.includes(entry[1].trim());
-  });
-  if (!entries.length) throw new Error('No matching passive registration in ' + iniPath + ': ' + sectionList);
-
-  const excerpt = names.map(name => {
+  if (sections.has('Starfall.PassiveTypes') && !names.includes('Starfall.PassiveTypes')) {
+    names.unshift('Starfall.PassiveTypes');
+  }
+  const excerpt = [];
+  for (const name of names) {
     const lines = sections.get(name);
     if (!lines) throw new Error('Missing example section [' + name + '] in ' + iniPath);
-    return lines.join('\n').trimEnd();
-  });
-  return [[registry[0], ...entries].join('\n'), ...excerpt].join('\n\n');
+    if (exampleRegistries.has(name)) {
+      const entries = lines.slice(1).filter(line => {
+        const entry = line.match(/^\s*[^;=\s][^=]*=\s*([^;]+)/);
+        return entry && names.includes(entry[1].trim());
+      });
+      if (entries.length) excerpt.push([lines[0], ...entries].join('\n'));
+    } else {
+      excerpt.push(lines.join('\n').trimEnd());
+    }
+  }
+  return excerpt.join('\n\n');
 }
 
 function codeBlock(language, label, code) {
@@ -110,20 +114,29 @@ function renderMarkdown(markdown, file, id, skipFirstHeading = false) {
       while (m) {
         const [, title, url] = m;
         const img = '<img src="' + esc(linkTarget(url, file)) + '" alt="' + esc(title) + '" loading="lazy">';
-        const example = lines[++i]?.match(iniExampleLine);
-        if (example) {
-          const [, button, ini, sections] = example;
-          const dialogId = id + '--example-' + i;
-          const caption = title || button;
-          const code = readIniExample(file, ini, sections);
-          html += '<div class="manual-demo">' + img + '<button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="' + dialogId + '" aria-label="' + esc(button + ' · ' + caption) + '">' + esc(button) + '</button></div>';
+        const links = [];
+        let example = lines[++i]?.match(codeExampleLine);
+        while (example) {
+          links.push({ example, line: i });
+          example = lines[++i]?.match(codeExampleLine);
+        }
+        const buttons = links.map(({ example, line }) => {
+          const [, button, reference, extension, sections] = example;
+          const dialogId = id + '--example-' + line;
+          const filename = path.basename(reference);
+          const caption = links.length > 1 ? filename : title || button;
+          const examplePath = path.resolve(path.dirname(file), reference);
+          const contents = fs.readFileSync(examplePath, 'utf8');
+          const language = extension.toLowerCase();
+          if (sections && language !== 'ini') throw new Error('Example sections require an INI file: ' + examplePath);
+          const code = sections ? selectIniSections(contents, examplePath, sections) : contents.trimEnd();
           exampleDialogs.push('<dialog class="example-dialog" id="' + dialogId + '" aria-labelledby="' + dialogId + '-title">' +
             '<div class="example-header"><h2 id="' + dialogId + '-title">' + esc(caption) + '</h2>' +
-            '<form method="dialog"><button type="submit" autofocus>关闭</button></form></div>' + codeBlock('ini', '', code) + '</dialog>');
-          i++;
-        } else {
-          html += img;
-        }
+            '<form method="dialog"><button type="submit" autofocus>关闭</button></form></div>' + codeBlock(language, '', code) + '</dialog>');
+          return '<button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="' + dialogId + '" aria-label="' + esc(button + ' · ' + caption) + '">' + esc(button) + '</button>';
+        });
+        const controls = buttons.length > 1 ? '<div class="example-links">' + buttons.join('') + '</div>' : buttons[0];
+        html += controls ? '<div class="manual-demo">' + img + controls + '</div>' : img;
         m = lines[i]?.match(imageLine);
       }
       html += '</div>';
@@ -222,6 +235,7 @@ const imageStyle = '.manual-images{display:grid;grid-template-columns:repeat(aut
 const exampleStyle = [
   '.manual-demo:only-child{justify-self:start;min-width:0;max-width:100%}.manual-demo:only-child img{width:auto;max-width:100%}',
   '.example-launch{margin-top:8px;padding:4px 0;border:0;background:none;color:var(--hot);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}',
+  '.example-links{display:flex;flex-wrap:wrap;column-gap:18px}',
   '.example-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:calc(100% - 32px);padding:clamp(14px,3vw,24px);border:1px solid #d7d9d0;border-radius:8px;background:var(--paper);color:var(--ink)}',
   '.example-dialog::backdrop{background:#14222699}.example-header{display:flex;align-items:start;justify-content:space-between;gap:12px;margin-bottom:14px}',
   '.example-header h2{margin:0;font-size:clamp(18px,4vw,22px);line-height:1.35}.example-header button{border:1px solid #c3c8bf;border-radius:4px;padding:3px 10px;background:none;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}',

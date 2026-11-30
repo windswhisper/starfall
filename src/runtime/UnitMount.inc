@@ -3,6 +3,7 @@ namespace Mount {
 using UnitMount::links;
 using UnitMount::Link;
 bool rebind=false;
+bool restoringSeat=false;
 bool permits(TechnoClass* recipient,TechnoClass* source) {
     if(!UnitMount::mounted(recipient)) return true;
     return source && links.at(recipient->UniqueID).parentId==source->UniqueID;
@@ -71,20 +72,73 @@ bool emerge(FootClass* child,TechnoClass* parent,CoordStruct at) {
     if(placed) child->ForceMission(Mission::Guard);
     return placed;
 }
-bool create(TechnoClass* parent,const PassiveAction& a) {
+bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullptr) {
     if(!alive(parent) || !parent->Owner || !parent->IsOnMap || parent->InLimbo ||
        UnitMount::mounted(parent)) return false;
     bindLoaded();
     Link l;
     if(!placement(parent,a,l)) return false;
     l.parent=parent;l.parentId=parent->UniqueID;l.excluded=a.excludeParentPassives;l.transportFire=a.transportFire;
-    l.child=static_cast<FootClass*>(a.unitType->CreateObject(parent->Owner));
+    const auto at=position(l);
+    if(!MapClass::Instance.TryGetCellAt(CellClass::Coord2Cell(at))) return false;
+    FootClass* carrier=nullptr;
+    CoordStruct oldPosition{};
+    bool oldBridge=false;
+    if(existing) {
+        if(!alive(existing) || existing==parent || existing->Owner!=parent->Owner || UnitMount::mounted(existing) ||
+           (existing->WhatAmI()!=AbstractType::Unit && existing->WhatAmI()!=AbstractType::Infantry) ||
+           existing->Passengers.NumPassengers || existing->Absorbed || existing->BunkerLinkedItem || existing->ParasiteEatingMe ||
+           existing->ParasiteImUsing || existing->IsSinking || existing->IsBeingWarpedOut() || ForceMove::locked(existing) ||
+           std::any_of(links.begin(),links.end(),[&](const auto& p){return p.second.parentId==existing->UniqueID;})) return false;
+        carrier=abstract_cast<FootClass*>(parent);
+        if(existing->InLimbo || existing->Transporter) {
+            if(!carrier || !existing->InLimbo || existing->Transporter!=carrier || !carrier->Passengers.IndexOf(existing)) return false;
+        } else {
+            carrier=nullptr;
+            if(!existing->IsOnMap || existing->IsInAir()) return false;
+        }
+        oldPosition=existing->Location;oldBridge=existing->OnBridge;
+        if(carrier) {
+            carrier->RemovePassenger(existing);
+            existing->NextObject=nullptr;
+            if(carrier->GetTechnoType()->OpenTopped) {
+                carrier->ExitedOpenTopped(existing);
+                LogicClass::Instance.RemoveObject(existing);
+            }
+            existing->Transporter=nullptr;
+        } else if(!existing->Limbo()) return false;
+    }
+    l.child=existing?existing:static_cast<FootClass*>(a.unitType->CreateObject(parent->Owner));
+    for(const auto& [id,link]:links) if(link.parentId==l.parentId) l.installation=std::max(l.installation,link.installation);
+    ++l.installation;
     if(!l.child) return false;
     auto child=l.child;
     auto id=child->UniqueID;
     links.emplace(id,l); // Occupation hooks must already know the child during Unlimbo.
-    if(emerge(child,parent,position(l))) return true;
-    child->UnInit();links.erase(id);return false;
+    if(emerge(child,parent,at)) {
+        if(existing) {
+            child->QueueUpToEnter=nullptr;child->FrozenStill=false;
+            child->SetDestination(nullptr,true);child->SetTarget(nullptr);
+            if(child->Team) child->Team->LiberateMember(child);
+            if(carrier) {carrier->MarkForRedraw();carrier->Owner->RecheckPower=true;}
+        }
+        return true;
+    }
+    links.erase(id);
+    if(!existing) child->UnInit();
+    else if(carrier) {
+        restoringSeat=true;
+        carrier->EnterAsPassenger(child);
+        restoringSeat=false;
+        child->Transporter=carrier;
+        if(carrier->GetTechnoType()->OpenTopped) carrier->EnteredOpenTopped(child);
+    } else {
+        child->OnBridge=oldBridge;
+        ++Unsorted::ScenarioInit;
+        child->Unlimbo(oldPosition,DirType::North);
+        --Unsorted::ScenarioInit;
+    }
+    return false;
 }
 void trackAir(Link& l,bool flying) {
     if(!flying && l.trackerIndex<0) return;
@@ -102,26 +156,61 @@ void forget(DWORD id) {
         if(l.orderId==id) {l.ordered=nullptr;l.orderId=0;}
     }
 }
+vector<DWORD> installationOrder() {
+    vector<DWORD> ids;
+    for(const auto& [id,link]:links) ids.push_back(id);
+    std::stable_sort(ids.begin(),ids.end(),[](DWORD a,DWORD b){return links.at(a).installation<links.at(b).installation;});
+    return ids;
+}
+bool detach(Link& link) {
+    auto parent=link.parent;
+    if(parent->InLimbo || !parent->IsOnMap) return false;
+    auto child=link.child;
+    auto type=child->GetTechnoType();
+    const bool wasOnMap=!child->InLimbo;
+    const bool released=SpawnSite::find(parent->GetCoords(),3,[&](CellStruct at) {
+        auto& map=MapClass::Instance;
+        if(!map.IsWithinUsableArea(at,false)) return false;
+        auto cell=map.TryGetCellAt(at);
+        if(!cell || at==parent->GetMapCoords() || cell->GetContent() || cell->GetBuilding() ||
+           !cell->IsClearToMove(type->SpeedType,false,false,-1,type->MovementZone,-1,cell->ContainsBridge())) return false;
+        if(!child->InLimbo && !child->Limbo()) return false;
+        trackAir(link,false);
+        const auto id=child->UniqueID;
+        auto binding=links.extract(id);
+        child->OnBridge=cell->ContainsBridge();
+        if(!child->Unlimbo(cell->GetCoordsWithBridge(),DirType::North)) {
+            links.insert(std::move(binding));
+            return false;
+        }
+        ArtSp::ContinuousBeam::stop(child);
+        child->SetTarget(nullptr);child->LastTarget=nullptr;
+        child->SetDestination(nullptr,true);child->CurrentBurstIndex=0;
+        child->QueuedMission=Mission::None;child->ForceMission(Mission::Guard);
+        return true;
+    });
+    if(!released && wasOnMap && child->InLimbo) emerge(child,parent,position(link));
+    return released;
+}
 bool removeAttached(TechnoClass* parent,const PassiveAction& action) {
     if(!alive(parent) || links.empty()) return false;
     bindLoaded();
-    // Installing always creates a new native object. Its monotonically assigned
-    // ID preserves installation order in existing saves as well as new games.
     int removed=0;
-    for(auto it=links.end();it!=links.begin();) {
-        --it;
-        const auto& link=it->second;
+    const auto ids=installationOrder();
+    for(auto i=ids.rbegin();i!=ids.rend();++i) {
+        auto it=links.find(*i);
+        if(it==links.end()) continue;
+        auto& link=it->second;
         auto child=link.child;
         if(link.parent!=parent || !alive(child)) continue;
         if(!action.mountSlot.empty() && link.slot!=action.mountSlot) continue;
         if(action.unitType && child->GetTechnoType()!=action.unitType) continue;
-        auto id=it->first;
-        if(child->InLimbo || child->Limbo()) {
+        if(action.action=="detachunit") {
+            if(detach(link) && ++removed==action.removeMountCount) break;
+        } else if(child->InLimbo || child->Limbo()) {
             child->UnInit(); // The native cleanup hook releases the slot immediately.
             if(++removed==action.removeMountCount) break;
         }
-        // Cleanup can invalidate multiple iterators. Resume at the next older ID.
-        it=links.lower_bound(id);
     }
     return removed>0;
 }

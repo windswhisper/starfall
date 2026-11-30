@@ -1,5 +1,9 @@
 # 建筑高台
 
+![建筑高台提供抬高的台面供单位使用](media/high-platform.webp)
+[查看规则配置](../../../examples/ActSp/example_rules_2.ini#BuildingTypes,ASCMPPL)
+[查看美术配置](../../../examples/ActSp/example_art_2.ini)
+
 [返回目录](../index.md)
 
 建筑高台为高于周围地面的建筑平台，可承载地面单位和普通建筑。新建高台须使用完整的矩形外圈地基，中间留空作为台面。1×1 建筑即使填写 `HighPlatform.Enabled=yes` 也按普通建筑放置。旧存档中已建成的高台保留原台面。

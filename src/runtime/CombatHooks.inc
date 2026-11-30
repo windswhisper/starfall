@@ -37,7 +37,7 @@ DEFINE_HOOK(0x466507,SF_ProjectileLaunchScale,6) {
     auto bullet=R->ECX<BulletClass*>();
     if(auto owner=bullet->Owner) {
         if(owner->Owner && (ActionSequence::warheadScripts.contains(bullet->WH) || ProjectileShield::configured || Piercing::enabled(bullet->Type) ||
-           (!bullet->Type->Inviso && EntityWalls::hasProjectileBlockers())))
+           (bullet->Type->Inviso?EntityWalls::hasInvisoBlockers():EntityWalls::hasProjectileBlockers())))
             passiveBulletOwners[bullet->UniqueID]=owner->Owner->ArrayIndex;
         auto fixed=projectileBase.find(owner->UniqueID);
         auto state=projectileState.find(owner->UniqueID);

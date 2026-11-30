@@ -10,6 +10,39 @@
 
 配置字段见[科研项目](../research/projects.md)、[主动技能图标](../active/icons.md)、[目标指示器](../active/indicators.md)和[武器曳光](../artsp/tracers.md)。
 
+## 界面控件贴图
+
+在 `[Starfall.UI]` 设置通用贴图，在 `[Starfall.UI.阵营ID]` 覆盖本方界面。阵营 ID 取自原版 `[Sides]`，盟军为 `GDI`，苏军为 `Nod`，尤里为 `ThirdSide`。每个字段独立生效，省略或加载失败时依次使用通用贴图、内置贴图。
+
+| 参数 | 对应控件 |
+| --- | --- |
+| `Active.ButtonFrame` | 主动技能按钮框。按钮为 64×64，建议保留中央 44×44 的透明开口。 |
+| `Active.DefaultIcon` | 主动技能的默认图标。 |
+| `Research.Button` | 主界面科研按钮图案，进度边框由游戏叠加。 |
+| `Research.Card` | 三选一卡片底图，按卡片大小缩放，图标和文字绘制在上方。 |
+| `Research.DefaultIcon` | 科研项目的默认图标，同时用于卡片、已研究列表、外交页和羁绊浮窗。 |
+| `Active.Indicator.Ring` | 主动技能范围圆环。 |
+| `Active.Indicator.Target` | 主动技能目标准星。 |
+| `Active.Indicator.Arrow` | 方向型主动技能的瞄准箭头。 |
+
+```ini
+[Starfall.UI]
+Active.ButtonFrame=skill_frame.png
+Research.Card=research_card.png
+
+[Starfall.UI.GDI]
+Active.ButtonFrame=allied_frame.png
+Research.Card=allied_card.png
+
+[Starfall.UI.Nod]
+Research.Card=soviet_card.png
+
+[Starfall.UI.ThirdSide]
+Research.Card=yuri_card.png
+```
+
+以上字段支持外置 PNG 和游戏可加载的 PCX。PNG 使用透明通道，PCX 使用洋红色透明。技能或科研项目单独指定的图标、技能单独指定的指示器优先。外交页查看其他玩家的科研时沿用本方界面风格。
+
 ## 文本与名称
 
 科研、主动技能和单位头顶注释可配置文本或文本 ID。科研项目的 `Name`、`Summary`、`Detail` 和 `TargetLabel` 分别用于名称、简述、详情和作用对象显示。

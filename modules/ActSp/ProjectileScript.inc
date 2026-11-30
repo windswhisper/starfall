@@ -115,6 +115,7 @@ int invoke(lua_State* L) {
     lua_newtable(L);
     static const luaL_Reg methods[]={
         {"action",action},{"nearbyUnits",nearbyUnits},{"groundPoint",groundPoint},
+        {"randomInt",[](lua_State* L){return ScriptActions::drawRandomInt(L,chargeOperations);}},
         {"firer",[](lua_State* L){auto u=current(L).bullet->Owner;ScriptActions::pushUnit(L,alive(u)?u->UniqueID:0);return 1;}},
         {"speed",[](lua_State* L){lua_pushnumber(L,length(current(L).flight.velocity)/256);return 1;}},
         {"weaponSpeed",[](lua_State* L){lua_pushinteger(L,current(L).flight.weaponSpeed);return 1;}},

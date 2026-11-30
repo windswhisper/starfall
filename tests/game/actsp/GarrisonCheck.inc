@@ -250,11 +250,47 @@ void tick(int frame,bool load,HouseClass* house) {
         forceFireHeld=false;
         groundOrdered=true;
     }
-    if(frame==210) {
+    static int stoppedRifleShots=0,stoppedFlakShots=0;
+    if(frame>=210 && frame<218 && (static_cast<DWORD>(frame)+rifle)%8==0) {
         check(rifleShots>=4,"ground order persisted for repeated shots");
+        auto gun=post->Occupants[0],aa=post->Occupants[1];
+        check(gun->Target==MapClass::Instance.GetCellAt(forceCell) && aa->Target && aa->Target->UniqueID==air,
+              "occupants have ground and independent air targets before stop");
+        gun->RearmTimer.Stop(); // Ready on its automatic scan frame.
+        auto remaining=aa->RearmTimer.GetTimeLeft();
+        MapClass::UnselectAll();
+        check(post->Select(),"selected occupied bunker for Stop");
+        auto& queue=EventClass::OutList;
+        const int first=queue.Count;
+        for(auto command:CommandClass::Array) if(!_stricmp(command->GetName(),"StopObject")) {
+            command->Execute(static_cast<WWKey>('S'));
+            break;
+        }
+        EventClass* issued=nullptr;
+        for(int i=first;i<queue.Count;++i) if(queue[i].Type==EventType::Idle && queue[i].Idle.Whom.As_Building()==post)
+            issued=&queue[i];
+        check(issued!=nullptr,"native Stop command issues an order for the selected bunker");
+        // Replay the actual outgoing order now, on the exact acquisition frame under test.
+        EventClass stop(*issued);
+        stop.IsExecuted=false;
+        reinterpret_cast<void(__thiscall*)(EventClass*)>(0x4C6CB0)(&stop);
+        check(!BetterGarrison::orders.contains(post->UniqueID) && !gun->Target && !aa->Target &&
+              !gun->LastTarget && !aa->LastTarget && !gun->CurrentBurstIndex && !aa->CurrentBurstIndex,
+              "native stop clears the garrison order and both occupants' attacks");
+        check(aa->RearmTimer.GetTimeLeft()==std::max(1,remaining),"garrison stop preserves reload");
+        groundOrdered=false;ordered=0;lastRifle=lastFlak=0;
+        stoppedRifleShots=rifleShots;stoppedFlakShots=flakShots;
+        BetterGarrison::tick();
+        check(!gun->Target && !aa->Target && rifleShots==stoppedRifleShots && flakShots==stoppedFlakShots,
+              "garrison cannot reacquire on the stop frame");
+        post->Deselect();
+    }
+    if(frame==275) {
+        check(stoppedRifleShots && rifleShots>stoppedRifleShots && flakShots>stoppedFlakShots,
+              "stopped occupants resume normal guard targeting");
         check(post->ObjectClickedAction(Action::Self_Deploy,post,false),"submitted native garrison unload");
     }
-    if(frame==245) {
+    if(frame==310) {
         check(post && post->Occupants.Count==0,"native garrison unload survived firing");
         int released=0;
         for(auto unit:InfantryClass::Array) if((unit->UniqueID==rifle || unit->UniqueID==flak) && unit->IsOnMap &&

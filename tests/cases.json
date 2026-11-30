@@ -22,6 +22,7 @@
       "action-sequence"
     ],
     "passives": [
+      "building-interactions",
       "taunt",
       "taunt-team",
       "unit-mount",
@@ -249,8 +250,8 @@
       "Phases": ["fresh", "load"],
       "Standalone": false,
       "Expected": {
-        "fresh": ["PASS stage converts current infantry and vehicles and grants category discount and replacement", "PASS later trucks keep original type", "PASS overlapping bonds grant distinct members and owner-only rewards", "PASS atomic replacement preserves one bond while dropping the other", "PASS stage-only grant checks initial formula", "PASS crossed stages grant cash price license and chained research in order", "PASS stage passive reaches reinforcements and free choice is issued", "PASS preview reads zero before acquisition", "PASS detail reads the displayed player", "PASS legacy placeholders and fixed precision coexist", "PASS bad detail formulas affect only their own text", "PASS counter references validated", "PASS unowned counter ignores writes", "PASS friendly kills excluded", "PASS first contributor below threshold", "PASS second contributor enables shared bonus", "PASS saved", "PASS signed formula withdraws bonus"],
-        "load": ["PASS restored bond reactivates without a second payout", "PASS loaded active bond loses its permanent grants below threshold", "PASS persistent stage grants survive save", "PASS threshold reentry does not duplicate credits or tickets", "PASS retirement removes entitlements and keeps issued rewards", "PASS tooltips refresh from restored and changed progress", "PASS progress preserved per project variable and player", "PASS signed formula withdraws bonus", "PASS positive overflow saturates", "PASS negative change clamps at zero"]
+        "fresh": ["PASS player actions affect only acting house and its stage", "PASS global actions share live value and trigger both stages", "PASS stage converts current infantry and vehicles and grants category discount and replacement", "PASS later trucks keep original type", "PASS overlapping bonds grant distinct members and owner-only rewards", "PASS atomic replacement preserves one bond while dropping the other", "PASS stage-only grant checks initial formula", "PASS crossed stages grant cash price license and chained research in order", "PASS stage passive reaches reinforcements and free choice is issued", "PASS preview reads zero before acquisition", "PASS detail reads the displayed player", "PASS legacy placeholders and fixed precision coexist", "PASS bad detail formulas affect only their own text", "PASS counter references validated", "PASS unowned counter ignores writes", "PASS friendly kills excluded", "PASS first contributor below threshold", "PASS second contributor enables shared bonus", "PASS saved", "PASS signed formula withdraws bonus"],
+        "load": ["PASS separate player values survive reload", "PASS zero assignment uses event house without a unit", "PASS shared global survives reload", "PASS ownerless formulas and explicit zero work without overwriting on failure", "PASS restored bond reactivates without a second payout", "PASS loaded active bond loses its permanent grants below threshold", "PASS persistent stage grants survive save", "PASS threshold reentry does not duplicate credits or tickets", "PASS retirement removes entitlements and keeps issued rewards", "PASS tooltips refresh from restored and changed progress", "PASS progress preserved per project variable and player", "PASS signed formula withdraws bonus", "PASS positive overflow saturates", "PASS negative change clamps at zero"]
       }
     },
     {
@@ -695,11 +696,15 @@
           "PASS area per victim threshold",
           "PASS outgoing before incoming",
           "PASS no attacker skips finisher",
+          "PASS final intercepted hit blocked before passive removal",
+          "PASS event passive remains before limit",
           "PASS saved"
         ],
         "load": [
           "PASS trigger count loaded",
           "PASS blocked charge remains spent",
+          "PASS final heal after load removes passive and skips queued duplicate",
+          "PASS reacquired limited passive starts fresh",
           "PASS outgoing grant loaded"
         ]
       }
@@ -733,6 +738,19 @@
           "PASS volley restored",
           "PASS volley shot after load"
         ]
+      }
+    },
+    {
+      "Name": "building-interactions",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Save": "Interactions.sav",
+      "Log": "interactions.log",
+      "Phases": ["fresh","load"],
+      "Standalone": false,
+      "Expected": {
+        "fresh": ["PASS entrant healed inside transport","PASS all interactions counted once","PASS reactor bonus applied to house output","PASS saved"],
+        "load": ["PASS load preserves counts without replay","PASS unloading clears power bonus without entry rewards"]
       }
     },
     {
@@ -1445,6 +1463,7 @@
           "PASS active icon and label stay inside frame",
           "PASS cooldown countdown rounding grouping and rendering",
           "PASS all HexBrawl PCX icons and transparency",
+          "PASS shared and three faction UI skins",
           "PASS custom and automatic research subtitles"
         ],
         "load": [
@@ -1460,6 +1479,7 @@
           "PASS active icon and label stay inside frame",
           "PASS cooldown countdown rounding grouping and rendering",
           "PASS all HexBrawl PCX icons and transparency",
+          "PASS shared and three faction UI skins",
           "PASS custom and automatic research subtitles"
         ]
       }
@@ -2313,8 +2333,8 @@
       "Phases": ["fresh","load"],
       "Standalone": false,
       "Expected": {
-        "fresh": ["PASS patrol modes", "PASS saved", "PASS attack and rearm", "PASS Grizzly flew low and landed on guard cell", "PASS Grizzly fired and rearmed", "PASS ground guard waits for a free exit", "PASS ground guard lifecycle", "PASS better garrison lifecycle", "PASS building type damage override applied to garrison shot", "PASS building type fire-rate override applied to garrison reload", "PASS infantry guard lifecycle"],
-        "load": ["PASS patrol modes", "PASS attack and rearm", "PASS Grizzly flew low and landed on guard cell", "PASS Grizzly fired and rearmed", "PASS same ground guard after save", "PASS ground guard lifecycle", "PASS better garrison lifecycle", "PASS building type damage override applied to garrison shot", "PASS building type fire-rate override applied to garrison reload", "PASS same infantry guard reached its rally after save", "PASS infantry guard lifecycle"]
+        "fresh": ["PASS patrol modes", "PASS saved", "PASS attack and rearm", "PASS Grizzly flew low and landed on guard cell", "PASS Grizzly fired and rearmed", "PASS ground guard waits for a free exit", "PASS ground guard lifecycle", "PASS better garrison lifecycle", "PASS native Stop command issues an order for the selected bunker", "PASS native stop clears the garrison order and both occupants' attacks", "PASS garrison stop preserves reload", "PASS garrison cannot reacquire on the stop frame", "PASS stopped occupants resume normal guard targeting", "PASS building type damage override applied to garrison shot", "PASS building type fire-rate override applied to garrison reload", "PASS capture immediately transfers the existing infantry guard", "PASS capture preserves pending guard replacement", "PASS infantry guard lifecycle"],
+        "load": ["PASS patrol modes", "PASS attack and rearm", "PASS Grizzly flew low and landed on guard cell", "PASS Grizzly fired and rearmed", "PASS same ground guard after save", "PASS ground guard lifecycle", "PASS better garrison lifecycle", "PASS native Stop command issues an order for the selected bunker", "PASS native stop clears the garrison order and both occupants' attacks", "PASS garrison stop preserves reload", "PASS garrison cannot reacquire on the stop frame", "PASS stopped occupants resume normal guard targeting", "PASS building type damage override applied to garrison shot", "PASS building type fire-rate override applied to garrison reload", "PASS same infantry guard reached its rally after save", "PASS capture immediately transfers the existing infantry guard", "PASS capture preserves pending guard replacement", "PASS infantry guard lifecycle"]
       }
     },
     {
@@ -2378,7 +2398,7 @@
       "Phases": ["fresh","load"],
       "Standalone": false,
       "Expected": {
-        "fresh": ["PASS legal shot hit front face", "PASS real arc cleared low wall", "PASS vertical shot hit roof", "PASS ally filter", "PASS instant shot passed", "PASS explicit wall gates", "PASS original warhead splashed beside contact", "PASS shield height accepts both endpoints and rejects offsets beyond them", "PASS shield grid agrees with linear intersections", "PASS relocated shield is indexed in same frame", "PASS removed shield disappears from warm grid", "PASS shield 0.3 deals 30 once and splashes at entry", "PASS opt-in Inviso deals 30 to guard", "PASS Inviso passes default shield", "PASS default multiplier deals 100 once", "PASS zero absorbs direct hit splash and detonation", "PASS zero absorbs Inviso", "PASS absorbed physical shot plays one warhead animation", "PASS absorbed Inviso shot plays one warhead animation", "PASS zero shield absorbs laser damage", "PASS electric bolt drawn", "PASS radiation beam drawn", "PASS beam ends on incoming shield face", "PASS beam damages guard once at configured multiplier", "PASS unblocked beam damages original target", "PASS beam travels from overhead to the top of the shield", "PASS overhead damage matches the shield contact", "PASS homing missile keeps original target and firer at slanted launch", "PASS stock arcing shot reaches original aim", "PASS saved homing missile"],
+        "fresh": ["PASS legal shot hit front face", "PASS real arc cleared low wall", "PASS vertical shot hit roof", "PASS ally filter", "PASS instant shot passed", "PASS instant beam ends at building face", "PASS enabled building intercepts Inviso at face once", "PASS friendly Inviso passes enabled building", "PASS nearer building intercepts before active shield", "PASS explicit wall gates", "PASS original warhead splashed beside contact", "PASS shield height accepts both endpoints and rejects offsets beyond them", "PASS shield grid agrees with linear intersections", "PASS relocated shield is indexed in same frame", "PASS removed shield disappears from warm grid", "PASS shield 0.3 deals 30 once and splashes at entry", "PASS opt-in Inviso deals 30 to guard", "PASS Inviso passes default shield", "PASS default multiplier deals 100 once", "PASS zero absorbs direct hit splash and detonation", "PASS zero absorbs Inviso", "PASS absorbed physical shot plays one warhead animation", "PASS absorbed Inviso shot plays one warhead animation", "PASS zero shield absorbs laser damage", "PASS electric bolt drawn", "PASS radiation beam drawn", "PASS beam ends on incoming shield face", "PASS beam damages guard once at configured multiplier", "PASS unblocked beam damages original target", "PASS beam travels from overhead to the top of the shield", "PASS overhead damage matches the shield contact", "PASS homing missile keeps original target and firer at slanted launch", "PASS stock arcing shot reaches original aim", "PASS saved homing missile"],
         "load": ["PASS restored missile hit ordinary building"]
       }
     },

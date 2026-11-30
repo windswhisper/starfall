@@ -290,8 +290,8 @@ void drawButtonArt(const ActiveSkills::Spec& spec,RectangleStruct rect,bool enab
     RectangleStruct icon{rect.X+5,rect.Y+4,54,54},clip{rect.X+10,rect.Y+9,44,44};
     int opacity=enabled?255:112;
     if(spec.icon.empty() || !blit(spec.icon.c_str(),icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled))
-        blit("sfactive_default.png",icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled);
-    blit("sfframe.png",rect);
+        drawSkin(Slot::ActiveIcon,icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled);
+    drawSkin(Slot::ActiveFrame,rect);
 }
 void drawButtonLabel(const ActiveSkills::Spec& spec,RectangleStruct rect,bool enabled) {
     RectangleStruct label{rect.X+8,rect.Y+39,48,10};

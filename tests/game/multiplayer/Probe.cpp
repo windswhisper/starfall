@@ -291,7 +291,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiplayer,5) {
         if(frame==325) {
             UnitClass* old=nullptr;
             for(auto u:UnitClass::Array) if(u->UniqueID==originalGuard) old=u;
-            check(old && old->Owner==players[0],"original network guard retained ownership");
+            check(old && old->Owner==players[1],"original network guard followed captured outpost");
             old->UnInit();
         }
         if(frame==595 || frame==685) {

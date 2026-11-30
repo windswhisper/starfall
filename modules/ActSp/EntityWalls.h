@@ -25,9 +25,18 @@ bool hasBarriers();
 struct BlockerRules {
     int height; // terrain levels above the building's base
     bool blockAllied;
+    bool blockInviso;
 };
 const BlockerRules* blockerRules(BuildingTypeClass* type);
 bool hasProjectileBlockers();
+bool hasInvisoBlockers();
+struct BuildingImpact {
+    BuildingClass* building=nullptr;
+    CoordStruct point{};
+    bool physical=false;
+    double fraction=1;
+};
+BuildingImpact instantBeamImpact(TechnoClass* firer,HouseClass* house,const CoordStruct& from,const CoordStruct& to);
 HouseClass* firingHouse(BulletClass* bullet);
 bool blocksAttack(TechnoClass* shooter,AbstractClass* target,WeaponTypeClass* weapon);
 struct ScriptImpact {DWORD id=0; CoordStruct point{}; double multiplier=1; bool shield=false; double fraction=2;};
