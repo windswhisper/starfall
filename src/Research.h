@@ -26,7 +26,7 @@ inline bool matchesTarget(const std::vector<std::string>& targets,std::string_vi
 }
 constexpr int choices=3;
 inline constexpr const char* legacyIds[]={"sf_repair","sf_drain","sf_riposte"};
-enum class Effect { Passive, Credits, Technology, ConvertInfantry, ConvertVehicle, TypeCost, CategoryCost, ReplaceProduction, RandomResearch, FreeResearch, Invalid };
+enum class Effect { Passive, Credits, Technology, ConvertInfantry, ConvertVehicle, TypeCost, CategoryCost, ReplaceProduction, RandomResearch, FreeResearch, SuperWeapon, BuildLimit, ExecuteActions, Invalid };
 enum class Rarity { Common, Rare, Epic, Insane, Invalid };
 enum class CostCategory { Building, Defense, Infantry, Vehicle, Invalid };
 inline constexpr const wchar_t* categoryName(CostCategory category) {
@@ -55,6 +55,9 @@ struct EffectSpec {
     int credits=0;
     CostChange cost;
     ProjectReward reward;
+    std::string superWeapon;
+    int limitDelta=0;
+    std::vector<std::string> actions;
 };
 struct StageEffect : EffectSpec {std::string id;};
 struct Stage {
@@ -88,6 +91,9 @@ struct Option {
     bool stagesOnly=false;
     std::vector<Stage> stages;
     bool repeatable=false;
+    std::string superWeapon;
+    int limitDelta=0;
+    std::vector<std::string> actions;
 };
 struct BondTier {
     std::string id;
@@ -117,7 +123,7 @@ bool knownResearchVariable(const std::string& key);
 bool writePlayerVariable(int house,const std::string& name,int amount,bool assign);
 bool writeGlobalVariable(const std::string& name,int amount,bool assign);
 template<class Visitor>
-void forBondEffects(int house,Visitor visit,int source=-1) {
+void forBondEffectSources(int house,Visitor visit,int source=-1) {
     for(auto it=bondProgress.lower_bound({house,"",""});it!=bondProgress.end() && std::get<0>(it->first)==house;++it) {
         if(!it->second.active || it->second.grants.empty()) continue;
         auto index=bondIndex.find(std::get<1>(it->first));
@@ -125,19 +131,27 @@ void forBondEffects(int house,Visitor visit,int source=-1) {
         const auto& bond=bonds[index->second];
         for(const auto& tier:bond.tiers) if(tier.id==std::get<2>(it->first)) {
             if(source>=0 && bondCount(house,bond,source)<tier.required) break;
-            for(const auto& e:tier.effects) if(it->second.grants.contains(e.id)) visit(e);
+            for(const auto& e:tier.effects) if(it->second.grants.contains(e.id)) visit(bond,tier,e);
             break;
         }
     }
 }
+template<class Visitor>
+void forBondEffects(int house,Visitor visit,int source=-1) {
+    forBondEffectSources(house,[&](const Bond&,const BondTier&,const StageEffect& effect){visit(effect);},source);
+}
 // Stage completion and successful persistent effects are tracked separately.
 template<class Visitor>
-void forStageEffects(int house,const Option& project,Visitor visit) {
+void forStageEffectSources(int house,const Option& project,Visitor visit) {
     for(const auto& stage:project.stages) {
         auto it=stageProgress.find({house,project.id,stage.id});
         if(it!=stageProgress.end()) for(const auto& effect:stage.effects)
-            if(it->second.contains(effect.id)) visit(effect);
+            if(it->second.contains(effect.id)) visit(stage,effect);
     }
+}
+template<class Visitor>
+void forStageEffects(int house,const Option& project,Visitor visit) {
+    forStageEffectSources(house,project,[&](const Stage&,const StageEffect& effect){visit(effect);});
 }
 template<class Visitor>
 void forBaseEffects(const Option& project,Visitor visit) {

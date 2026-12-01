@@ -16,6 +16,7 @@ std::vector<Option> options;
 std::array<std::string,5> soundFiles;
 std::string freeRewardSound="builtin:available";
 unsigned uiGeneration=0;
+std::set<int> Detail::changedPassiveHouses;
 std::array<int,rarityCount> rarityWeights=defaultRarityWeights;
 std::array<std::wstring,rarityCount> Detail::rarityNameOverrides;
 std::array<std::optional<std::array<int,3>>,rarityCount> Detail::rarityColors;
@@ -199,6 +200,7 @@ void Detail::recordAcquisition(int house,int option) {
     auto& order=unlockOrder[house];
     for(const auto& id:project.replaces) {
         if(active.erase(id)) {
+            changedPassiveHouses.insert(house);
             auto values=counterValues.find(house);
             if(values!=counterValues.end()) {
                 const auto prefix=id+".";
@@ -212,11 +214,16 @@ void Detail::recordAcquisition(int house,int option) {
             std::erase(order,id);
         }
     }
-    if(active.insert(project.id).second) order.push_back(project.id);
+    if(active.insert(project.id).second) {
+        order.push_back(project.id);
+    }
     else {
         auto [it,firstRepeat]=repeatCounts.try_emplace({house,project.id},2);
         if(!firstRepeat && it->second<INT_MAX) ++it->second;
     }
+    forBaseEffects(project,[&](const auto& effect) {
+        if(effect.effect==Effect::Passive) changedPassiveHouses.insert(house);
+    });
     ++bondRevision;
 }
 std::vector<int> completedProjects(int house) {
@@ -265,18 +272,18 @@ static int grantSelected(int house,const char* country,int option) {
     grantProjectRewards(house,option,country);
     return option;
 }
+static std::set<std::pair<int,int>> rewardChain;
 int grantNamed(int house,const char* country,const std::string& id) {
     if(house<0 || !isEnabled()) return -1;
     const auto countryId=lower(country?country:"");
     for(int i=0;i<static_cast<int>(options.size());++i) {
         const auto& o=options[i];
-        if(o.id==id && ownershipAllows(house,o) && available(i) && meetsPrerequisites(house,i) && canApply(house,i) &&
+        if(o.id==id && !rewardChain.contains({house,i}) && ownershipAllows(house,o) && available(i) && meetsPrerequisites(house,i) && canApply(house,i) &&
             meetsCountryOrTech(house,o,countryId))
             return grantSelected(house,country,i);
     }
     return -1;
 }
-static std::set<std::pair<int,int>> rewardChain;
 int grantRandom(int house,const char* country,std::optional<Rarity> rarity) {
     if(house<0 || !isEnabled() || (rarity && (*rarity<Rarity::Common || *rarity>=Rarity::Invalid))) return -1;
     const auto countryId=lower(country?country:"");
@@ -319,6 +326,7 @@ void grantProjectRewards(int house,int option,const char* country) {
     const bool root=rewardChain.empty();
     rewardChain.emplace(house,option);
     const auto& project=options[option];
+    if(Detail::hasUnitActions(project)) Detail::executeAcquiredEffects(house,option);
     auto enqueue=[&](const auto& effect) {
         if(effect.effect==Effect::FreeResearch) grantFree(house,country,effect.reward.projects,effect.reward.rarity);
         if(effect.effect==Effect::RandomResearch) pending.push_back({house,country?country:"",effect.reward});
@@ -340,6 +348,7 @@ void grantProjectRewards(int house,int option,const char* country) {
     rewardChain.clear();
 }
 void reset() {
+    Detail::changedPassiveHouses.clear();
     clearPresentationCaches(true);
     Detail::rarityNameOverrides={};
     Detail::rarityColors={};

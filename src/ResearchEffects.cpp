@@ -5,6 +5,8 @@
 #include <BuildingTypeClass.h>
 #include <FactoryClass.h>
 #include <TechnoClass.h>
+#include <SuperClass.h>
+#include <SidebarClass.h>
 #include <cmath>
 
 using std::string;
@@ -95,20 +97,69 @@ bool useLicensedProduction(const HouseClass* house,TechnoTypeClass* type) {
 // with its build-limit-only argument so its factory and limit checks still run.
 using ProductionCheck=CanBuildResult(__thiscall*)(const HouseClass*,TechnoTypeClass*,bool,bool);
 ProductionCheck previousProductionCheck=nullptr;
+int adjustedBuildLimit(const HouseClass* house,TechnoTypeClass* type,int base);
+// CanBuild is synchronous. Preserve the original rule even when another house's
+// eligibility is queried recursively for the same product.
+struct ScopedLimit {
+    inline static ScopedLimit* active=nullptr;
+    TechnoTypeClass* type;
+    int saved,base;
+    ScopedLimit* previous;
+    static int original(TechnoTypeClass* type) {
+        for(auto p=active;p;p=p->previous) if(p->type==type) return p->base;
+        return type->BuildLimit;
+    }
+    ScopedLimit(TechnoTypeClass* type,int adjusted):type(type),saved(type->BuildLimit),base(original(type)),previous(active) {
+        active=this;type->BuildLimit=adjusted;
+    }
+    ~ScopedLimit() {type->BuildLimit=saved;active=previous;}
+};
+CanBuildResult checkWithLimit(const HouseClass* house,TechnoTypeClass* type,bool only,bool queued) {
+    int adjusted=adjustedBuildLimit(house,type,ScopedLimit::original(type));
+    if(adjusted==type->BuildLimit) return previousProductionCheck(house,type,only,queued);
+    ScopedLimit scope(type,adjusted);
+    return previousProductionCheck(house,type,only,queued);
+}
 CanBuildResult __fastcall checkLicensedProduction(const HouseClass* house,void*,TechnoTypeClass* type,bool limitsOnly,bool queued) {
     const auto& replace=replacements(house);
     if(replace.from.contains(type)) return CanBuildResult::Unbuildable;
     if(auto it=replace.to.find(type);it!=replace.to.end()) {
         // Check the original's country, prerequisites and factory eligibility,
         // then the replacement's own limits. Never mutate shared type rules.
-        auto result=previousProductionCheck(house,it->second,useLicensedProduction(house,it->second),queued);
+        auto result=checkWithLimit(house,it->second,useLicensedProduction(house,it->second),queued);
         if(result!=CanBuildResult::Buildable) return result;
-        return previousProductionCheck(house,type,true,queued);
+        return checkWithLimit(house,type,true,queued);
     }
     // Native AI eligibility can bypass TechLevel=-1. Keep replacement-only
     // types hidden for every unlicensed house, including AI production.
     if(requiresReplacement(type) && !hasProductionLicense(house,type)) return CanBuildResult::Unbuildable;
-    return previousProductionCheck(house,type,limitsOnly || useLicensedProduction(house,type),queued);
+    return checkWithLimit(house,type,limitsOnly || useLicensedProduction(house,type),queued);
+}
+// Factory queue admission and sidebar greying also call ShouldDisableCameo
+// directly. Let the installed checker see the same per-house quota as CanBuild.
+bool __fastcall checkResearchCameo(const HouseClass* house,void*,TechnoTypeClass* type) {
+    using Check=bool(__thiscall*)(const HouseClass*,TechnoTypeClass*);
+    auto check=reinterpret_cast<Check>(0x50B370);
+    if(!type) return check(house,type);
+    int adjusted=adjustedBuildLimit(house,type,ScopedLimit::original(type));
+    if(adjusted==type->BuildLimit) return check(house,type);
+    ScopedLimit scope(type,adjusted);
+    return check(house,type);
+}
+void installBuildLimitChecks() {
+    installProductionCheck();
+    for(uintptr_t site:{0x4C9CEA,0x6A5FE8,0x6A97EA,0x6AB656}) {
+        auto call=reinterpret_cast<BYTE*>(site);
+        int offset;
+        memcpy(&offset,call+1,sizeof(offset));
+        if(call[0]!=0xE8 || site+5+offset!=0x50B370) continue;
+        DWORD old;
+        if(!VirtualProtect(call,5,PAGE_EXECUTE_READWRITE,&old)) continue;
+        offset=static_cast<int>(reinterpret_cast<uintptr_t>(&checkResearchCameo)-(site+5));
+        memcpy(call+1,&offset,sizeof(offset));
+        FlushInstructionCache(GetCurrentProcess(),call,5);
+        VirtualProtect(call,5,old,&old);
+    }
 }
 bool nativeProductionPrerequisite=false;
 void installProductionCheck() {
@@ -132,6 +183,13 @@ void installProductionCheck() {
 // Vanilla has loaded buildLimitOnly into AL before pushing EDI.
 DEFINE_HOOK(0x4F787C,SF_NativeProductionLicense,7) {
     auto house=R->EBP<HouseClass*>();auto type=R->Stack<TechnoTypeClass*>(0x4C);
+    int adjusted=adjustedBuildLimit(house,type,ScopedLimit::original(type));
+    if(adjusted!=type->BuildLimit) {
+        ScopedLimit scope(type,adjusted);
+        auto result=house->CanBuild(type,R->AL()!=0,R->Stack<bool>(0x54));
+        if(result==CanBuildResult::Buildable) return 0x4F7BE3;
+        return result==CanBuildResult::TemporarilyUnbuildable?0x4F833C:0x4F80BE;
+    }
     if(!nativeProductionPrerequisite) {
         const auto& replace=replacements(house);
         // EDI has not been pushed yet: enter each epilogue after its pop edi.
@@ -164,6 +222,18 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
                 return fail("TargetTypes","未知的受益类别");
             return valid;
         }
+        case Effect::ExecuteActions:
+            if(o.actions.empty()) return fail("Actions","须填写有效的一次性动作节列表");
+            if(o.types.empty()) return fail("TargetTypes","须填写己方目标类型或类别");
+            for(const auto& id:o.types) if(id!="*" && !Research::isTargetCategory(id) && !TechnoTypeClass::Find(id.c_str()))
+                return fail("TargetTypes","未注册的科研动作目标类型");
+            return true;
+        case Effect::BuildLimit:
+            if(!o.limitDelta) return fail("BuildLimitModifier","须填写非零有符号整数");
+            if(o.types.empty()) return fail("TargetTypes","须填写生产类型 ID");
+            for(const auto& id:o.types) if(!TechnoTypeClass::Find(id.c_str()))
+                return fail("TargetTypes","未注册的生产类型");
+            return true;
         case Effect::TypeCost: {
             bool valid=true;
             if(!o.cost.delta) valid=fail("CostModifier","价格修正须为非零整数或百分比");
@@ -181,6 +251,8 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
             return valid;
         }
         case Effect::Credits: return o.credits>0 || fail("Credits","须填写正整数资金");
+        case Effect::SuperWeapon: return (!o.superWeapon.empty() && SuperWeaponTypeClass::Find(o.superWeapon.c_str())) ||
+            fail("SuperWeapon","须填写已注册的超级武器 ID");
         case Effect::FreeResearch:
             if(o.reward.count!=1) return fail("Reward.Count","一次发放一份免费科研");
             [[fallthrough]];
@@ -216,8 +288,16 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
         default: return fail("Effect","未知或缺少科研效果");
     }
 }
+SuperClass* availableSuperWeapon(HouseClass* house,const string& id) {
+    auto type=SuperWeaponTypeClass::Find(id.c_str());
+    auto super=type?house->Supers.GetItemOrDefault(type->ArrayIndex):nullptr;
+    return super && !super->IsPresent?super:nullptr;
+}
 bool researchEffectCanApply(HouseClass* h,const Research::EffectSpec& o,int source) {
     using Research::Effect;
+    if(o.effect==Effect::BuildLimit) return true;
+    if(o.effect==Effect::ExecuteActions) return Runtime::hasActionTargets(h,o.types);
+    if(o.effect==Effect::SuperWeapon) return availableSuperWeapon(h,o.superWeapon)!=nullptr;
     if(o.effect==Effect::FreeResearch) return Research::canOfferFree(h->ArrayIndex,h->Type->ID,o.reward.projects,o.reward.rarity,source);
     if(o.effect==Effect::RandomResearch) return Research::canGrantRandom(h->ArrayIndex,source,h->Type->ID,o.reward.rarity);
     if(o.effect==Effect::Passive || o.effect==Effect::TypeCost || o.effect==Effect::CategoryCost) return true;
@@ -258,14 +338,31 @@ bool researchEffectCanApply(HouseClass* h,const Research::EffectSpec& o,int sour
     }
     return o.effect==Effect::Credits;
 }
-bool applyResearchEffect(HouseClass* h,const Research::EffectSpec& o,int source) {
+static bool applyEffect(HouseClass* h,const Research::EffectSpec& o,int source,bool committed) {
     using Research::Effect;
-    if(!researchEffectCanApply(h,o,source)) return false;
-    if(source>=0 && Research::owns(h->ArrayIndex,Research::options[source].id) &&
-        (o.effect==Effect::Technology || o.effect==Effect::ReplaceProduction)) return true;
+    const bool license=o.effect==Effect::Technology || o.effect==Effect::ReplaceProduction;
+    if(committed && license) {
+        // Ownership now exposes the new license. Its original conflicts were
+        // checked before committing the purchase.
+        if(Research::acquisitionCount(h->ArrayIndex,Research::options[source].id)>1) return true;
+    } else {
+        if(!researchEffectCanApply(h,o,source)) return false;
+        if(source>=0 && license && Research::owns(h->ArrayIndex,Research::options[source].id)) return true;
+    }
     if(o.effect==Effect::RandomResearch || o.effect==Effect::FreeResearch) return true; // Dispatched after ownership commits.
     if(o.effect==Effect::Passive || o.effect==Effect::TypeCost || o.effect==Effect::CategoryCost) return true;
+    if(o.effect==Effect::BuildLimit) {h->RecheckTechTree=true;return true;}
+    if(o.effect==Effect::ExecuteActions) return Runtime::executeResearchActions(h->ArrayIndex,o.types,o.actions);
     if(o.effect==Effect::Credits) {h->GiveMoney(o.credits);return true;}
+    if(o.effect==Effect::SuperWeapon) {
+        auto super=availableSuperWeapon(h,o.superWeapon);
+        if(!super || !super->Grant(true,false,false)) return false;
+        super->RechargeTimer.TimeLeft=0;
+        super->SetReadiness(true);
+        if(h->IsCurrentPlayer() && SidebarClass::Instance.AddCameo(AbstractType::Special,super->Type->ArrayIndex))
+            SidebarClass::Instance.RepaintSidebar(1);
+        return true;
+    }
     if(o.effect==Effect::Technology) {
         h->RecheckTechTree=true;return true;
     }
@@ -283,6 +380,15 @@ bool applyResearchEffect(HouseClass* h,const Research::EffectSpec& o,int source)
     int changed=0;
     for(auto unit:targets) if(matchesConversion(unit,h,from,to) && Runtime::transformUnit(unit,to)) ++changed;
     return changed>0;
+}
+bool applyResearchEffect(HouseClass* house,const EffectSpec& effect,int source) {
+    return applyEffect(house,effect,source,false);
+}
+void executeAcquiredEffects(int house,int index) {
+    auto owner=HouseClass::Array.GetItemOrDefault(house);
+    const auto& project=options[index];
+    if(!project.effectList) applyEffect(owner,singleEffect(project),index,true);
+    else for(const auto& effect:project.effects) applyEffect(owner,effect,index,true);
 }
 }
 bool Research::available(int option) {
@@ -312,7 +418,7 @@ bool Research::executeEffect(int house,int option) {
     if(!canApply(house,option)) return false;
     auto h=HouseClass::Array.Items[house];const auto& o=options[option];
     if(!o.replaces.empty()) h->RecheckTechTree=true;
-    if(o.stagesOnly) return true;
+    if(o.stagesOnly || hasUnitActions(o)) return true;
     if(!o.effectList) return applyResearchEffect(h,singleEffect(o),option);
     bool applied=false;
     for(const auto& effect:o.effects) if(applyResearchEffect(h,effect,option)) applied=true;
@@ -323,7 +429,7 @@ void announceReward(int house,int option) {
     if(house>=0 && house<HouseClass::Array.Count) showResearchSelection(HouseClass::Array.Items[house],option);
 }
 struct CostAdjustment {
-    double percent=0, credits=0;
+    double percent=0, credits=0,limit=0;
     bool active=false;
 };
 using PriceKey=std::pair<int,TechnoTypeClass*>;
@@ -339,7 +445,7 @@ Research::CostCategory sidebarCategory(TechnoTypeClass* type) {
         default: return C::Invalid;
     }
 }
-CostAdjustment costAdjustment(HouseClass* house,TechnoTypeClass* type) {
+CostAdjustment costAdjustment(const HouseClass* house,TechnoTypeClass* type) {
     const auto owned=Research::unlocked.find(house->ArrayIndex);
     if(owned==Research::unlocked.end() || owned->second.empty()) return {};
     Research::ensureReady();
@@ -350,6 +456,10 @@ CostAdjustment costAdjustment(HouseClass* house,TechnoTypeClass* type) {
     const auto category=sidebarCategory(type);
     auto collect=[&](const auto& e,int copies) {
         using Research::Effect;
+        if(e.effect==Effect::BuildLimit && includes(e.types,id)) {
+            sum.limit+=static_cast<double>(e.limitDelta)*copies;
+            return;
+        }
         const bool byType=e.effect==Effect::TypeCost && includes(e.types,id);
         const bool byCategory=e.effect==Effect::CategoryCost && e.cost.category==category && e.cost.percent;
         if(!byType && !byCategory) return;
@@ -364,6 +474,13 @@ CostAdjustment costAdjustment(HouseClass* house,TechnoTypeClass* type) {
     }
     Research::forBondEffects(house->ArrayIndex,[&](const auto& e){collect(e,1);});
     return sum;
+}
+int adjustedBuildLimit(const HouseClass* house,TechnoTypeClass* type,int base) {
+    if(base==INT_MAX || !house || Research::unlocked.empty()) return base;
+    const double delta=costAdjustment(house,type).limit;
+    if(!delta) return base;
+    int limit=static_cast<int>(std::clamp(std::abs(static_cast<double>(base))+delta,0.0,static_cast<double>(INT_MAX)));
+    return base<0?-limit:limit;
 }
 }
 // GetActualCost has already applied country, difficulty and factory plant modifiers.

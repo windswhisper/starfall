@@ -13,7 +13,8 @@ void checkLinkedSources(UnitClass* tank,UnitClass* peer) {
     checkCloak(!skills.contains("linkcycle") && !skills.contains("linkmissing"),"invalid link definitions rejected");
     grantToUnit(tank,PassiveGrant{{"linka","linkother"},-1});
     checkCloak(ownsPassive(tank,"linknested") && ownsPassive(tank,"linkgained") &&
-        stackCount(tank->UniqueID,"linkgained")==0,"nested diamond grants once without layers");
+        unitStacks(tank,"linkgained")==1 && manualStackCount(tank->UniqueID,"linkgained")==0,
+        "nested diamond grants once without layers");
     auto acquisitions=[&]() {
         return std::count_if(pending.begin(),pending.end(),[&](const Event& e) {
             return e.holder==tank->UniqueID && e.trigger=="onpassivegained" && includes(e.snapshot,"linkgained");

@@ -273,6 +273,7 @@ Each effect section below lists its fields, accepted values, and behavior.
 [ResearchProjectID or EffectSectionID]
 Effect=GrantPassive
 ; Grants the registered passive to eligible current and future units.
+; Each unit retains its grants across saves. Acquiring the project again grants a consumed passive again.
 
 Passive=(registered passive ID)
 ; Selects the passive to grant.
@@ -294,6 +295,16 @@ Credits=(positive integer)
 ; Amount of credits to grant.
 ; Default: 0
 ```
+
+#### GrantSuperWeapon
+
+```ini
+[ResearchProjectID or EffectSectionID]
+Effect=GrantSuperWeapon
+SuperWeapon=NukeSpecial
+```
+
+`SuperWeapon` is a required ID from `[SuperWeaponTypes]`. The researching player gets one ready use in the sidebar. An unused grant survives save/load and is consumed when fired. If the player already has this superweapon, a single-effect project cannot be selected. A combined reward skips this effect and applies its other available effects. The existing charge and ownership are preserved.
 
 #### UnlockTech
 
@@ -400,7 +411,7 @@ Starfall.ResearchAs=(base type ID)
 ; Accepts one direct base type ID.
 ```
 
-This applies to `GrantPassive` and `ModifyTypeCost` effects for the acquiring house:
+This applies to `GrantPassive`, `ModifyTypeCost`, `ModifyBuildLimit`, and `ExecuteActions` effects for the acquiring house:
 
 - An effect targeting the variant alone remains specific to the variant.
 - Listing both the base and variant IDs in one effect applies it only once.
@@ -428,6 +439,39 @@ CostModifier=(nonzero signed integer or percentage)
 ; Adds a fixed credit amount or percentage to the production cost.
 ; Required
 ```
+
+#### ModifyBuildLimit
+
+```ini
+[ExpandedCapacity]
+Effect=ModifyBuildLimit
+TargetTypes=GATECH
+BuildLimitModifier=+1
+```
+
+Both fields are required. Specify concrete production type IDs and a nonzero signed integer. Changes add per acquiring house, including repeated purchases. A positive native limit counts currently owned objects, while a negative native limit counts lifetime production. Adding one slot to a lifetime limit of -1 yields -2. Capacity bottoms out at zero. Unlimited types stay unlimited and existing objects survive a reduction.
+
+#### ExecuteActions
+
+```ini
+[FieldReinforcements]
+Effect=ExecuteActions
+TargetTypes=GAPILE
+Actions=DeliverTank,TrainTank
+
+[DeliverTank]
+Action=SpawnUnit
+Action.UnitType=MTNK
+
+[TrainTank]
+Action=Promote
+Action.Target=Spawned
+Action.Levels=1
+```
+
+Both fields are required. TargetTypes accepts concrete IDs and the same category selectors as GrantPassive. Each matching live, on-map unit belonging to the researcher runs the ordered list once. Self and Target refer to that recipient. Spawned belongs to that recipient's list. Spawned or subsequently built units do not join the original selection. A RunScript step uses the ordinary unit script context with the recipient as ctx.self.
+
+An ordinary purchase runs its action reward after ownership and payment are committed. A project whose sole effect has no recipients cannot be purchased. A repeat acquisition selects again. Loading a save does not rerun the award. Delay, landing-first conversion, damage interception and pre-fire replacement require other contexts.
 
 #### ModifyCategoryCost
 

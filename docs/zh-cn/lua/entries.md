@@ -11,6 +11,7 @@
 | 武器开火 | 在武器上设置 `Starfall.FireScript`。 | 支持的武器接受一轮射击时执行。 |
 | 弹头引爆 | 在弹头上设置 `Starfall.DetonateScript`。 | 弹头在地图上引爆并结算伤害后执行。 |
 | 地图触发 | 注册[地图 Lua 预设](../map/lua-presets.md)，使用地图动作 `9602`。 | 对应地图触发动作执行时。 |
+| 科研结果 | 在 [ExecuteActions](../research/effects.md) 的动作节中配置 `Action=RunScript`。 | 每个匹配的己方单位各调用一次，`ctx.self` 指该单位。 |
 | 自定义超武 | 在 ActionSequence 的结果步骤中配置 `RunScript`。 | 对应超武步骤执行时。 |
 | 抛射体运动 | 在抛射体上设置 `ProjectileScript`。 | 发射、飞行更新及移动路径回调。 |
 

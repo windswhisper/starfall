@@ -111,6 +111,9 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
                 std::to_wstring(std::abs(o.cost.delta))+(o.cost.percent?L"%":L" 资金");
         }
         if(detail.empty()) detail=o.effect==Effect::Credits?L"立即获得 {credits} 资金":
+            o.effect==Effect::BuildLimit?L"建造上限调整 "+std::to_wstring(o.limitDelta):
+            o.effect==Effect::ExecuteActions?L"对所有符合条件的现有己方单位执行指定动作":
+            o.effect==Effect::SuperWeapon?L"获得一次已就绪的超级武器："+displayText(o.superWeapon):
             o.effect==Effect::FreeResearch?L"获得一次免费科研，从候选科技中选择一项":
             o.effect==Effect::RandomResearch?L"随机获得 "+std::to_wstring(o.reward.count)+L" 项符合条件且尚未拥有的科技":
             o.effect==Effect::Technology?L"获得指定单位或建筑的生产权限":
@@ -203,11 +206,12 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
 std::wstring Research::bondRewardText(const StageEffect& e) {
     switch(e.effect) {
         case Effect::Passive: return L"赋予被动 "+displayText(e.passive);
+        case Effect::SuperWeapon: return L"获得一次超级武器 "+displayText(e.superWeapon);
         case Effect::Technology: return L"解锁 "+displayText(e.technology);
         case Effect::ConvertInfantry: case Effect::ConvertVehicle: return displayText(e.from)+L" 转换为 "+displayText(e.to);
         case Effect::ReplaceProduction: return L"生产替换 "+displayText(e.from)+L" → "+displayText(e.to);
         default: {
-            Option part;part.effect=e.effect;part.cost=e.cost;part.reward=e.reward;part.credits=e.credits;
+            Option part;part.effect=e.effect;part.limitDelta=e.limitDelta;part.cost=e.cost;part.reward=e.reward;part.credits=e.credits;
             wchar_t requirement[96]{};
             return describeResearchEffect(part,{},requirement);
         }
@@ -224,6 +228,7 @@ std::wstring Research::describe(int option,int house) {
     std::wstring result;
     for(const auto& effect:o.effects) {
         Option part;part.effect=effect.effect;part.passive=effect.passive;part.types=effect.types;
+        part.superWeapon=effect.superWeapon;part.limitDelta=effect.limitDelta;
         part.cost=effect.cost;part.reward=effect.reward;part.credits=effect.credits;part.technology=effect.technology;part.from=effect.from;part.to=effect.to;
         wchar_t requirement[96]{};
         if(!result.empty()) result+=L'\n';

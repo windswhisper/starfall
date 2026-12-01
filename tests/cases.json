@@ -75,6 +75,8 @@
       "hex-tactics"
     ],
     "research": [
+      "research-superweapon",
+      "research-unit-results",
       "research-grant",
       "research-counter",
       "research-hud",
@@ -114,6 +116,8 @@
       "example-starters",
       "unit-mount",
       "research-grant",
+      "research-superweapon",
+      "research-unit-results",
       "research-counter",
       "ground-pickups",
       "unit",
@@ -252,6 +256,32 @@
       "Expected": {
         "fresh": ["PASS player actions affect only acting house and its stage", "PASS global actions share live value and trigger both stages", "PASS stage converts current infantry and vehicles and grants category discount and replacement", "PASS later trucks keep original type", "PASS overlapping bonds grant distinct members and owner-only rewards", "PASS atomic replacement preserves one bond while dropping the other", "PASS stage-only grant checks initial formula", "PASS crossed stages grant cash price license and chained research in order", "PASS stage passive reaches reinforcements and free choice is issued", "PASS preview reads zero before acquisition", "PASS detail reads the displayed player", "PASS legacy placeholders and fixed precision coexist", "PASS bad detail formulas affect only their own text", "PASS counter references validated", "PASS unowned counter ignores writes", "PASS friendly kills excluded", "PASS first contributor below threshold", "PASS second contributor enables shared bonus", "PASS saved", "PASS signed formula withdraws bonus"],
         "load": ["PASS separate player values survive reload", "PASS zero assignment uses event house without a unit", "PASS shared global survives reload", "PASS ownerless formulas and explicit zero work without overwriting on failure", "PASS restored bond reactivates without a second payout", "PASS loaded active bond loses its permanent grants below threshold", "PASS persistent stage grants survive save", "PASS threshold reentry does not duplicate credits or tickets", "PASS retirement removes entitlements and keeps issued rewards", "PASS tooltips refresh from restored and changed progress", "PASS progress preserved per project variable and player", "PASS signed formula withdraws bonus", "PASS positive overflow saturates", "PASS negative change clamps at zero"]
+      }
+    },
+    {
+      "Name": "research-unit-results",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Save": "UnitResults.sav",
+      "Log": "unit-results.log",
+      "Phases": ["fresh","load"],
+      "Standalone": true,
+      "Expected": {
+        "fresh": ["PASS raised native limit for purchaser","PASS two friendly barracks each ran ordered actions and Lua once","PASS saved","PASS repeat purchase"],
+        "load": ["PASS one-shot awards not replayed","PASS persistent build limit","PASS other house still limited","PASS repeat purchase"]
+      }
+    },
+    {
+      "Name": "research-superweapon",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Save": "ResearchSuper.sav",
+      "Log": "super-reward.log",
+      "Phases": ["fresh", "load"],
+      "Standalone": true,
+      "Expected": {
+        "fresh": ["PASS single-use ready", "PASS duplicate costs no points", "PASS other bundle reward paid", "PASS saved", "PASS single use consumed"],
+        "load": ["PASS ready after load", "PASS single use consumed", "PASS permanent charge preserved"]
       }
     },
     {

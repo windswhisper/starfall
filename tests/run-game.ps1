@@ -212,7 +212,7 @@ if ($Case -eq 'hex-icons') {
 } else {
     Copy-Item -LiteralPath (Join-Path $fixture 'Starfall.ini') -Destination $run
 }
-if ($Case -in 'taunt','chrono-teleport','force-move','vehicle-jump','passenger-ejection','building-upgrade','spawn-building','building-transform','unit-mount','weapon-script','map-lua','reward-text-map','research-grant','ground-pickups','passenger-consume') {
+if ($Case -in 'taunt','chrono-teleport','force-move','vehicle-jump','passenger-ejection','building-upgrade','spawn-building','building-transform','unit-mount','weapon-script','map-lua','reward-text-map','research-grant','research-unit-results','ground-pickups','passenger-consume') {
     $scripts=Get-Item -LiteralPath $run
     Get-ChildItem -LiteralPath $fixture -Filter '*.lua' | Copy-Item -Destination $scripts.FullName
 }

@@ -50,7 +50,7 @@ void refreshLinkedPassives(TechnoClass* unit) {
     if(old!=linkedGrants.end()) previous.swap(old->second);
     if(linked.empty()) linkedGrants.erase(uid);
     else linkedGrants[uid]=std::move(linked);
-    gainInputs.erase(uid);
+    queueGainCheck(uid);
     if(anyAuras) discoverAuras=true;
     for(const auto& id:previous) if(!linkedPassive(uid,id)) clearGrantProgress(unit,id);
 }
@@ -93,7 +93,7 @@ void refreshTransportGrants() {
         auto old=next.find(carrier->UniqueID),current=transportGrants.find(carrier->UniqueID);
         if(old==next.end() && current==transportGrants.end()) continue;
         if(old!=next.end() && current!=transportGrants.end() && old->second==current->second) continue;
-        gainInputs.erase(carrier->UniqueID);
+        queueGainCheck(carrier->UniqueID);
         if(old!=next.end()) for(const auto& [id,grant]:old->second) clearGrantProgress(carrier,id);
     }
 }
@@ -132,7 +132,7 @@ void removeAuraTarget(DWORD target,const vector<string>& grants) {
     for(const auto& id:grants) {
         auto it=unit->second.find(id);
         if(it!=unit->second.end() && --it->second==0) {
-            unit->second.erase(it);auraLosses[target].insert(id);gainInputs.erase(target);
+            unit->second.erase(it);auraLosses[target].insert(id);queueGainCheck(target);
         }
     }
     if(unit->second.empty()) auraGrants.erase(unit);
@@ -143,7 +143,7 @@ void updateAuraCoverage(AuraSource& source,const vector<string>& grants,std::set
     for(auto target:source.targets) if(!same || !targets.contains(target)) removeAuraTarget(target,source.grants);
     for(auto target:targets) if(!same || !source.targets.contains(target)) {
         auto& refs=auraGrants[target];
-        for(const auto& id:grants) if(refs[id]++==0) gainInputs.erase(target);
+        for(const auto& id:grants) if(refs[id]++==0) queueGainCheck(target);
     }
     source.grants=grants;
     source.targets=std::move(targets);

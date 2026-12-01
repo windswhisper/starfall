@@ -332,6 +332,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     }
     // Passives reference counter declarations; research rewards in turn validate passive IDs.
     if(loadPassives) loadPassives();
+    Runtime::clearResearchActions();
     using E=Research::Effect;
     // Expand only explicit research targets while loading. Combat and price lookups
     // can keep using their existing matching and per-house caches.
@@ -348,7 +349,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     }
     auto researchTargets=[&](E effect,const string& raw) {
         auto targets=split(raw);
-        if(effect!=E::Passive && effect!=E::TypeCost) return targets;
+        if(effect!=E::Passive && effect!=E::TypeCost && effect!=E::BuildLimit && effect!=E::ExecuteActions) return targets;
         const auto explicitCount=targets.size();
         for(size_t i=0;i<explicitCount;++i) {
             auto variants=researchVariants.find(targets[i]);
@@ -360,12 +361,35 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     };
     auto parseEffect=[](const string& effect) {
         return effect=="grantpassive"?E::Passive:effect=="givecredits"?E::Credits:
+            effect=="modifybuildlimit"?E::BuildLimit:effect=="executeactions"?E::ExecuteActions:
+            effect=="grantsuperweapon"?E::SuperWeapon:
             (effect=="unlocktech" || effect=="unlockteck")?E::Technology:effect=="convertinfantry"?E::ConvertInfantry:
             effect=="convertvehicle"?E::ConvertVehicle:effect=="modifytypecost"?E::TypeCost:
             effect=="modifycategorycost"?E::CategoryCost:effect=="replaceproduction"?E::ReplaceProduction:
             effect=="grantrandomresearch"?E::RandomResearch:effect=="grantfreeresearch"?E::FreeResearch:E::Invalid;
     };
     auto costFields=[&](auto& effect,const string& section) {
+        if(effect.effect==E::BuildLimit) {
+            auto raw=field(section,"BuildLimitModifier");
+            auto change=readCostChange(raw,"");
+            if(!change.percent) effect.limitDelta=change.delta;
+            if(effect.limitDelta) installBuildLimitChecks();
+        }
+        if(effect.effect==E::ExecuteActions) {
+            auto list=field(section,"Actions");
+            for(size_t start=0;;) {
+                auto end=list.find(',',start);
+                auto step=trim(list.substr(start,end-start));
+                if(step.empty() || !Runtime::compileResearchAction(step)) {
+                    warn(section,"Actions","无效或不支持的动作节 ["+step+"]");
+                    effect.actions.clear();break;
+                }
+                effect.actions.push_back(lower(step));
+                if(end==string::npos) break;
+                start=end+1;
+            }
+        }
+        if(effect.effect==E::SuperWeapon) effect.superWeapon=trim(field(section,"SuperWeapon"));
         if(effect.effect==E::TypeCost || effect.effect==E::CategoryCost)
             effect.cost=readCostChange(field(section,"CostModifier"),lower(field(section,"Category")));
         if(effect.effect==E::RandomResearch || effect.effect==E::FreeResearch) {
@@ -457,7 +481,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         auto listValue=field(id,"Effects");
         const bool hasList=hasField(id,"Effects");
         static const std::set<string> projectKeys={"stages","counters","name","summary","detail","detail.decimals","targetlabel","icon","countries","unlockwithtech","prerequisites","excludes","replaces","grantonly","rarity","effects","effect",
-            "repeatable","costmodifier","category","credits","technology","fromtype","totype","passive","targettypes","reward.rarity","reward.count","reward.researchoptions"};
+            "repeatable","actions","buildlimitmodifier","costmodifier","category","credits","technology","superweapon","fromtype","totype","passive","targettypes","reward.rarity","reward.count","reward.researchoptions"};
         const auto stageIds=split(field(id,"Stages"));
         o.stagesOnly=!stageIds.empty() && !hasList && field(id,"Effect").empty() && o.passive.empty();
         if((hasList || o.stagesOnly) && !Runtime::hasPassive(id) && !TechnoTypeClass::Find(id.c_str())) warnUnknown(id,projectKeys);

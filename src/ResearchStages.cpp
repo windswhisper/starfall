@@ -26,6 +26,7 @@ void activate(int house,const Option& project,const Stage& stage) {
         if(persistentEffect(effect.effect) && !owns(house,project.id)) continue;
         if(activateStageEffect(owner,effect)) {
             stageProgress.at(key).insert(effect.id);
+            if(effect.effect==Effect::Passive) changedPassiveHouses.insert(house);
             clearOfferCache();
         }
     }
@@ -34,7 +35,7 @@ void activate(int house,const Option& project,const Stage& stage) {
 
 bool persistentEffect(Effect effect) {
     return effect==Effect::Technology || effect==Effect::Passive || effect==Effect::TypeCost ||
-        effect==Effect::CategoryCost || effect==Effect::ReplaceProduction;
+        effect==Effect::BuildLimit || effect==Effect::CategoryCost || effect==Effect::ReplaceProduction;
 }
 bool activateStageEffect(HouseClass* owner,const StageEffect& effect) {
     const int house=owner->ArrayIndex;

@@ -96,6 +96,29 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveGained,5) {
         grantToUnit(u,PassiveGrant{{"sharedamage"},-1});
         capture("ondealdamage",u,other,u,other,23);dispatch();
         check(Research::balance(h)==21,"actual damage points");
+        auto from=UnitTypeClass::Find("HTNK");
+        auto recruit=spawnUnit(from,foe,u->GetCoords());
+        check(recruit && transformUnit(recruit,u->Type),"convert into a type with a native gain");
+        tickGains();dispatch();
+        check(includes(gainSeen[recruit->UniqueID],"born") && !includes(gainSeen[recruit->UniqueID],"chassis"),
+            "conversion observes only the current owner's grants");
+        recruit->SetOwningHouse(house);
+        tickGains();dispatch();
+        check(includes(gainSeen[recruit->UniqueID],"chassis"),"new owner supplies existing research");
+        auto location=recruit->Location;
+        check(recruit->Limbo(),"research holder enters limbo");
+        recruit->SetOwningHouse(foe);
+        tickGains();dispatch();
+        check(!includes(gainSeen[recruit->UniqueID],"chassis"),"old owner's research withdrawn in limbo");
+        recruit->SetOwningHouse(house);
+        tickGains();dispatch();
+        check(!includes(gainSeen[recruit->UniqueID],"chassis"),"acquisition deferred until placement");
+        check(recruit->Unlimbo(location,DirType::North),"research holder returns to map");
+        tickGains();dispatch();
+        check(includes(gainSeen[recruit->UniqueID],"chassis"),"research reacquired on placement");
+        check(transformUnit(recruit,from),"convert out of native binding");
+        tickGains();dispatch();
+        check(!gainSeen.contains(recruit->UniqueID),"conversion withdraws native gain");
         TerminateProcess(GetCurrentProcess(),0);
     }
     return 0;

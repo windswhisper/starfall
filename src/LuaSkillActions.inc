@@ -628,6 +628,10 @@ int invoke(lua_State* L) {
 }
 }
 const Skill* scriptSkill(const string& id) {
+    if(id.starts_with("@research:")) {
+        auto it=researchActionSteps.find(id.substr(10));
+        return it==researchActionSteps.end()?nullptr:&it->second;
+    }
     if(id.starts_with("@weapon:")) {
         auto it=weaponScripts.find(id);
         if(it!=weaponScripts.end()) return &it->second;

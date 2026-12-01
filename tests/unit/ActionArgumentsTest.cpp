@@ -3,9 +3,9 @@
 
 int parseArguments(lua_State* L) {
     ScriptFields fields{{"action","givecredits"},{"action.target","self"}};
-    std::optional<DWORD> target;std::optional<CellStruct> point;
+    ScriptActions::ActionPositions positions;
     bool fromSection=lua_toboolean(L,2)!=0;
-    ScriptActions::arguments(L,1,fields,target,point,fromSection);
+    ScriptActions::arguments(L,1,fields,positions,fromSection);
     lua_pushstring(L,fields.contains("action.amount")?fields.at("action.amount").c_str():fields.at("action.target").c_str());
     return 1;
 }

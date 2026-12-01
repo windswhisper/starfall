@@ -29,6 +29,7 @@ constexpr DWORD spawnedTargetsSaveTag=0x7E504653;
 constexpr DWORD mountOrdersSaveTag=0x80504653;
 constexpr DWORD delayedResultsSaveTag=0x81504653;
 constexpr DWORD infantryCastArtSaveTag=0x82504653;
+constexpr DWORD unitResearchSaveTag=0x86504653;
 constexpr DWORD playerVariablesSaveTag=0x85504653;
 constexpr DWORD globalVariablesSaveTag=0x84504653;
 constexpr DWORD mapPassiveRulesSaveTag=0x83504653;
@@ -161,6 +162,8 @@ bool loadFlightState(IStorage* storage) {
 bool saveState(IStream* stream) {
     if(!stream) return false;
     auto fractional=[](const auto& entry){return std::trunc(entry.second)!=entry.second;};
+    flushResearchUnits();
+    const bool saveResearchPassives=!unitResearchPassives.empty() || !Research::unlocked.empty();
     const bool savePlayerVariables=!PlayerVariables::variables.empty();
     const bool saveGlobals=savePlayerVariables || !GlobalVariables::values.empty();
     const bool saveMapRules=saveGlobals || !mapRules.empty();
@@ -604,6 +607,28 @@ bool saveState(IStream* stream) {
         header[0]=playerVariablesSaveTag;
         header[1]=static_cast<DWORD>(w.bytes.size());
     }
+    if(saveResearchPassives) {
+        w.word(static_cast<DWORD>(researchGrantHouses.size()));
+        for(int house:researchGrantHouses) w.word(house);
+        w.word(seedGainObservers);
+        w.word(static_cast<DWORD>(pendingGainUnits.size()));
+        for(auto id:pendingGainUnits) w.word(id);
+        w.word(static_cast<DWORD>(unitResearchPassives.size()));
+        for(const auto& [uid,state]:unitResearchPassives) {
+            w.word(uid);w.word(state.house);w.str(state.type);
+            w.word(static_cast<DWORD>(state.sources.size()));
+            for(const auto& [key,grant]:state.sources) {
+                w.str(key.first);w.str(key.second);w.word(grant.issued);w.word(grant.held);
+            }
+            if(w.bytes.size()>64*1024*1024) return false;
+        }
+        // Keep the base format independent of the unit table. Older optional
+        // sections retain their original layout and need no empty placeholders.
+        w.word(header[0]);w.word(header[1]);
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=unitResearchSaveTag;
+        header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -617,11 +642,20 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>playerVariablesSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>unitResearchSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
     if(FAILED(stream->Read(data.data(),header[1],&got)) || got!=header[1]) return fail("truncated payload");
+    const bool hasResearchTable=header[0]==unitResearchSaveTag;
+    DWORD baseSize=header[1];
+    if(hasResearchTable) {
+        if(data.size()<8) return fail("missing research table footer");
+        Reader footer{data,data.size()-8};
+        header[0]=footer.word();baseSize=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag ||
+           header[0]>playerVariablesSaveTag || baseSize>data.size()-8) return fail("invalid research table offset");
+    }
     Reader r{data};
     Counts restored;
     vector<Event> events;
@@ -1396,6 +1430,39 @@ bool loadState(IStream* stream) {
             if(house>=128 || !players.emplace(static_cast<int>(house),value).second) r.ok=false;
         }
     }
+    decltype(unitResearchPassives) restoredResearchPassives;
+    decltype(pendingGainUnits) restoredGainUnits;
+    decltype(researchGrantHouses) restoredGrantHouses;
+    bool seedGains=true;
+    if(hasResearchTable) {
+        if(!r.ok || r.pos!=baseSize) return fail("invalid research table boundary");
+        for(auto n=r.word();r.ok && n--;) {
+            auto house=r.word();
+            if(house>=128 || !restoredGrantHouses.insert(static_cast<int>(house)).second) r.ok=false;
+        }
+        DWORD flag=r.word();
+        if(flag>1) r.ok=false;
+        seedGains=flag!=0;
+        for(auto n=r.word();r.ok && n--;) {
+            auto id=r.word();
+            if(!id || !restoredGainUnits.insert(id).second) r.ok=false;
+        }
+        for(auto n=r.word();r.ok && n--;) {
+            auto id=r.word(),house=r.word();auto type=r.str();
+            auto [it,fresh]=restoredResearchPassives.try_emplace(id);
+            if(!id || !restoredGrantHouses.contains(house) || type.empty() || !fresh) {r.ok=false;break;}
+            auto& state=it->second;
+            state.house=static_cast<int>(house);state.type=std::move(type);
+            for(auto m=r.word();r.ok && m--;) {
+                ResearchSource key{r.str(512),r.str()};
+                auto issued=r.word(),held=r.word();
+                if(key.first.empty() || key.second.empty() || !issued || issued>INT_MAX || held>issued ||
+                   !state.sources.emplace(std::move(key),ResearchGrant{int(issued),int(held)}).second) r.ok=false;
+            }
+            state.rebuild();
+        }
+        if(r.word()!=header[0] || r.word()!=baseSize) r.ok=false;
+    }
     if(!r.ok || r.pos!=data.size()) return fail("invalid or trailing payload fields");
     // Parsing above must not mutate live state, including sequence and signal IDs.
     reset();
@@ -1409,7 +1476,12 @@ bool loadState(IStream* stream) {
     Research::stageProgress.swap(restoredStages);
     Research::bondProgress.swap(restoredBonds);
     Research::repeatCounts.swap(repeats);
-    recheckLoadedStages=!upgrades.empty();
+    unitResearchPassives.swap(restoredResearchPassives);
+    researchGrantHouses.swap(restoredGrantHouses);
+    pendingGainUnits.swap(restoredGainUnits);
+    seedGainObservers=seedGains;
+    migrateResearchGrants=!hasResearchTable && !upgrades.empty();
+    recheckLoadedStages=migrateResearchGrants;
     ForceMove::ejectOrders.swap(ejectOrders);ForceMove::descending.swap(descending);
     splitTargets.swap(restoredSplits);
     Taunt::controls.swap(restoredTaunts);Taunt::rebind=!Taunt::controls.empty();

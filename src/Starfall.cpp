@@ -236,16 +236,11 @@ struct SpawnGrant {
 std::map<DWORD,SpawnGrant> spawnGrants;
 bool anyGainSkills=false;
 std::map<DWORD,vector<string>> gainSeen;
-// Re-check bindings when their inputs change;
-// timed grants and explicit removals update ownership directly.
-struct GainInputs {
-    TechnoTypeClass* type=nullptr;
-    HouseClass* owner=nullptr;
-    size_t unlocked=0;
-    bool onMap=false;
-    bool operator==(const GainInputs&) const = default;
-};
-std::unordered_map<DWORD,GainInputs> gainInputs;
+std::set<DWORD> pendingGainUnits;
+bool seedGainObservers=true;
+void queueGainCheck(DWORD id) {
+    if(anyGainSkills) pendingGainUnits.insert(id);
+}
 bool anyIntervals=false;
 struct InteractionEvents {
     unsigned entrant=0,host=0;
@@ -462,9 +457,11 @@ std::map<DWORD,GrantImpact> bulletGrantImpacts;
 std::map<DWORD,int> passiveBulletOwners;
 std::set<DWORD> passiveBullets;
 std::set<DWORD> passiveDetonations;
+bool holdsResearchGrant(DWORD id,const string& skill);
 bool directSuppressed(DWORD id,const string& skill) {
     auto it=removedPassives.find(id);
     if(it==removedPassives.end() || !it->second.contains(skill)) return false;
+    if(holdsResearchGrant(id,skill)) return false;
     auto grants=warheadGrants.find(id);
     if(grants==warheadGrants.end()) return true;
     auto entry=grants->second.skills.find(skill);
@@ -519,33 +516,7 @@ const vector<string>& unitSkills(TechnoClass* unit) {
     if(added) it->second=readBoundPassiveIds(type);
     return it->second;
 }
-// Research layers follow the current owner and type, including units built after purchase.
-const std::map<string,int>& researchLayers(TechnoClass* unit) {
-    static const std::map<string,int> empty;
-    if(!unit || !unit->Owner || Research::unlocked.empty() || UnitMount::mounted(unit)) return empty;
-    static std::map<std::pair<int,TechnoTypeClass*>,std::map<string,int>> cache;
-    static unsigned revision=0,generation=0;
-    if(revision!=Research::bondRevision || generation!=Research::uiGeneration) {
-        cache.clear();revision=Research::bondRevision;generation=Research::uiGeneration;
-    }
-    int house=unit->Owner->ArrayIndex;
-    auto type=unit->GetTechnoType();
-    auto [it,added]=cache.try_emplace({house,type});
-    auto& layers=it->second;
-    if(!added) return layers;
-    auto typeId=lower(type->ID);
-    for(const auto& project:Research::options) {
-        int count=Research::acquisitionCount(house,project.id);
-        if(!count || (!project.repeatable && count==1)) continue;
-        std::set<string> matched;
-        Research::forBaseEffects(project,[&](const auto& e){
-            if(e.effect==Research::Effect::Passive && Research::matchesTarget(e.types,typeId,kind(unit),groundVehicle(unit)))
-                matched.insert(e.passive);
-        });
-        for(const auto& id:matched) layers[id]+=std::min(count,INT_MAX-layers[id]);
-    }
-    return layers;
-}
+#include "runtime/ResearchPassives.inc"
 int researchLayers(TechnoClass* unit,const string& id) {
     const auto& layers=researchLayers(unit);
     auto it=layers.find(id);
@@ -562,26 +533,10 @@ bool changeUnitStacks(TechnoClass* unit,const string& id,int amount,int maximum)
     return changeStacks(unit->UniqueID,id,amount,maximum,researchLayers(unit,id));
 }
 bool researchSkills(TechnoClass* unit,vector<string>* active=nullptr) {
-    if(!unit->Owner || UnitMount::mounted(unit)) return false;
-    auto unlocked=Research::unlocked.find(unit->Owner->ArrayIndex);
-    if(unlocked==Research::unlocked.end()) return false;
-    const auto type=lower(unit->GetTechnoType()->ID);
-    bool found=false;
-    for(const auto& o:Research::options) {
-        if(!unlocked->second.contains(o.id)) continue;
-        auto add=[&](Research::Effect effect,const vector<string>& types,const string& passive) {
-            if(effect!=Research::Effect::Passive || !Research::matchesTarget(types,type,kind(unit),groundVehicle(unit))) return;
-            found=true;if(active && !includes(*active,passive)) active->push_back(passive);
-        };
-        Research::forActiveEffects(unit->Owner->ArrayIndex,o,[&](const auto& e){add(e.effect,e.types,e.passive);});
-        if(found && !active) break;
-    }
-    Research::forBondEffects(unit->Owner->ArrayIndex,[&](const auto& e){
-        if(e.effect==Research::Effect::Passive && Research::matchesTarget(e.types,type,kind(unit),groundVehicle(unit))) {
-            found=true;if(active && !includes(*active,e.passive)) active->push_back(e.passive);
-        }
-    });
-    return found;
+    const auto& held=researchLayers(unit);
+    if(active) for(const auto& [id,layers]:held)
+        if(!includes(*active,id)) active->push_back(id);
+    return !held.empty();
 }
 bool directExtraSkills(TechnoClass* unit,vector<string>* active) {
     bool found=researchSkills(unit,active);
@@ -795,19 +750,22 @@ void observeGains(TechnoClass* unit) {
     if(old==gainSeen.end() || old->second!=current) gainSeen[unit->UniqueID]=std::move(current);
 }
 void tickGains() {
-    if(!anyGainSkills) return;
-    for(auto unit:TechnoClass::Array) {
-        if(!alive(unit)) continue;
-        const int house=unit->Owner?unit->Owner->ArrayIndex:-1;
-        auto owned=Research::unlocked.find(house);
-        auto retired=Research::retired.find(house);
-        const size_t replaced=retired==Research::retired.end()?0:retired->second.size();
-        GainInputs now{unit->GetTechnoType(),unit->Owner,replaced+(owned==Research::unlocked.end()?0:owned->second.size()),
-            unit->IsOnMap && !unit->InLimbo};
-        auto [it,fresh]=gainInputs.try_emplace(unit->UniqueID,now);
-        if(!fresh && it->second==now) continue;
-        it->second=now;
-        observeGains(unit);
+    flushResearchUnits();
+    if(!anyGainSkills || (!seedGainObservers && pendingGainUnits.empty())) return;
+    std::set<DWORD> changed;
+    changed.swap(pendingGainUnits);
+    if(seedGainObservers) {
+        for(auto unit:TechnoClass::Array) if(unit) {
+            observeGains(unit);
+        }
+        seedGainObservers=false;
+        return;
+    }
+    for(auto id:changed) {
+        TargetClass ref;
+        ref.m_ID=id;
+        ref.m_RTTI=static_cast<unsigned char>(AbstractType::Abstract);
+        observeGains(ref.As_Techno());
     }
 }
 void capture(const char* event,TechnoClass* holder,TechnoClass* other,TechnoClass* attacker,TechnoClass* victim,int damage,unsigned entryKind=0) {
@@ -925,6 +883,7 @@ void observeTransitions() {
 #include "runtime/RewardText.inc"
 #include "runtime/PassiveActions.inc"
 #include "LuaAnim.inc"
+std::map<string,Skill> researchActionSteps;
 #include "LuaSkillActions.inc"
 #include "OrdnanceEffects.inc"
 #include "WarheadScripts.inc"
@@ -1214,7 +1173,8 @@ void reset() {
     spawnGrants.clear();
     anySpawnPassives=false;
     anyGainSkills=false;
-    gainInputs.clear();
+    pendingGainUnits.clear();
+    seedGainObservers=true;
     gainSeen.clear();
     UnitHealth::pools.clear();
     fireRateBase.clear();
@@ -1265,6 +1225,10 @@ void reset() {
     previousState.clear();
     reportedDeaths.clear();
     removedPassives.clear();
+    unitResearchPassives.clear();
+    researchGrantHouses.clear();
+    pendingResearchUnits.clear();
+    migrateResearchGrants=false;
     passiveBullets.clear();
     passiveDetonations.clear();
     stateTimers.clear();
@@ -1367,6 +1331,8 @@ const vector<string>* PassiveRules::scriptFunctions(const string& module) {
     return it==scriptModules.end()?nullptr:&it->second.functions;
 }
 
+#include "runtime/ResearchActions.inc"
+
 bool Research::Detail::Runtime::hasPassive(const string& id) { return skills.contains(id); }
 // Use the persisted extension stream shared with Lua random draws. Native RNG
 // activity during scenario loading must not reroll a pending research reward.
@@ -1454,14 +1420,28 @@ DEFINE_HOOK(0x683549, SF_ScenarioStart, 9) {
 // between synchronous Lua calls, stay eligible even while no cell lists them.
 DEFINE_HOOK(0x6F3259,SF_NearbyUnitCreated,7) {
     auto unit=R->ESI<TechnoClass*>();
+    if(!Research::unlocked.empty()) pendingResearchUnits.insert(unit->UniqueID);
+    queueGainCheck(unit->UniqueID);
     ArtSp::TipsLabel::refresh(unit);
     LuaNearby::moved(unit);
     Piercing::targetMoved(unit->UniqueID);
     return 0;
 }
-// RegisterGain also runs after in-place type conversions.
+// Native placement and ownership registration also cover in-place type conversions.
 DEFINE_HOOK(0x502A95,SF_TipsLabelRegisterGain,6) {
-    ArtSp::TipsLabel::refresh(R->ESI<TechnoClass*>());
+    auto unit=R->ESI<TechnoClass*>();
+    if(!Research::unlocked.empty()) pendingResearchUnits.insert(unit->UniqueID);
+    queueGainCheck(unit->UniqueID);
+    ArtSp::TipsLabel::refresh(unit);
+    return 0;
+}
+// SetOwningHouse skips native registration when the unit is inside a transport.
+DEFINE_HOOK(0x70173B,SF_OffMapOwnerGain,5) {
+    auto unit=R->ESI<TechnoClass*>();
+    if(unit->InLimbo) {
+        if(!Research::unlocked.empty()) pendingResearchUnits.insert(unit->UniqueID);
+        queueGainCheck(unit->UniqueID);
+    }
     return 0;
 }
 DEFINE_HOOK(0x47EA90,SF_NearbyCellRemoval,8) {
@@ -1488,6 +1468,8 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     splitTargets.erase(R->ECX<TechnoClass*>()->UniqueID);
     ProjectileShield::forget(R->ECX<TechnoClass*>());
     auto id=R->ECX<TechnoClass*>()->UniqueID;
+    unitResearchPassives.erase(id);
+    pendingResearchUnits.erase(id);
     Taunt::forget(id);
     Mount::forget(id);
     LuaNearby::forget(id);
@@ -1506,7 +1488,7 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     transportGrants.erase(id);
     std::erase_if(transportStateKeys,[&](const auto& key){return key.first==id;});
     spawnGrants.erase(id);
-    UnitHealth::pools.erase(id);gainSeen.erase(id);gainInputs.erase(id);
+    UnitHealth::pools.erase(id);gainSeen.erase(id);pendingGainUnits.erase(id);
     hitSequences.erase(id);std::erase_if(observedHits,[&](const auto& entry){return entry.first.first==id;});
     warheadGrants.erase(id);passiveStacks.erase(id);cloakableUnits.erase(id);mirageUnits.erase(id);immuneUnits.erase(id);mindImmuneUnits.erase(id);empUnits.erase(id);projectileBase.erase(id);projectileState.erase(id);rangeBase.erase(id);rangeState.erase(id);fireRateBase.erase(id);fireRateState.erase(id);
     experienceState.erase(id);
@@ -1786,6 +1768,6 @@ SYRINGE_HANDSHAKE(info) {
     if(!info || info->cbSize<sizeof(SyringeHandshakeInfo)) return E_INVALIDARG;
     if(info->exeCRC!=0x54CC0A13) return E_FAIL;
     if(info->Message && info->cchMessage>0)
-        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.42");
+        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.43");
     return S_OK;
 }

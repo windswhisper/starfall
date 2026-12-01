@@ -10,6 +10,7 @@
 [科研项目 ID 或结果节 ID]
 Effect=GrantPassive
 ; 向符合条件的现有及后续己方单位授予被动。
+; 单位实际持有的科研被动随存档恢复。被动消耗后，再次获得同一科研可重新授予。
 
 Passive=(被动 ID)
 ; 指定已注册的被动。
@@ -35,6 +36,19 @@ Credits=(正整数)
 ; 指定资金数量。
 ; 默认值：0；有效奖励需要正数。
 ```
+
+## 获得一次性超级武器
+
+```ini
+[科研项目 ID 或结果节 ID]
+Effect=GrantSuperWeapon
+; 向获得科研的玩家发放一次已就绪的超级武器，发射后收回。
+
+SuperWeapon=NukeSpecial
+; 必填，填写 [SuperWeaponTypes] 注册的超武 ID。此例为核弹。
+```
+
+玩家已有同名超武时，单效果项目暂不可选；组合奖励跳过该项，继续发放其他可用结果。未使用的奖励随游戏存档保留。
 
 ## 解锁建造
 
@@ -174,12 +188,49 @@ CostModifier=(非零有符号百分比)
 
 生产订单开始时锁定价格，取消时退还实际支付金额。多个科研百分比调整相加，固定金额调整随后计算。
 
+## 修改建造上限
+
+```ini
+[科研项目 ID 或结果节 ID]
+Effect=ModifyBuildLimit
+TargetTypes=GATECH
+; 必填，填写一个或多个生产类型 ID。
+BuildLimitModifier=+1
+; 必填，非零整数。正数增加名额，负数减少名额。
+```
+
+仅影响获得科研的玩家。各项修正相加，可重复获得的基础科研每次都叠加。原生正上限按当前拥有量计算，负上限按累计生产量计算；例如原上限为 -1，增加 1 个名额后为 -2。名额最低为 0，原本无限的类型继续无限。降低上限时保留现有单位。
+
+## 对现有单位执行动作
+
+```ini
+[后勤补给]
+Effect=ExecuteActions
+TargetTypes=GAPILE,GAPILE6
+; 必填。支持类型 ID、*、@Infantry、@Vehicle、@GroundVehicle、@Aircraft、@Building。
+Actions=发放油井车,晋升新车
+; 必填。按顺序引用一次性动作节，每个匹配单位各执行完整列表一次。
+
+[发放油井车]
+Action=SpawnUnit
+Action.UnitType=DBC_CAOILDX
+
+[晋升新车]
+Action=Promote
+Action.Target=Spawned
+Action.Levels=1
+```
+
+获得科研时自动选取当前在地图上的己方目标。三座符合条件的兵营各出一辆车，本轮新生成的单位不会再加入目标名单。`Self` 和 `Target` 均指当前匹配单位，`Spawned` 指这一个单位的动作列表刚生成的单位。允许用 `Action=RunScript` 调用 Lua，`ctx.self` 指当前匹配单位。
+
+普通科研在购买结算后执行动作；只有这一项结果且没有匹配单位时无法购买。以后新建单位或读档不会补发，再次获得该科研会重新选取。同步伤害拦截、开火前替换武器、`Delay` 和等待降落的变形不适用于此入口。
+
 ## 变体继承科研目标
 
 ```ini
 [变体类型 ID]
 Starfall.ResearchAs=(基础类型 ID)
-; 使以基础类型为目标的 GrantPassive 和 ModifyTypeCost 也作用于此变体。
+; 使以基础类型为目标的 GrantPassive、ModifyTypeCost、ModifyBuildLimit 和 ExecuteActions 也作用于此变体。
 ; 只接受一个直接基础类型 ID。
 ```
 

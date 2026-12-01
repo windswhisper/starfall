@@ -430,6 +430,7 @@ std::wstring targetLabel(const Research::Option& option,bool compact) {
     }
     if(option.effect==Research::Effect::CategoryCost) return std::wstring(L"本方")+Research::categoryName(option.cost.category);
     if(option.effect==Research::Effect::Credits) return L"本方资金";
+    if(option.effect==Research::Effect::SuperWeapon) return L"本方超武";
     if(option.effect==Research::Effect::RandomResearch || option.effect==Research::Effect::FreeResearch) return L"本方科研";
     if(option.effect==Research::Effect::Technology) {
         auto type=TechnoTypeClass::Find(option.technology.c_str());
@@ -696,7 +697,7 @@ void drawInfoTip(const RectangleStruct& icon) {
     RectangleStruct tip{std::max(view.X,icon.X+icon.Width-width),icon.Y+icon.Height+4,width,52};
     DSurface::Composite->FillRect(&tip,color(14,23,36));
     DSurface::Composite->DrawRect(&tip,color(75,111,131));
-    ResearchText::draw(L"流火实验室 0.42",tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
+    ResearchText::draw(L"流火实验室 0.43",tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
     ResearchText::draw(L"By 斩断云天",tip.X+10,tip.Y+28,color(159,194,210),14,width-20);
 }
 void centered(const std::wstring& text,RectangleStruct bounds,int y,int ink,int size,Surface* surface=DSurface::Composite) {

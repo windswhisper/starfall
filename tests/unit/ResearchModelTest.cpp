@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+void Research::Detail::executeAcquiredEffects(int,int) {}
+
 // Only the game boundary is substituted. The real model and text utilities are
 // linked as separate translation units, with no game headers or process needed.
 namespace {

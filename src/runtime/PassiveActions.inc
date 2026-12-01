@@ -452,6 +452,8 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
         auto replacement=BuildingTransform::convert(static_cast<BuildingClass*>(target),static_cast<BuildingTypeClass*>(to),
             [](BuildingClass* previous,BuildingClass* current) {
                 const auto id=current->UniqueID;
+                pendingResearchUnits.insert(id);
+                queueGainCheck(id); // Building conversion rebinds the original ID after placement.
                 BuildingResearch::forget(previous->UniqueID);
                 BuildingResearch::trackBuilding(current);
                 for(auto& [child,link]:UnitMount::links) {
@@ -763,7 +765,10 @@ bool removeHeldPassive(TechnoClass* unit,const string& id) {
         granted->second.skills.erase(id);
         if(granted->second.skills.empty()) warheadGrants.erase(granted);
     }
-    removedPassives[uid].insert(id);
+    consumeResearchGrants(uid,id);
+    auto remaining=unitSkills(unit);
+    directExtraSkills(unit,&remaining);
+    if(includes(remaining,id)) removedPassives[uid].insert(id);
     Taunt::remove(unit,id);
     eraseStacks(uid,id);
     refreshLinkedPassives(unit);

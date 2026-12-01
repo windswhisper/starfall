@@ -21,15 +21,26 @@ void checkResearchRoundSave(int house) {
         return !load(bad) && Research::completedRounds==rounds && Research::unlocked==owned && Research::points==points &&
             Research::raritySequenceSeed==previousSeed;
     };
-    auto bad=saved;word(bad,bad.size()-4,5);
+    // Corrupt fields in the legacy base payload independently of the unit table.
+    auto base=saved;
+    DWORD outerTag=0;memcpy(&outerTag,base.data(),4);
+    if(outerTag==unitResearchSaveTag) {
+        DWORD length=0;memcpy(&length,base.data()+base.size()-4,4);
+        check(length<=base.size()-16,"base save length");
+        memcpy(base.data(),base.data()+base.size()-8,8);
+        base.resize(length+8);
+        auto brokenTable=saved;brokenTable.pop_back();
+        check(rejected(brokenTable),"truncated unit research save rejected atomically");
+    }
+    auto bad=base;word(bad,bad.size()-4,5);
     check(rejected(bad),"excess research rounds rejected atomically");
-    bad=saved;word(bad,bad.size()-8,128);
+    bad=base;word(bad,bad.size()-8,128);
     check(rejected(bad),"invalid research house rejected atomically");
-    bad=saved;word(bad,bad.size()-12,129);
+    bad=base;word(bad,bad.size()-12,129);
     check(rejected(bad),"excess research houses rejected atomically");
-    bad=saved;bad.pop_back();word(bad,4,static_cast<DWORD>(bad.size()-8));
+    bad=base;bad.pop_back();word(bad,4,static_cast<DWORD>(bad.size()-8));
     check(rejected(bad),"truncated research rounds rejected atomically");
-    auto old=saved;old.resize(old.size()-16);word(old,0,pickupSaveTag);word(old,4,static_cast<DWORD>(old.size()-8));
+    auto old=base;old.resize(old.size()-16);word(old,0,pickupSaveTag);word(old,4,static_cast<DWORD>(old.size()-8));
     Research::completedRounds.clear();
     check(load(old) && Research::completedRounds==rounds,"legacy save resumes after owned projects");
     Research::completedRounds.clear();

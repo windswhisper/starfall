@@ -53,6 +53,8 @@ void Detail::checkBonds(int house,int acquired) {
             if(count<tier.required) {
                 auto it=bondProgress.find(key);
                 if(it!=bondProgress.end() && it->second.active) {
+                    for(const auto& effect:tier.effects) if(effect.effect==Effect::Passive && it->second.grants.contains(effect.id))
+                        changedPassiveHouses.insert(house);
                     it->second.active=false;it->second.grants.clear();withdrawn=true;
                 }
                 continue;
@@ -78,6 +80,7 @@ void Detail::checkBonds(int house,int acquired) {
             } else if(!task.first) continue;
             if(activateStageEffect(recipient,effect)) {
                 state.grants.insert(effect.id);
+                if(effect.effect==Effect::Passive) changedPassiveHouses.insert(task.house);
                 clearOfferCache();
             }
         }
