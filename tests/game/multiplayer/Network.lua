@@ -8,6 +8,17 @@ function skill.moveOrder(ctx)
     assert(ctx.self:moveTo({x=point.x+2, y=point.y}))
 end
 function skill.cast(ctx)
+    local wh = assert(ctx:registerWarhead("AP",{CellSpread=1.5,PercentAtMax=0.5,
+        Verses="100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%"}))
+    local recipe = ctx.self:owner() % 2 == 0 and {Damage=80, Warhead=wh} or {Warhead=wh, Damage=80}
+    local gun = assert(ctx:registerWeapon("120mm",recipe))
+    assert(ctx:weaponRule(gun,"Warhead")==wh and ctx:warheadRule(wh,"CellSpread")==1.5)
+    assert(ctx.event.targetType == ctx.target:type())
+    local speed = ctx:typeRule(ctx.target, "Speed")
+    assert(type(speed) == "number" and ctx:typeIni(ctx.event.targetType, "Primary"))
+    local copy = assert(ctx:registerType(ctx.event.targetType, {Strength=50, Primary="120mm", Speed=speed}))
+    assert(ctx:typeRule(copy, "Strength") == 50 and ctx:typeIni(copy, "Primary") == "120mm")
+    assert(ctx:typeIni(copy, "Starfall.MissingField") == nil)
     ctx.state.casts = (ctx.state.casts or 0) + 1
     ctx.state.roll = ctx:randomInt(-1000000, 1000000)
     if ctx.state.casts == 1 then

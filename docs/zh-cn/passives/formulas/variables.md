@@ -11,6 +11,7 @@
 | `Self.DestinationDistance` | 持有者到当前移动命令目的格的水平直线距离，以格为单位，可含小数。无有效移动目的地时无值。 |
 | `Self.Rank` | 等级：0 新兵、1 老兵、2 精英；仅持续状态。 |
 | `Self.GattlingStage`、`Self.MaxGattlingStage` | 当前盖特阶段及总阶段数；仅持续状态；未配置盖特阶段时均为 0。 |
+| `Nearby.Count` | 当前被动上次扫描到的匹配单位数。用于 `WhileState` 的属性倍率公式，需配置 `Condition.Nearby.Range`。同一个被动的条件和倍率共用该次扫描。 |
 | `Owner.PowerOutput`、`Owner.PowerDrain`、`Owner.PowerSurplus` | 所属玩家的总发电、耗电和剩余电力；仅持续状态。 |
 | `Target.Health`、`Target.MaxHealth`、`Target.Cost` | 事件对方或当前目标的数值，并非 `Action.Target` 的数值。 |
 | `This.Stack` | 当前被动的有效层数。 |

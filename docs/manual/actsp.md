@@ -6,15 +6,18 @@
 
 - [Overview and installation](#overview-and-installation)
 - [Continuous unit orders](#continuous-unit-orders)
+- [Turret facing and firing arcs](#turret-facing-and-firing-arcs)
 - [Drone behavior](#drone-behavior)
 - [Advanced garrison](#advanced-garrison)
 - [Raised platform](#raised-platform)
 - [Mobile build nodes](#mobile-build-nodes)
+- [Building placement rotations and type identity](#building-placement-rotations-and-type-identity)
 - [Entity walls](#entity-walls)
 - [Projectile interception by buildings](#projectile-interception-by-buildings)
 - [Lua projectile motion](#lua-projectile-motion)
 - [Target-relative weapon origin](#target-relative-weapon-origin)
 - [Piercing projectiles](#piercing-projectiles)
+- [Decoy flares](#decoy-flares)
 - [ActionSequence superweapons](miscellaneous.md#actionsequence-superweapons)
 
 ## Special behavior submodule
@@ -26,6 +29,34 @@ ActSp is built into `Starfall.dll`. It adds patrol modes for native aircraft spa
 Run `build.cmd` from the repository root to build `build/Starfall.dll`. Place it beside `gamemd.exe` and load it with SyringeEx. When upgrading from a two-DLL installation, move the old `ActSp.dll` out of the game directory and remove `-i=ActSp.dll` from the launch configuration.
 
 Add the fields below to `rulesmd.ini`. ActSp reads the engine's merged rules. All multiplayer peers need the same `Starfall.dll` and rules. [ActSp module guide](../../modules/ActSp/README.md)
+
+### Decoy flares
+
+Equip a weapon with `Decoy=yes` as `Secondary` or `EliteSecondary`. A hostile native homing projectile targeting the carrier triggers a launch when it enters the weapon's positive `Range`. The launcher uses the current secondary mount, including passive replacements. Launches preserve the carrier's orders, ammunition and primary rearm timer. Each carrier has an independent launcher cooldown of at least one frame, set by `ROF`.
+
+| Field | Default | Behavior |
+| --- | --- | --- |
+| `Decoy` | `no` | Enables automatic defensive use. |
+| `Burst` | `1` | Number released in the same frame per response. Flares alternate sides and share one launcher cooldown and report. |
+| `Decoy.Duration` | `30` | Maximum lifetime in frames, from 1 to 1000000. Contact with the ground ends the flare early. |
+| `Decoy.Chance` | `75%` | Integer percentage from 0 to 100. Per-flare chance. A batch rolls once per eligible missile, with success probability `1 - (1 - p)^N` for `N` surviving flares. |
+| `Decoy.Range` | weapon `Range` | Positive protection radius in cells, including fractional values. |
+
+At release, the batch checks hostile guided missiles already targeting the carrier or friendly units inside the radius. The field stays centered on the carrier’s release position until its last flare expires. New guided missiles are checked when fired, using the target’s position. Moving into an existing field with a missile already in flight does not trigger another check.
+
+Set `Projectile` to a visible projectile type. Its `Image` and `Trailer` provide the art, and the weapon's `Report` plays on release. Flares alternate sides, carry some forward momentum, slow down and descend. A diverted missile follows the flare or its last position and explodes with its own warhead and damage.
+
+### Turret facing and firing arcs
+
+Set these fields on a vehicle or building type with `Turret=yes`. Angles are relative to the current hull direction on vehicles and to map north on buildings.
+
+| Field | Values and behavior |
+| --- | --- |
+| `Turret.DefaultAngle` | Rest position and arc center, clockwise in integer degrees from 0 to 360. Defaults to 0. |
+| `Turret.Angle` | Two integers from 0 to 180 giving the counterclockwise and clockwise limits. Both endpoints are included. Omit for unrestricted rotation. Use `0,0` for a fixed mount or `180,180` for a full circle. |
+| `Turret.Action` | `CLEAR` (default) drops dead-zone targets, returns to rest and filters automatic acquisition. `BLOCK` holds the target and stops at the arc boundary. `TURN` also asks a stationary mobile vehicle to turn its hull far enough to engage. Buildings use `BLOCK` behavior for `TURN`. |
+
+For a fixed right-facing mount, set `Turret.DefaultAngle=90`, `Turret.Angle=0,0` and `Turret.Action=TURN`. The firing arc also applies to force-fire on a cell and to extra multishot targets.
 
 ### Continuous unit orders
 
@@ -348,6 +379,18 @@ Select your ground infantry or vehicles and click a wall of your high platform w
 `HighPlatform.Enter` defaults to `yes`. Set it to `no` in the platform's building type section to close its entrance, or in an infantry or vehicle type section to keep that type from entering any high platform. The setting only controls entry. Deploy can still bring down units on the deck.
 
 The platform uses the building's normal SHP and palette. Set `CanHideThings=no` in its art section to keep the platform from marking deck occupants as hidden behind a building. The [concrete platform example](../../examples/HighPlatform/README.md) supplies the art and rules for a buildable Soviet platform.
+
+### Building placement rotations and type identity
+
+Set `Placement.Rotations=GAGATE_B` on `[GAGATE_A]` to cycle between the two gates with the mouse wheel during placement. Supply one or three distinct registered building types of the same build category. The original is the first orientation. Each orientation uses its own foundation and artwork; the sidebar charges only for the original. Use `TechLevel=-1` for a variant that should have no independent cameo.
+
+Set `Placement.RotateTurret=yes` on a purchasable `Turret=yes` building to choose its initial turret facing. The default is `no`. The preview arrow starts at `Turret.DefaultAngle` clockwise from north (default 0°). Each upward wheel notch turns it 90° clockwise. Scrolling down reverses it. This works on a single type or together with `Placement.Rotations`. With one variant, the two building types alternate across all four facings. The building keeps its chosen direction through construction and save/load. With `Turret.Angle=30,60`, the preview outlines the weapon range from 30° left to 60° right of the arrow. The firing limits and rest angle turn with the building. A rotated variant uses its own turret arc when configured and otherwise uses the original building arc. A locked arc shows one ray. A full arc keeps the circular range indicator.
+
+A turret rotation variant with no `ROT` setting and no native turn rate uses the original building’s `ROT`. An explicit `ROT=0` gives instant traversal.
+
+Rotation variants count as the original for building prerequisites, its build limit, research passive grants, price adjustments and type filters. Independent variants can declare `TechnoType.CountsAs=OriginalID` on a type of the same category. A filter naming the variant specifically matches that branch. Creation, conversion and Lua type IDs keep the actual type.
+
+[Playable gate example](../../tests/maps/Starfall_GateRotation.map)
 
 ### Mobile build nodes
 

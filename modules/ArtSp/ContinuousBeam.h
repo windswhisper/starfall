@@ -5,10 +5,12 @@
 class AbstractClass;
 class TechnoClass;
 class WeaponTypeClass;
+class CCINIClass;
 class Surface;
 
 namespace ArtSp::ContinuousBeam {
 void readRules();
+void bindRules(WeaponTypeClass* weapon,CCINIClass* rules);
 void reset();
 void stop(TechnoClass* firer);
 void forget(TechnoClass* unit);

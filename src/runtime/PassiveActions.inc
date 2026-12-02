@@ -6,22 +6,6 @@ TechnoClass* findLive(const Objects& objects,DWORD id) {
     return it!=objects.end() && alive(it->second) ? it->second : nullptr;
 }
 Objects* activeObjects=nullptr;
-template<class Visit>
-void visitDirectOccupants(TechnoClass* container,Visit visit) {
-    if(!container) return;
-    auto passenger=container->Passengers.FirstPassenger;
-    for(int left=container->Passengers.NumPassengers;left>0 && passenger;--left) {
-        visit(passenger);
-        passenger=static_cast<FootClass*>(passenger->NextObject);
-    }
-    if(auto building=abstract_cast<BuildingClass*>(container)) {
-        for(auto resident:building->Occupants) visit(resident);
-        if(building->Type->Bunker && building->TankBunkerState==TankBunkerState::Bunkered) {
-            auto tank=building->BunkerLinkedItem;
-            if(tank && tank->BunkerLinkedItem==building) visit(tank);
-        }
-    }
-}
 struct EffectScope {
     bool previous=applyingDamage;
     explicit EffectScope(bool suppress=true){ if(suppress) applyingDamage=true; }
@@ -217,6 +201,7 @@ void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractCla
            !other->IsOnMap || other->InLimbo || other->Transporter || other->IsSinking ||
            other->Owner==owner || owner->IsAlliedWith(other->Owner) || other->Owner->IsNeutral() ||
            !seen.insert(other->UniqueID).second) return false;
+        if(ActSp::TurretArc::outside(unit,other)) return false;
         if(other->Disguised && !other->IsClearlyVisibleTo(owner)) return false;
         if(other->CloakState!=CloakState::Uncloaked) {
             auto cell=other->GetCell();
@@ -625,6 +610,7 @@ bool spawnTerrain(TerrainTypeClass* type,const CoordStruct& destination,int radi
     });
 }
 FootClass* spawnUnit(TechnoTypeClass* type,HouseClass* owner,const CoordStruct& location) {
+    if(!type || type->WhatAmI()==AbstractType::BuildingType) return nullptr;
     auto& map=MapClass::Instance;
     const auto center=CellClass::Coord2Cell(location);
     if(!map.IsWithinUsableArea(center,false)) return nullptr;
@@ -868,6 +854,17 @@ DWORD resultTarget(const PassiveAction& s,const Event& e) {
     return s.targetIsEventTarget && e.consumedTarget ? e.consumedTarget :
         s.target=="sender" || s.target=="attacker"?e.attacker:s.target=="victim"?e.victim:e.holder;
 }
+TechnoTypeClass* resultUnitType(const ActionTypeRef& ref,const Event& e,TechnoClass* holder) {
+    using Source=ActionTypeRef::Source;
+    if(ref.source==Source::Registered) return e.registeredType.empty()?nullptr:TechnoTypeClass::Find(e.registeredType.c_str());
+    if(ref.source==Source::Target) return e.consumedTarget?e.consumedType:e.targetType;
+    if(ref.source==Source::Self) {
+        if(e.holderType) return e.holderType;
+        if(holder) return holder->GetTechnoType();
+        if(!e.deathType.empty()) return TechnoTypeClass::Find(e.deathType.c_str());
+    }
+    return ref.fixed;
+}
 bool hasLiveSpawned(const Event& e,const Objects& objects) {
     return std::any_of(e.spawned.begin(),e.spawned.end(),[&](DWORD id){return findLive(objects,id)!=nullptr;});
 }
@@ -877,6 +874,15 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
     if(selected) targetId=*selected;
     auto target=targetId==e.holder ? holder : findLive(objects,targetId);
     if(selected && (!target || (e.sequenceCast && !ActionSequence::allowsUnit(e.sequenceCast,target)))) return false;
+    if(auto kind=registrationKind(s.action);kind!=AbstractType::None) {
+        auto type=resultUnitType(s.unitType,e,holder);
+        e.registeredType.clear();
+        RegisteredTypes::Fields fields;
+        if(!TypeRecipes::resolve(s,e,holder,fields)) return false;
+        auto replica=TypeRecipes::registerType(kind,type,fields);
+        if(replica) e.registeredType=replica->ID;
+        return replica!=nullptr;
+    }
     if(s.action=="removepickup" && s.pickupRange==-1) return removePickups(s,CellStruct::Empty);
     if(s.action=="cancelunitorder") return UnitOrders::cancel(target,s.order);
     if(s.target=="occupants" && (positionalAction(s.action) || (s.action=="sendsignal" && s.signalRange>0)) &&
@@ -989,6 +995,16 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             destination=target->GetCenterCoords();
         } else return false;
         auto& map=MapClass::Instance;
+        if(s.action=="revealarea") {
+            auto owner=actionOwner("self",e,holder,objects);
+            auto cell=map.TryGetCellAt(destination);
+            if(!owner || !cell || !map.IsWithinUsableArea(cell->MapCoords,false)) return false;
+            auto center=cell->GetCoordsWithBridge();
+            // Native waypoint reveal uses two passes at ground height. The engine
+            // decides whose map is updated; action success is identical on all peers.
+            for(BYTE pass:{0,1}) map.RevealArea2(&center,s.revealRange,owner,0,0,0,1,pass);
+            return true;
+        }
         if(s.action=="playanim") {
             auto unit=(!point && s.target!="victimlocation")?target:nullptr;
             return playSkillAnim(s.playAnim,unit,destination,actionOwner("self",e,holder,objects))!=nullptr;
@@ -1015,22 +1031,30 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             auto spawn=[&](TechnoTypeClass* type) {
                 auto unit=spawnUnit(type,owner,destination);
                 if(!unit) return false;
+                if(s.joinDeathTeam) joinDeathTeam(unit,e.deathTeam);
                 objects[unit->UniqueID]=unit;
                 e.spawned.push_back(unit->UniqueID);
                 return true;
             };
-            if(s.randomUnitTypes.empty()) return spawn(s.unitType);
             bool success=false;
+            if(s.randomUnitTypes.empty()) {
+                auto type=resultUnitType(s.unitType,e,holder);
+                for(int n=0;n<s.spawnCount;++n) if(spawn(type)) success=true;
+                return success;
+            }
             for(int n=0;n<s.randomCount;++n) {
                 int pick=ScenarioClass::Instance->Random.RandomRanged(1,s.randomWeightTotal);
                 size_t index=0;while(index<s.randomWeights.size() && (pick-=s.randomWeights[index])>0) ++index;
-                if(index<s.randomUnitTypes.size() && spawn(s.randomUnitTypes[index])) success=true;
+                if(index<s.randomUnitTypes.size() && spawn(resultUnitType(s.randomUnitTypes[index],e,holder))) success=true;
             }
             return success;
         }
         if(s.action=="spawnterrain") return spawnTerrain(s.terrainType,destination,s.searchRadius);
-        if(s.action=="spawnbuilding")
-            return BuildingSpawn::create(s.buildingType,actionOwner(s.owner,e,holder,objects),destination,s.searchRadius);
+        if(s.action=="spawnbuilding") {
+            auto type=resultUnitType(s.unitType,e,holder);
+            return type && type->WhatAmI()==AbstractType::BuildingType &&
+                BuildingSpawn::create(static_cast<BuildingTypeClass*>(type),actionOwner(s.owner,e,holder,objects),destination,s.searchRadius);
+        }
         if(s.action=="removepickup") return removePickups(s,CellClass::Coord2Cell(destination));
         if(s.action=="spawnpickup") return placePickup(s.pickupType,CellClass::Coord2Cell(destination));
         if(s.action=="spawncrate") {
@@ -1058,6 +1082,12 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         return value && Research::writeGlobalVariable(s.variable,*value,s.action=="setglobalvariable");
     }
     if(s.action=="changeresearchcounter") return Research::changeCounter(e.owner,s.counter,amountValue().value_or(0));
+    if(s.action=="grantproductionlicense") {
+        auto type=selected && s.unitType.source==ActionTypeRef::Source::Target?
+            target->GetTechnoType():resultUnitType(s.unitType,e,holder);
+        auto owner=s.owner=="self"?HouseClass::Array.GetItemOrDefault(e.owner):actionOwner(s.owner,e,holder,objects);
+        return owner && Research::Detail::grantProductionLicense(owner->ArrayIndex,type);
+    }
     if(s.action=="givecredits" || s.action=="giveresearchpoints" || s.action=="grantrandomresearch" || s.action=="grantfreeresearch" || s.action=="grantresearch") {
         auto house=target?target->Owner:nullptr;
         if(e.trigger=="onmaptrigger" && s.target=="self" && e.owner>=0 && e.owner<HouseClass::Array.Count)
@@ -1089,7 +1119,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
     }
     if (!target) return false;
     if(s.action=="attachunit") {
-        if(s.mountChild.empty()) return Mount::create(target,s);
+        if(s.mountChild.empty()) return Mount::create(target,s,nullptr,resultUnitType(s.unitType,e,holder));
         DWORD id=s.mountChild=="self"?e.holder:s.mountChild=="target"?(e.consumedTarget?e.consumedTarget:eventTarget(e)):
             s.mountChild=="victim"?e.victim:e.attacker;
         auto child=abstract_cast<FootClass*>(findLive(objects,id));
@@ -1099,7 +1129,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         if(boarding && id==e.victim && child->Transporter!=holder) return false;
         return Mount::create(target,s,child);
     }
-    if(s.action=="removeattachedunit" || s.action=="detachunit") return Mount::removeAttached(target,s);
+    if(s.action=="removeattachedunit" || s.action=="detachunit") return Mount::removeAttached(target,s,resultUnitType(s.unitType,e,holder));
     if(UnitMount::mounted(target) && includes({"chronoteleport","changeowner","transform"},s.action)) return false;
     if(!Mount::permits(target,holder) && includes({"grantpassive","resetstatetimer","changepassivestack","removepassive"},s.action)) return false;
     if(s.action=="chronoteleport" || s.action=="jumpto" || s.action=="ejectpassengers" || s.action=="ejectunit") {
@@ -1213,13 +1243,17 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
     }
     if(s.action=="changemaxhealth") {
         int amount=s.amount;
-        if(s.maxHealthPercent) {
+        if(s.maxHealthPercent<0) {
+            const auto maximum=UnitHealth::read(target).maximum;
+            const auto remaining=std::max<int64_t>(1,(int64_t(maximum)*(100+s.maxHealthPercent)+50)/100);
+            amount=static_cast<int>(remaining)-maximum;
+        } else if(s.maxHealthPercent>0) {
             auto maximum=UnitHealth::read(target).maximum;
             amount=static_cast<int>(std::clamp<int64_t>((int64_t(maximum)*s.maxHealthPercent+50)/100,1,INT_MAX));
         }
         return UnitHealth::change(target,amount);
     }
-    if(s.action=="transform") return transformUnit(target,s.unitType);
+    if(s.action=="transform") return transformUnit(target,resultUnitType(s.unitType,e,holder));
     if(s.action=="changeowner") {
         auto owner=actionOwner(s.owner,e,holder,objects);
         if(!owner || owner->Defeated || owner->IsObserver() || owner==target->Owner || target->IsMindControlled()
@@ -1258,7 +1292,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         if(s.amount<0 && s.amount<=-stackCount(uid,s.passive,research)) {
             const auto passenger=transportGrants.find(uid);
             const bool fromPassenger=passenger!=transportGrants.end() && passenger->second.contains(s.passive);
-            if(!research && !fromPassenger && !linkedPassive(uid,s.passive)) {
+            if(!suppliedStacks(uid,s.passive,research) && !fromPassenger && !linkedPassive(uid,s.passive)) {
                 // Single-grant research, including stages and bonds, also provides a base layer.
                 vector<string> granted;
                 researchSkills(target,&granted);

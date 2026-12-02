@@ -1,4 +1,5 @@
 #include "PassiveRules.h"
+#include "RegisteredTypes.h"
 #include "BuildingSpawn.h"
 #include "GlobalVariables.h"
 #include "PlayerVariables.h"
@@ -11,6 +12,7 @@
 #include <Powerups.h>
 #include <WarheadTypeClass.h>
 #include <WeaponTypeClass.h>
+#include <UnitTypeClass.h>
 #include <charconv>
 #include <cmath>
 #include <fstream>
@@ -81,7 +83,9 @@ MapRules collectMapRules(CCINIClass* ini,const char* registry) {
         if(!section->Name) continue;
         auto sectionId=lower(section->Name);
         const bool variables=sectionId=="starfall.globalvariables" || sectionId=="starfall.playervariables";
-        if(!variables && sectionId!=registryId) continue;
+        const bool moduleList=sectionId=="starfall.luascripts";
+        const bool typeList=sectionId==registryId || sectionId=="starfall.pickuptypes";
+        if(!variables && !moduleList && !typeList) continue;
         auto& list=rules[sectionId];
         list.name=section->Name;
         for(auto node=section->Entries.GenericList::First();node && node->IsValid();node=node->Next()) {
@@ -90,7 +94,7 @@ MapRules collectMapRules(CCINIClass* ini,const char* registry) {
             string value=entry->Value;
             value=trim(value.substr(0,value.find(';')));
             if(variables ? value.size()>32767 : (value.empty() || value.size()>127)) continue;
-            if(!variables) registered.insert(lower(value));
+            if(typeList) registered.insert(lower(value));
             list.entries.emplace_back(entry->Key,std::move(value));
         }
         if(list.entries.empty()) rules.erase(sectionId);
@@ -163,7 +167,9 @@ void indexRulesSections() {
     if(strictCase && (!validateRuleSectionCase("Starfall","StrictCase","Starfall") ||
                       !validateRuleKeyCase("Starfall","StrictCase"))) strictCase=false;
     if(!strictCase) {
-        standaloneRules.clear();
+        for(auto& [name,entries]:standaloneRules)
+            std::erase_if(entries,[](const auto& e){return _strnicmp(e.first.c_str(),"Action.Set.",11)!=0;});
+        std::erase_if(standaloneRules,[](const auto& e){return e.second.empty();});
         if(mode!="no" && mode!="yes") invalidField("Starfall","StrictCase="+mode+" (expected yes or no)");
     }
 }
@@ -212,6 +218,14 @@ vector<string> standalonePassiveIds(const string& registry) {
 }
 
 static string readValue(const string& section,const char* key,const char* fallback,bool literalText) {
+    if(!RegisteredTypes::types.empty() && !_strnicmp(section.c_str(),"SFR",3)) {
+        auto design=RegisteredTypes::types.find(TechnoTypeClass::Find(section.c_str()));
+        if(design!=RegisteredTypes::types.end()) {
+            auto it=design->second.effective.find(key);
+            if(it!=design->second.effective.end()) return it->second;
+            return readValue(design->second.base->ID,key,fallback,literalText);
+        }
+    }
     if(parsingScript && parsingScript->first==section) {
         auto it=parsingScript->second.find(lower(key));
         return it==parsingScript->second.end()?lower(fallback):it->second;
@@ -452,7 +466,7 @@ bool validatePassiveRuleCase(const string& section) {
     static const auto names=[] {
         const char* fields[]={
             "Trigger","Action","Actions","RandomActions","RandomActions.Count","RandomActions.Weights","Interval","Chance","Cooldown","MaxTriggers","RemoveOnMaxTriggers","Signal",
-            "Anim","Anim.Always","Anim.WhileReady","GainAnim","TriggerAnim","TriggerAnim.Target","TriggerSound","Tint.Color","Tint.Strength","Stack.Max","Image","Lifetime",
+            "Anim","Anim.Always","Anim.WhileReady","GainAnim","TriggerAnim","TriggerAnim.Target","TriggerSound","Tint.Color","Tint.Strength","Stack.Max","Image","Lifetime","PickupAnim","PickupSound",
             "Filter.TargetHouse","Filter.TargetKind","Filter.TargetTypes","Filter.EntryKind","Filter.SenderHouse","Filter.SenderKind",
             "Condition.Count","Condition.Formula","Condition.OwnerPower","Condition.SelfPowered","Condition.SelfMoving","Condition.SelfCloak",
             "Condition.SelfDeployed","Condition.StateDurationSeconds","Condition.Nearby.Range","Condition.Nearby.Houses","Condition.Nearby.Kinds","Condition.Nearby.Types",
@@ -460,8 +474,8 @@ bool validatePassiveRuleCase(const string& section) {
             "Modifier.SpeedMultiplier","Modifier.FirepowerMultiplier","Modifier.ArmorMultiplier","Modifier.WeaponRangeMultiplier","Modifier.FireRateMultiplier",
             "Modifier.ExperienceMultiplier","Modifier.PowerMultiplier","Modifier.VisualScale","Modifier.ProjectileScale","Modifier.TooltipText","Modifier.TooltipDecimals",
             "Modifier.EMP","Modifier.Berserk","Modifier.Mirage","Modifier.Immune","Modifier.ImmuneToMindControl","Modifier.Cloakable","Modifier.DisablePrimary","Modifier.DisableSecondary",
-            "Modifier.PrimaryWeapon","Modifier.SecondaryWeapon","Modifier.LinkedPassives","Modifier.SpawnPassives","Modifier.TransportPassives","Modifier.TransportPassives.Stack",
-            "Modifier.Aura.Range","Modifier.Aura.Houses","Modifier.Aura.TargetTypes","Modifier.Aura.Passives","Modifier.Aura.IncludeSelf","Modifier.Taunt.Target","Modifier.Taunt.Priority",
+            "Modifier.PrimaryWeapon","Modifier.SecondaryWeapon","Modifier.LinkedPassives","Modifier.SpawnPassives","Modifier.TransportPassives","Modifier.TransportPassives.Stack","Modifier.OccupantPassives",
+            "Modifier.Aura.Range","Modifier.Aura.Houses","Modifier.Aura.TargetTypes","Modifier.Aura.Passives","Modifier.Aura.IncludeSelf","Modifier.Aura.Stack","Modifier.Taunt.Target","Modifier.Taunt.Priority",
             "Modifier.ProjectileShield.Radius","Modifier.ProjectileShield.HeightOffset","Modifier.ProjectileShield.DamageMultiplier","Modifier.ProjectileShield.BlockInviso",
             "MultiShot","MultiShot.PreferSameLayer","Modifier.MultiShot","Modifier.MultiShot.PreferSameLayer",
             "Active.Name","Active.Description","Active.Icon","Active.CastMode","Active.InterruptOrders","Active.Target","Active.Range","Active.Radius","Active.Distance","Active.Shape","Active.Houses",
@@ -474,7 +488,7 @@ bool validatePassiveRuleCase(const string& section) {
             "Action.Jump.Height","Action.Jump.Duration","Action.Jump.Range","Action.Jump.TakeoffAnim","Action.Jump.TakeoffSound","Action.Jump.LandAnim","Action.Jump.LandSound",
             "Action.ForceMove.Mode","Action.ForceMove.Center","Action.ForceMove.Offset","Action.ForceMove.Distance","Action.ForceMove.Height","Action.ForceMove.AirborneHeight","Action.ForceMove.Duration",
             "Action.ForceMove.Tilt","Action.ForceMove.Easing","Action.ForceMove.IgnoreCollision","Action.ForceMove.BlowWeight","Action.ForceMove.AffectsIronCurtain",
-            "Action.Node","Action.Slot","Action.Child","Action.Count","Action.Anchor","Action.FLH","Action.TransportFire","Action.ExcludeParentPassives","Action.Destination","Action.SearchRadius","Action.Instant",
+            "Action.Node","Action.Slot","Action.Child","Action.Count","Action.JoinDeathTeam","Action.Anchor","Action.FLH","Action.TransportFire","Action.ExcludeParentPassives","Action.Destination","Action.SearchRadius","Action.Instant",
             "Action.Script","Action.Function","Action.Levels","Action.Signal","Action.Signal.Target","Action.Signal.Range","Action.Signal.Houses","Action.Signal.IncludeSelf","Action.Signal.Value"
         };
         std::map<string,const char*> index;
@@ -541,14 +555,15 @@ bool mountOffset(const string& text,CoordStruct& result) {
     return true;
 }
 bool actionField(const string& key) {
+    if(key.starts_with("action.set.") && key.size()>11) return true;
     if(key=="action.frames") return true;
     static const std::set<string> fields={"action","action.order","action.counter","action.variable","action.amount","action.maxhealthpercent","action.target","action.weapon",
         "action.anim","action.sound","action.shakex","action.shakey","action.shakelocal","action.showtext","action.landfirst","action.particlesystem","action.rarity","action.researchoptions","action.research",
-        "action.warhead","action.passive","action.duration","action.stackonreapply","action.cratetype","action.pickuptype","action.pickuptypes","action.range","action.owner","action.unittype","action.unittypes","action.weights","action.randomcount","action.buildingtype","action.terraintype","action.percent",
+        "action.basetype","action.warhead","action.passive","action.duration","action.stackonreapply","action.cratetype","action.pickuptype","action.pickuptypes","action.range","action.owner","action.unittype","action.unittypes","action.weights","action.randomcount","action.buildingtype","action.terraintype","action.percent",
         "action.fireweapon.triggerdamagepassives","action.eject.range","action.eject.openheight","action.eject.horizontalspeed","action.eject.interval",
         "action.jump.height","action.jump.duration","action.jump.range","action.jump.takeoffanim","action.jump.takeoffsound","action.jump.landanim","action.jump.landsound",
         "action.forcemove.mode","action.forcemove.center","action.forcemove.offset","action.forcemove.distance","action.forcemove.height","action.forcemove.airborneheight","action.forcemove.duration","action.forcemove.tilt","action.forcemove.easing","action.forcemove.ignorecollision","action.forcemove.blowweight","action.forcemove.affectsironcurtain",
-        "action.node","action.slot","action.child","action.count","action.anchor","action.flh","action.transportfire","action.excludeparentpassives","action.destination","action.searchradius","action.instant","action.script","action.function","action.levels","action.signal","action.signal.target","action.signal.range","action.signal.houses","action.signal.includeself","action.signal.value"};
+        "action.node","action.slot","action.child","action.count","action.joindeathteam","action.anchor","action.flh","action.transportfire","action.excludeparentpassives","action.destination","action.searchradius","action.instant","action.script","action.function","action.levels","action.signal","action.signal.target","action.signal.range","action.signal.houses","action.signal.includeself","action.signal.value"};
     return fields.contains(key);
 }
 bool activeField(const string& key) {
@@ -655,7 +670,7 @@ bool parseState(Skill& s,const std::set<string>& keys) {
             modifier=true;
         } else if(key.starts_with("modifier.aura.")) {
             if(!continuous || !includes({"modifier.aura.range","modifier.aura.houses","modifier.aura.targettypes",
-                "modifier.aura.passives","modifier.aura.includeself"},key)) return invalidField(s.id,key);
+                "modifier.aura.passives","modifier.aura.includeself","modifier.aura.stack"},key)) return invalidField(s.id,key);
             modifier=true;
             s.aura.range=1; // Read the grouped fields together after checking their names.
         } else if(key=="modifier.linkedpassives") {
@@ -675,6 +690,12 @@ bool parseState(Skill& s,const std::set<string>& keys) {
             if(!validatePassiveReferenceCase(s.id,"Modifier.TransportPassives",list)) return false;
             s.transportPassives=split(list);
             if(!continuous || s.transportPassives.empty()) return invalidField(s.id,key);
+            modifier=true;
+        } else if(key=="modifier.occupantpassives") {
+            auto list=readRaw(s.id,"Modifier.OccupantPassives");
+            if(!validatePassiveReferenceCase(s.id,"Modifier.OccupantPassives",list)) return false;
+            s.occupantPassives=split(list);
+            if(!continuous || s.occupantPassives.empty()) return invalidField(s.id,key);
             modifier=true;
         } else if(key=="modifier.transportpassives.stack") {
             auto value=read(s.id,key.c_str());
@@ -753,7 +774,8 @@ bool parseState(Skill& s,const std::set<string>& keys) {
             const auto str=read(s.id,index==visualScaleMultiplierIndex?"Modifier.VisualScale":index==projectileScaleMultiplierIndex?"Modifier.ProjectileScale":key.c_str());
             if(str.starts_with("$(")) {
                 auto& field=s.stateFormulas.emplace_back(index,ConfigFormula{}).second;
-                if(!field.compile(s.id,key,str) || field.expression.usesDamage() || (scale && field.expression.usesSignal())) return invalidField(s.id,key+"="+str);
+                if(!field.compile(s.id,key,str,true) || field.expression.usesDamage() || (scale && field.expression.usesSignal())) return invalidField(s.id,key+"="+str);
+                s.nearby.readCount|=field.expression.usesNearbyCount();
                 modifier=true;
                 continue;
             }
@@ -813,8 +835,12 @@ bool parseState(Skill& s,const std::set<string>& keys) {
         auto self=read(s.id,"Modifier.Aura.IncludeSelf","no");
         if(self!="yes" && self!="no") return invalidField(s.id,"Modifier.Aura.IncludeSelf="+self);
         aura.includeSelf=self=="yes";
+        auto stack=read(s.id,"Modifier.Aura.Stack","no");
+        if(stack!="yes" && stack!="no") return invalidField(s.id,"Modifier.Aura.Stack="+stack);
+        aura.stack=stack=="yes";
     }
     auto& query=s.nearby;
+    if(query.readCount && !query.range) return invalidField(s.id,"Nearby.Count requires Condition.Nearby.Range");
     if(query.range) {
         query.range=number(read(s.id,"Condition.Nearby.Range"));
         query.interval=number(read(s.id,"Condition.Nearby.ScanInterval","10"));
@@ -838,12 +864,49 @@ bool parseState(Skill& s,const std::set<string>& keys) {
 }
 bool positionalAction(std::string_view name) {
     return name=="spawnunit" || name=="spawnbuilding" || name=="spawnterrain" || name=="spawncrate" || name=="spawnpickup" || name=="removepickup" || name=="fireweapon" || name=="detonatewarhead" ||
-           name=="playanim" || name=="playsound" || name=="shakescreen" || name=="spawnparticlesystem";
+           name=="playanim" || name=="playsound" || name=="shakescreen" || name=="spawnparticlesystem" || name=="revealarea";
 }
-static string soundSpec(string value) {
+string soundSpec(string value) {
     if(!_strnicmp(value.c_str(),"wav:",4)) return value;
     return lower(std::move(value));
 }
+static ActionTypeRef parseActionType(const string& id) {
+    using Source=ActionTypeRef::Source;
+    if(id=="self" || id=="$self.typeid") return {Source::Self};
+    if(id=="target" || id=="$target.typeid") return {Source::Target};
+    if(id=="$registered.typeid") return {Source::Registered};
+    return {Source::Fixed,id.empty()?nullptr:TechnoTypeClass::Find(id.c_str())};
+}
+static bool mountType(const ActionTypeRef& type) {
+    return type.dynamic() || (type.fixed && (type.fixed->WhatAmI()==AbstractType::UnitType ||
+        type.fixed->WhatAmI()==AbstractType::InfantryType));
+}
+// Keep authored key spelling and explicit empty values, including in map overrides.
+static RegisteredTypes::Fields recipeFields(const string& section,const ScriptFields* fields) {
+    RegisteredTypes::Fields values;
+    auto add=[&](const string& key,const string& value) {
+        if(key.size()>11 && !_strnicmp(key.c_str(),"Action.Set.",11))
+            values[key.substr(11)]=trim(value.substr(0,value.find(';')));
+    };
+    if(fields || (parsingScript && parsingScript->first==section)) {
+        for(const auto& [key,value]:fields?*fields:parsingScript->second) add(key,value);
+        return values;
+    }
+    if(auto ini=CCINIClass::INI_Rules) if(auto sec=ini->GetSection(rulesName(section)))
+        for(auto n=sec->Entries.GenericList::First();n && n->IsValid();n=n->Next()) {
+            auto entry=static_cast<INIClass::INIEntry*>(n);
+            if(entry->Key && entry->Value) add(entry->Key,entry->Value);
+        }
+    for(const auto& [name,entries]:standaloneRules) if(!_stricmp(section.c_str(),name.c_str()))
+        for(const auto& [key,value]:entries) add(key,value);
+    if(auto map=mapSection(section)) for(const auto& [key,value]:map->entries) add(key,value);
+    return values;
+}
+
+void copyRecipeFields(const string& section,ScriptFields& fields) {
+    for(const auto& [key,value]:recipeFields(section,nullptr)) fields["action.set."+key]=value;
+}
+
 bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
     auto field=[&](const char* key,const char* fallback="") {
         if(!fields) return read(section,key,fallback);
@@ -860,6 +923,8 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         return invalidField(skill.id,section==skill.id ? field : "Actions -> ["+section+"] "+field);
     };
     a.action=field("Action");
+    const bool legacyLicense=a.action=="grantrecycledunitlicense";
+    if(legacyLicense) a.action="grantproductionlicense";
     if(strictCase && !fields && !parsingScript &&
        !validatePassiveReferenceCase(section,"Action.Passive",readRaw(section,"Action.Passive"))) return false;
     a.order=field("Action.Order");
@@ -890,7 +955,12 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
     if(a.action!="runscript" && (!field("Action.Script").empty() || !field("Action.Function").empty()))
         return invalid("Action.Script and Action.Function require RunScript");
     bool hasPickupTypes=false,hasPickupRange=false;
+    auto registering=registrationKind(a.action);
     auto validKey=[&](const string& key) {
+        if((key=="action.basetype" || key.starts_with("action.set.")) && registering==AbstractType::None)
+            return invalid(key+" requires a type registration action");
+        if(registering!=AbstractType::None && key.starts_with("action.") &&
+           key!="action.basetype" && !(key.starts_with("action.set.") && key.size()>11)) return invalid("unsupported "+a.action+" field "+key);
         if(key=="action.frames") return invalid("Action.Frames requires Delay in ordered Actions");
         if(key=="action.showtext") {
             auto value=field("Action.ShowText");
@@ -900,14 +970,23 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         }
         if((a.action=="removeattachedunit" || a.action=="detachunit") && key.starts_with("action.") &&
            !includes({"action.target","action.slot","action.unittype","action.count"},key)) return invalid("unsupported "+a.action+" field "+key);
-        if(key=="action.count" && a.action!="removeattachedunit" && a.action!="detachunit") return invalid("Action.Count requires RemoveAttachedUnit or DetachUnit");
+        if(key=="action.count" && !includes({"spawnunit","removeattachedunit","detachunit"},a.action))
+            return invalid("Action.Count requires SpawnUnit, RemoveAttachedUnit or DetachUnit");
+        if(key=="action.joindeathteam" && (a.action!="spawnunit" || skill.trigger!="ondeath"))
+            return invalid("Action.JoinDeathTeam requires SpawnUnit and OnDeath");
         if(key=="action.slot" && a.action!="attachunit" && a.action!="removeattachedunit" && a.action!="detachunit") return invalid("Action.Slot requires AttachUnit, RemoveAttachedUnit or DetachUnit");
         if(includes({"action.child","action.node","action.anchor","action.flh","action.transportfire","action.excludeparentpassives"},key) && a.action!="attachunit") return invalid(key+" requires AttachUnit");
         if(key=="action.pickuptypes") hasPickupTypes=true;
         if(key=="action.range") hasPickupRange=true;
         if(key.starts_with("action.") && !actionField(key)) return invalid("unknown field "+key);
+        if(a.action=="grantproductionlicense" && key.starts_with("action.") &&
+           !includes({"action.target","action.owner","action.unittype"},key))
+            return invalid("unsupported GrantProductionLicense field "+key);
         if(key=="action.pickuptype" && a.action!="spawnpickup") return invalid(key+" requires SpawnPickup");
-        if((key=="action.pickuptypes" || key=="action.range") && a.action!="removepickup") return invalid(key+" requires RemovePickup");
+        if(key=="action.pickuptypes" && a.action!="removepickup") return invalid(key+" requires RemovePickup");
+        if(key=="action.range" && a.action!="removepickup" && a.action!="revealarea") return invalid(key+" requires RemovePickup or RevealArea");
+        if(a.action=="revealarea" && key.starts_with("action.") && key!="action.range" && key!="action.target")
+            return invalid("unsupported RevealArea field "+key);
         if(key=="action.rarity" && a.action!="grantrandomresearch" && a.action!="grantfreeresearch") return invalid(key+" requires a research reward");
         if(key=="action.research" && a.action!="grantresearch") return invalid(key+" requires GrantResearch");
         if(key=="action.researchoptions" && a.action!="grantfreeresearch") return invalid(key+" requires GrantFreeResearch");
@@ -957,6 +1036,12 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
     bool positional=positionalAction(a.action);
     if(a.target!="self" && a.target!="occupants" && a.target!="spawned" && a.target!="attacker" && a.target!="victim" && !(a.target=="sender" && skill.trigger=="onsignal") && !(positional && a.target=="victimlocation"))
         return invalid("Action.Target="+a.target);
+    if(includes({"spawnunit","spawnbuilding","changeowner","grantproductionlicense"},a.action)) {
+        a.owner=field("Action.Owner","Self");
+        bool playerSlot=a.owner.size()==7 && a.owner.starts_with("player") && a.owner[6]>='1' && a.owner[6]<='8';
+        if(!playerSlot && !includes({"self","attacker","victim","neutral"},a.owner))
+            return invalid("Action.Owner="+a.owner);
+    }
     if((a.target=="occupants" || a.target=="spawned") && (a.landFirst || a.action=="runscript"))
         return invalid(a.target+" requires a result applied to individual units");
     if(a.action=="setdamage" || a.action=="blockdamage") {
@@ -994,9 +1079,11 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
     if(formulaAmount) amount="0";
     auto healthPercent=field("Action.MaxHealthPercent");
     if(!healthPercent.empty()) {
-        a.maxHealthPercent=number(healthPercent,true);
-        if(a.action!="changemaxhealth" || a.maxHealthPercent<=0 || a.maxHealthPercent>10000 || amount!="0")
+        const bool decrease=healthPercent.front()=='-';
+        const int percent=number(decrease?healthPercent.substr(1):healthPercent,true);
+        if(a.action!="changemaxhealth" || percent<=0 || percent>(decrease?100:10000) || amount!="0")
             return invalid("Action.MaxHealthPercent="+healthPercent);
+        a.maxHealthPercent=decrease?-percent:percent;
     }
     if((signedFormulaAmount && !formulaAmount) || a.action=="changeammo" || a.action=="changemaxhealth" || a.action=="changepassivestack") {
         if(a.maxHealthPercent) amount="1"; // Reuse fixed-amount validation; percent takes precedence when applied.
@@ -1031,23 +1118,30 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         a.terrainType=id.empty()?nullptr:TerrainTypeClass::Find(id.c_str());
         if(!a.terrainType) return invalid("Action.TerrainType="+id);
     } else if(a.action=="spawnunit" || a.action=="spawnbuilding" || a.action=="changeowner" || a.action=="transform") {
-        if(a.action!="transform") {
-            a.owner=field("Action.Owner","Self");
-            bool playerSlot=a.owner.size()==7 && a.owner.starts_with("player") && a.owner[6]>='1' && a.owner[6]<='8';
-            if(!playerSlot && !includes({"self","attacker","victim","neutral"},a.owner))
-                return invalid("Action.Owner="+a.owner);
+        if(a.action=="spawnunit") {
+            if(auto join=field("Action.JoinDeathTeam");!join.empty()) {
+                if(join!="yes" && join!="no") return invalid("Action.JoinDeathTeam requires yes/no");
+                a.joinDeathTeam=join=="yes";
+            }
+            if(auto count=field("Action.Count");!count.empty()) {
+                if(!field("Action.UnitTypes").empty()) return invalid("Action.Count applies to one Action.UnitType");
+                a.spawnCount=number(count);
+                if(a.spawnCount<1 || a.spawnCount>256) return invalid("Action.Count (1..256)");
+            }
         }
         if(a.action=="spawnbuilding") {
             auto id=field("Action.BuildingType");
-            a.buildingType=id.empty()?nullptr:BuildingTypeClass::Find(id.c_str());
-            if(!BuildingSpawn::supported(a.buildingType)) return invalid("Action.BuildingType="+id+" (requires a standalone building, not an upgrade, wall or pavement)");
+            a.unitType=parseActionType(id);
+            if(!a.unitType.dynamic() &&
+                (!a.unitType.fixed || a.unitType.fixed->WhatAmI()!=AbstractType::BuildingType ||
+                !BuildingSpawn::supported(static_cast<BuildingTypeClass*>(a.unitType.fixed)))) return invalid("Action.BuildingType="+id+" (requires a standalone building, not an upgrade, wall or pavement)");
         } else if(a.action=="spawnunit" && !field("Action.UnitTypes").empty()) {
             if(!field("Action.UnitType").empty()) return invalid("Action.UnitType and Action.UnitTypes are mutually exclusive");
             auto names=split(field("Action.UnitTypes"));
             if(names.empty()) return invalid("Action.UnitTypes");
             for(const auto& name:names) {
-                auto type=TechnoTypeClass::Find(name.c_str());
-                if(!type || type->WhatAmI()==AbstractType::BuildingType) return invalid("Action.UnitTypes="+name);
+                auto type=parseActionType(name);
+                if(!type.dynamic() && (!type.fixed || type.fixed->WhatAmI()==AbstractType::BuildingType)) return invalid("Action.UnitTypes="+name);
                 a.randomUnitTypes.push_back(type);
             }
             auto weights=field("Action.Weights");
@@ -1064,9 +1158,10 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         } else if(a.action!="changeowner") {
             if(!field("Action.Weights").empty() || !field("Action.RandomCount").empty()) return invalid("Action.Weights and Action.RandomCount require Action.UnitTypes");
             auto id=field("Action.UnitType");
-            a.unitType=id.empty()?nullptr:TechnoTypeClass::Find(id.c_str());
-            if(!a.unitType || (a.unitType->WhatAmI()==AbstractType::BuildingType &&
-                (a.action!="transform" || !BuildingSpawn::supported(static_cast<BuildingTypeClass*>(a.unitType))))) return invalid("Action.UnitType="+id);
+            a.unitType=parseActionType(id);
+            auto type=a.unitType.fixed;
+            if(!a.unitType.dynamic() && (!type || (type->WhatAmI()==AbstractType::BuildingType &&
+                (a.action!="transform" || !BuildingSpawn::supported(static_cast<BuildingTypeClass*>(type)))))) return invalid("Action.UnitType="+id);
         }
     } else if(auto stat=std::find(percentActions.begin(),percentActions.end(),a.action);stat!=percentActions.end()) {
         a.percentIndex=static_cast<size_t>(stat-percentActions.begin());
@@ -1123,6 +1218,9 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
             if(x<0 || x>=512 || y<0 || y>=512) return invalid("Action.Destination="+dest+" (expected X,Y in 0..511)");
             a.teleportCell={static_cast<short>(x),static_cast<short>(y)};
         }
+    } else if(a.action=="revealarea") {
+        a.revealRange=number(field("Action.Range","3"));
+        if(a.revealRange<1 || a.revealRange>10) return invalid("Action.Range (RevealArea expects 1..10 cells)");
     } else if(a.action=="removepickup") {
         auto range=hasPickupRange?field("Action.Range"):"0";
         a.pickupRange=number(range);
@@ -1182,6 +1280,26 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         }
         if(a.function.empty()) return invalid("Action.Function="+name);
         a.skillId=lower(skill.id);
+    } else if(registering!=AbstractType::None) {
+        auto base=field("Action.BaseType");
+        a.unitType=parseActionType(base);
+        if(!a.unitType.dynamic() && (!a.unitType.fixed || a.unitType.fixed->WhatAmI()!=registering)) return invalid("Action.BaseType="+base);
+        auto values=recipeFields(section,fields);
+        if(values.empty()) return invalid(a.action+" requires Action.Set.<key>");
+        for(const auto& entry:values) a.typeOverrides.push_back(entry);
+    } else if(a.action=="grantproductionlicense") {
+        auto id=field("Action.UnitType");
+        if(legacyLicense) {
+            if(skill.trigger!="onunitrecycled" || a.target!="self" || !id.empty() || a.owner!="self")
+                return invalid("GrantRecycledUnitLicense requires OnUnitRecycled and Self");
+            id="target";
+        }
+        if(a.target!="self" && !a.targetIsEventTarget)
+            return invalid("GrantProductionLicense accepts Self or Target");
+        if(a.owner=="neutral") return invalid("GrantProductionLicense requires a player owner");
+        a.unitType=parseActionType(id);
+        if(!a.unitType.dynamic() && !a.unitType.fixed)
+            return invalid("GrantProductionLicense requires a type ID, Self, Target or $Registered.TypeID");
     } else if(a.action=="grantresearch") {
         if(!field("Action.Amount").empty()) return invalid("GrantResearch takes no amount");
         a.researchOptions=split(field("Action.Research"));
@@ -1213,9 +1331,9 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
             if(!type.empty() || !includes({"self","target","attacker","victim","sender"},a.mountChild) ||
                (a.mountChild=="sender" && skill.trigger!="onsignal")) return invalid("Action.Child requires one unit reference and excludes Action.UnitType");
         } else {
-            a.unitType=TechnoTypeClass::Find(type.c_str());
-            if(!a.unitType || (a.unitType->WhatAmI()!=AbstractType::UnitType && a.unitType->WhatAmI()!=AbstractType::InfantryType))
-                return invalid("AttachUnit requires an infantry or vehicle Action.UnitType");
+            a.unitType=parseActionType(type);
+            if(!mountType(a.unitType))
+                return invalid("AttachUnit requires an infantry/vehicle type ID, Self, Target or $Registered.TypeID");
         }
         a.mountNode=field("Action.Node");a.mountSlot=field("Action.Slot");a.mountAnchor=field("Action.Anchor");
         if((!a.mountNode.empty() && !a.mountSlot.empty()) ||
@@ -1231,8 +1349,8 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         if(a.mountSlot=="auto") return invalid("Action.Slot requires an installed slot name");
         auto type=field("Action.UnitType");
         if(!type.empty()) {
-            a.unitType=TechnoTypeClass::Find(type.c_str());
-            if(!a.unitType || (a.unitType->WhatAmI()!=AbstractType::UnitType && a.unitType->WhatAmI()!=AbstractType::InfantryType))
+            a.unitType=parseActionType(type);
+            if(!mountType(a.unitType))
                 return invalid(a.action+" requires an infantry or vehicle Action.UnitType");
         }
         auto count=field("Action.Count","1");

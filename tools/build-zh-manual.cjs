@@ -11,7 +11,7 @@ const outputPath = path.join(sourceDir, 'starfall.html');
 const index = fs.readFileSync(indexPath, 'utf8').replace(/\r\n/g, '\n');
 const home = fs.readFileSync(homePath, 'utf8').replace(/\r\n/g, '\n');
 const oldManual = fs.readFileSync(path.join(root, 'docs', 'manual.html'), 'utf8');
-const manualVersion = '0.43';
+const manualVersion = '0.44';
 const oldStyle = oldManual.match(/<style>([\s\S]*?)<\/style>/);
 if (!oldStyle) throw new Error('Cannot find the original manual stylesheet');
 

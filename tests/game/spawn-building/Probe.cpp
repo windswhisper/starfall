@@ -27,6 +27,11 @@ bool parse(ScriptFields fields) {
     return readAction(s,s.id,&fields);
 }
 void config() {
+    check(skills.contains("scoutimpact") && skills.at("scoutimpact").actions.at(0).revealRange==3,"default reveal radius");
+    for(auto radius:{"-1","0","11","1.5","bad"})
+        check(!parse({{"action","revealarea"},{"action.range",radius}}),"reject invalid reveal radius");
+    for(auto radius:{"1","10"})
+        check(parse({{"action","revealarea"},{"action.range",radius}}),"accept reveal radius bounds");
     const ScriptFields good{{"action","spawnbuilding"},{"action.buildingtype","gapowr"}};
     check(skills.contains("buildondeploy") && skills.contains("luabuild") && parse(good),"INI configuration");
     for(auto id:{"", "MTNK", "missing_building", "GAPLUG1", "GASAND"}) {
@@ -97,6 +102,28 @@ void verify() {
     check(checked>=5 && holder && holder->Owner->PowerOutput>power,"spawned buildings supply power");
     dispatch();check(plants()==count+1,"no duplicate creation");
 }
+void checkReveal(TechnoClass* holder,TechnoClass* foe) {
+    auto& map=MapClass::Instance;
+    for(short y=45;y<=110;++y) for(short x=45;x<=110;++x) {
+        CellStruct center{x,y},nearby{short(x+2),y},distant{short(x+6),y};
+        if(!map.IsWithinUsableArea(center,false) || !map.IsWithinUsableArea(distant,false)) continue;
+        auto dark=[&](CellStruct p) {return map.GetCellAt(p)->IsShrouded();};
+        if(!dark(center) || !dark(nearby) || !dark(distant)) continue;
+        auto action=skills.at("scoutimpact").actions.at(0);
+        Objects live;
+        auto reveal=[&](TechnoClass* source) {
+            auto event=eventSnapshot("onkill",source,nullptr,source,nullptr,0);
+            event.impact=coords(center);event.hasImpact=true;
+            return apply(action,event,source,live,0);
+        };
+        check(reveal(foe) && dark(center),"enemy reveal preserves local shroud");
+        check(reveal(holder) && !dark(center) && !dark(nearby) && dark(distant),"default reveal at impact stays local to radius");
+        action.revealRange=8;
+        check(reveal(holder) && !dark(distant),"larger radius reveals distant cell");
+        return;
+    }
+    check(false,"shrouded area available for reveal test");
+}
 }
 DEFINE_HOOK(0x55B4EB,SF_TestSpawnBuilding,5) {
     if(GetFileAttributesA("Starfall.test")==INVALID_FILE_ATTRIBUTES) return 0;
@@ -111,6 +138,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestSpawnBuilding,5) {
         const int power=house->PowerOutput;
         auto holder=fixture(UnitTypeClass::Find("MTNK"),house,{46,72});
         auto victim=fixture(UnitTypeClass::Find("MTNK"),foe,{85,80});
+        checkReveal(holder,victim);
         check(skills.contains("randomreward") && !skills.contains("invalidrandom"),"random result validation");
         grantToUnit(holder,PassiveGrant{{"randomreward"},-1});
         int credits=house->Available_Money();

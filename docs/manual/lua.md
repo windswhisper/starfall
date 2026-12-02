@@ -25,7 +25,7 @@ English reference for mod authors, AI assistants, and maintainers. Game time use
 
 ## Quick start
 
-This active skill teleports a selected Grizzly Tank to a clicked cell. Merge the registration into an unused entry and add the skill to the unit's existing passive list. Place the Lua file in the game root. In game, select the tank, click its Recall skill, and choose a valid cell within 12 cells. Successful execution starts a 300-frame cooldown. Check game-root `Starfall.log` for configuration and script errors.
+This active skill teleports a selected Grizzly Tank to a clicked cell. Merge the registration into an unused entry and add the skill to the unit's existing passive list. Place the Lua file in the game root or in a mounted MIX. In game, select the tank, click its Recall skill, and choose a valid cell within 12 cells. Successful execution starts a 300-frame cooldown. Check game-root `Starfall.log` for configuration and script errors.
 
 ```ini
 [Starfall.PassiveTypes]
@@ -105,7 +105,7 @@ Merge the registry entry and the unit's passive list into the existing configura
 
 ### Weapon firing scripts
 
-Set `Starfall.FireScript` on the weapon section to a Lua module in the game directory. The optional `Starfall.FireFunction` names an exported function and defaults to `onFire`. A map may override either field. The binding follows the weapon selected for the volley, including a weapon chosen by `OnBeforeFire`. No passive registration is required.
+Set `Starfall.FireScript` on the weapon section to a Lua module in the game directory or a mounted MIX. The optional `Starfall.FireFunction` names an exported function and defaults to `onFire`. A map may override either field. The binding follows the weapon selected for the volley, including a weapon chosen by `OnBeforeFire`. No passive registration is required.
 
 ```ini
 [105mm]
@@ -221,7 +221,14 @@ See the [active skills guide](active-skills.md#active-skills).
 
 ### Module lifecycle and configuration
 
-The embedded runtime is Lua 5.4.8. Each UTF-8 `.lua` file must return a table of callback functions. A UTF-8 BOM is accepted. Files are discovered from the game root at setup/load, with a 1 MiB per-file limit. `Action.Script` can omit `.lua`. INI function lookup is case-insensitive but rejects ambiguous names differing only by case; scheduled callback names must exactly match a returned function name.
+The embedded runtime is Lua 5.4.8. Each UTF-8 `.lua` file must return a table of callback functions. A UTF-8 BOM is accepted. Loose files are discovered in the game root at setup/load. Scripts referenced by filename can also live in a mounted MIX, with the same 1 MiB per-file limit. Use the entry name without a directory or archive prefix. Loose files override packed copies. `Action.Script` can omit `.lua`. INI function lookup is case-insensitive but rejects ambiguous names differing only by case; scheduled callback names must exactly match a returned function name.
+
+A packed module referenced by an action, weapon, warhead, projectile or map script needs no extra registration. To discover a packed module that registers its own legacy skill via metadata, list its filename explicitly:
+
+```ini
+[Starfall.LuaScripts]
+0=LegacySkill.lua
+```
 
 The runtime pools Lua VMs and caches compiled module code for skill, timer and projectile callbacks. Each invocation runs the module again with fresh globals, writable standard-library tables and module locals. Nested callbacks borrow a separate VM. Reloading scripts clears the idle pool. Do not use module initialization for game mutations or assume an initialized `ctx` exists at top level. Persistent data belongs in the interfaces below.
 
@@ -337,6 +344,46 @@ Each method returns a boolean. `true` means the order reached the game's command
 An expired handle, a passenger, an attached child, or a unit locked by EMP or forced movement returns `false`. A building cannot move, and a unit without a suitable weapon or deploy ability rejects the corresponding order. Pass integer map-cell coordinates within the playable area. A malformed point or argument type raises a Lua error. During `OnBeforeDealDamage` and `OnBeforeTakeDamage`, schedule orders for a later frame. Simulation callbacks can issue orders for a unit of any house.
 
 ### Queries and action calls
+
+**Reading and deriving unit types.** Pass a type ID or a live unit to these methods. In a unit event, `ctx.event.selfType` and `ctx.event.targetType` provide the corresponding type IDs when available, including the target type recorded for recycling.
+
+| Method | Result |
+| --- | --- |
+| `ctx:typeIni(source, key)` | Reads a configured field as a string, including map overrides and derived fields. A missing key returns nil. An explicitly empty value returns an empty string. |
+| `ctx:typeRule(source, key)` | Reads the effective native type value. Strength, Cost, Speed, Sight, Passengers and TechLevel return integers (Speed uses INI units). Image, UIName, Primary, Secondary, ElitePrimary and EliteSecondary return strings. For ordinary voxel vehicles, TurretModel and BarrelModel return the effective model basenames. Both return "none" when there is no independent turret. A turret with no separate barrel returns "none" only for BarrelModel. Unsupported turret layouts return nil. An unsupported key or unavailable source returns nil. |
+| `ctx:registerType(base, fields)` | Registers or reuses a type in the base category. Supply ordinary INI keys without a prefix. Returns the type ID on success, or nil if the base is unavailable or registration fails. Invalid arguments and restricted callbacks follow ordinary Lua action errors. The ID can be saved in `ctx.state`, passed to another action, or referenced by the next INI result using `$Registered.TypeID`. Production requires its own license. |
+
+```lua
+local id = ctx:registerType(ctx.event.targetType, {Strength = 50, Primary = "120mm"})
+if id then
+    ctx:action("GrantProductionLicense", {UnitType = id})
+end
+```
+
+**Weapons and warheads.** Weapon and warhead calls take a type ID. Look up the installed weapon with `ctx:typeRule(unit, "Primary")`. Identical recipes reuse a scenario-wide ID, including after loading a saved game. Up to 1,024 distinct derived weapons and warheads can coexist. Supply lists such as `Verses` or `AnimList` as comma-separated INI strings.
+
+| Method | Result |
+| --- | --- |
+| `ctx:registerWeapon(baseID, fields)`, `ctx:registerWarhead(baseID, fields)` | Inherit the base, override the supplied fields, and return the new ID. An unknown base, invalid weapon/warhead reference or failed registration returns nil. Check Starfall.log. Registration is unavailable during synchronous damage interception. |
+| `ctx:weaponIni(id, key)`, `ctx:warheadIni(id, key)` | Configured field text including map and recipe overrides. Missing fields return nil. |
+| `ctx:weaponRule(id, key)` | Damage, ROF, Burst, Speed, Range and MinimumRange return numbers (ranges in cells). Projectile and Warhead return type IDs. |
+| `ctx:warheadRule(id, key)` | CellSpread, PercentAtMax and InfDeath return numbers. AffectsAllies, Wall and Wood return booleans. Verses returns an array of the eleven native armor multipliers. Use warheadIni to copy the configured percentage list. |
+
+```lua
+local chassis = ctx.event.targetType
+local gun = ctx:typeRule(chassis, "Primary")
+if not gun or gun == "none" then return end
+local base = ctx:weaponRule(gun, "Warhead")
+if not base then return end
+local wh = ctx:registerWarhead(base, {CellSpread = 1.5})
+if not wh then return end
+local upgraded = ctx:registerWeapon(gun, {Damage = 80, Warhead = wh})
+if not upgraded then return end
+local replica = ctx:registerType(chassis, {Strength = 50, Primary = upgraded})
+if replica then ctx:action("GrantProductionLicense", {UnitType = replica}) end
+```
+
+Use the returned IDs directly with `FireWeapon` (`Weapon`) and `DetonateWarhead` (`Warhead`). The derived weapon can reference an existing projectile type. Starfall binds Tracer, ContinuousBeam, Starfall.FireScript and Starfall.DetonateScript for derived equipment. Tracer styles and Lua modules must already exist in the mod.
 
 | Method | Contract |
 | --- | --- |
@@ -463,7 +510,7 @@ Syntax/runtime errors include script location in `Starfall.log`. An error ends t
 
 | Symptom | Check |
 | --- | --- |
-| The callback does not run | Confirm passive registration or the weapon, warhead, or map binding. Verify the Lua file is in the game root and returns a table containing the requested function. Check `Starfall.log`. |
+| The callback does not run | Confirm passive registration or the weapon, warhead, or map binding. Verify the Lua file is in the game root or a mounted MIX and returns a table containing the requested function. Check `Starfall.log`. |
 | An active button is missing | Confirm the unit owns the registered `Trigger=Active` skill and that its active configuration and script function are valid. |
 | A saved counter resets | Write persistent values to `ctx.state` or scheduled task data. Each callback starts with fresh script variables. |
 | A delayed callback loses its original target or values | Store the required handle, event values, or point in task data. Check `:alive()` before accessing a stored unit. |

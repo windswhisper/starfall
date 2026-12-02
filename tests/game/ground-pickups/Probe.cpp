@@ -124,6 +124,27 @@ DEFINE_HOOK(0x55B4EB,SF_TestGroundPickups,5) {
         checkPickup(placePickup("medkit",at) && ActionSequence::prepare(fields) && readAction(step,step.id,&fields),"prepare superweapon cleanup");
         snapshot.hasImpact=true;snapshot.impact=tank->GetCell()->GetCoordsWithBridge();
         checkPickup(apply(step.actions.front(),snapshot,nullptr,objects,1) && groundPickups.empty(),"superweapon cleanup uses clicked cell");
+        auto& kit=pickupTypes.at("medkit");
+        auto center=tank->GetCell()->GetCoordsWithBridge();
+        auto countFlashes=[&]() {
+            int count=0;
+            for(auto anim:AnimClass::Array)
+                if(anim->Type==kit.pickupAnim && anim->Location==center && anim->Owner==tank->Owner && !anim->OwnerObject) ++count;
+            return count;
+        };
+        checkPickup(kit.pickupAnim && pickupTypes.at("shortlived").pickupAnim==nullptr &&
+            pickupTypes.at("shortlived").pickupSound.empty(),"optional pickup feedback defaults to empty");
+        auto flashes=countFlashes();
+        soundIndices.erase("hornetlanding");
+        checkPickup(placePickup("medkit",at),"place expiring kit");
+        groundPickups.at({at.X,at.Y}).born=unsigned(f)-kit.lifetime;
+        collectPickups();
+        checkPickup(groundPickups.empty() && placePickup("medkit",at) &&
+            apply(step.actions.front(),snapshot,nullptr,objects,1),"expire and remove configured pickups");
+        checkPickup(countFlashes()==flashes && !soundIndices.contains("hornetlanding"),"expiration and removal skip pickup feedback");
+        checkPickup(placePickup("medkit",at),"place kit for feedback");
+        collectPickups();collectPickups();
+        checkPickup(countFlashes()==flashes+1 && soundIndices.contains("hornetlanding"),"collect plays one animation at the pickup cell and its positional sound");
         TerminateProcess(GetCurrentProcess(),0);
     }
     return 0;

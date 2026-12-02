@@ -123,41 +123,41 @@ void paint(Surface* surface,RectangleStruct clip,const CoordStruct& from,const R
 }
 
 void reset() { locks.clear(); styles.clear(); pendingExtras.clear(); }
+void bindRules(WeaponTypeClass* weapon,CCINIClass* ini) {
+    const auto id=weapon->ID;
+    if(!ini->ReadBool(id,"ContinuousBeam",false)) return;
+    Appearance s{};
+    if(weapon->IsLaser) {
+        s.kind=Kind::Laser;
+        s.colors={weapon->LaserInnerColor,weapon->LaserOuterColor,weapon->LaserOuterSpread};
+        s.width=std::clamp(ini->ReadInteger(id,"LaserThickness",weapon->IsBigLaser?3:1),1,16);
+        s.houseColor=weapon->IsHouseColor;
+    } else if(weapon->IsElectricBolt) {
+        s.kind=Kind::Bolt;
+        for(int i=0;i<3;++i) {
+            const auto n=std::to_string(i+1);
+            s.colors[i]=ini->ReadColor(id,("Bolt.Color"+n).c_str(),boltColor(i==2?15:weapon->IsAlternateColor?5:10));
+            s.disabled[i]=ini->ReadBool(id,("Bolt.Disable"+n).c_str(),false);
+        }
+    } else if(weapon->IsRadBeam) {
+        s.kind=Kind::Radiation;
+        auto rules=RulesClass::Instance;
+        const bool temporal=weapon->Warhead && weapon->Warhead->Temporal;
+        s.colors[0]=ini->ReadColor(id,"Beam.Color",temporal?rules->ChronoBeamColor:rules->RadColor);
+        s.houseColor=ini->ReadBool(id,"Beam.IsHouseColor",false);
+        s.period=std::max(1,ini->ReadInteger(id,"Beam.Duration",15));
+        auto amplitude=ini->ReadDouble(id,"Beam.Amplitude",40.);
+        s.amplitude=std::isfinite(amplitude)?std::clamp(amplitude,-160.,160.):40.;
+    } else {
+        ConfigText::configLog(std::string("ArtSp: [")+id+"] ContinuousBeam requires IsLaser, IsElectricBolt or IsRadBeam");
+        return;
+    }
+    styles.emplace(weapon,s);
+}
 void readRules() {
     reset();
-    auto ini=CCINIClass::INI_Rules;
-    if(!ini) return;
-    for(auto weapon:WeaponTypeClass::Array) {
-        const auto id=weapon->ID;
-        if(!ini->ReadBool(id,"ContinuousBeam",false)) continue;
-        Appearance s{};
-        if(weapon->IsLaser) {
-            s.kind=Kind::Laser;
-            s.colors={weapon->LaserInnerColor,weapon->LaserOuterColor,weapon->LaserOuterSpread};
-            s.width=std::clamp(ini->ReadInteger(id,"LaserThickness",weapon->IsBigLaser?3:1),1,16);
-            s.houseColor=weapon->IsHouseColor;
-        } else if(weapon->IsElectricBolt) {
-            s.kind=Kind::Bolt;
-            for(int i=0;i<3;++i) {
-                const auto n=std::to_string(i+1);
-                s.colors[i]=ini->ReadColor(id,("Bolt.Color"+n).c_str(),boltColor(i==2?15:weapon->IsAlternateColor?5:10));
-                s.disabled[i]=ini->ReadBool(id,("Bolt.Disable"+n).c_str(),false);
-            }
-        } else if(weapon->IsRadBeam) {
-            s.kind=Kind::Radiation;
-            auto rules=RulesClass::Instance;
-            const bool temporal=weapon->Warhead && weapon->Warhead->Temporal;
-            s.colors[0]=ini->ReadColor(id,"Beam.Color",temporal?rules->ChronoBeamColor:rules->RadColor);
-            s.houseColor=ini->ReadBool(id,"Beam.IsHouseColor",false);
-            s.period=std::max(1,ini->ReadInteger(id,"Beam.Duration",15));
-            auto amplitude=ini->ReadDouble(id,"Beam.Amplitude",40.);
-            s.amplitude=std::isfinite(amplitude)?std::clamp(amplitude,-160.,160.):40.;
-        } else {
-            ConfigText::configLog(std::string("ArtSp: [")+id+"] ContinuousBeam requires IsLaser, IsElectricBolt or IsRadBeam");
-            continue;
-        }
-        styles.emplace(weapon,s);
-    }
+    auto rules=CCINIClass::INI_Rules;
+    if(rules) for(auto weapon:WeaponTypeClass::Array) bindRules(weapon,rules);
 }
 void stop(TechnoClass* firer) { locks.erase(firer); }
 void forget(TechnoClass* unit) {

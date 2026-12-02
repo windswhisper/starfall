@@ -51,7 +51,8 @@ Trigger=OnBuildingInfiltrated
 ; 间谍成功渗透建筑时。Self 为被渗透的建筑，Target 为渗透者。
 
 Trigger=OnUnitRecycled
-; 回收站成功回收一个步兵或载具时。Self 为回收站，Target 为被回收单位。单位消失后仍可按 Target.Cost 发奖；回血等需要存活目标的结果无法再作用于它。
+; 回收站成功回收一个步兵或载具时。Self 为回收站，Target 为被回收单位。
+; 单位消失后仍可读取 Target.Cost 和记录的单位类型；需要存活目标的结果无法再作用于它。
 
 Trigger=OnPassengerEntered
 ; 乘客进入持有者的乘客列表时，Self 为运输单位，Target 为刚进入的乘客。

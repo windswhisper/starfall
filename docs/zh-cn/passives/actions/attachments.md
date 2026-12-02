@@ -9,8 +9,9 @@
 Action=AttachUnit
 ; 挂载一个新建或现有的子单位。
 
-Action.UnitType=(步兵或载具类型 ID)
-; 创建该类型的子单位。与 Action.Child 二选一。
+Action.UnitType=(步兵或载具类型 ID、Self、Target 或 $Registered.TypeID)
+; Target 取事件记录的目标型号，再新建一个该型号的子单位。
+; 缺少目标型号或目标型号不是步兵或载具时跳过挂载。与 Action.Child 二选一。
 
 Action.Child=(Self、Target、Attacker、Victim 或 Sender)
 ; 挂载一个现有的同所属方步兵或载具。Sender 仅用于 OnSignal。
@@ -113,7 +114,7 @@ Action.Target=(目标名称)
 Action.Slot=(实际槽位名)
 ; 只移除指定槽位中的单位；省略时不限制，Auto 不用于移除。
 
-Action.UnitType=(步兵或载具类型 ID)
+Action.UnitType=(步兵或载具类型 ID、Self、Target 或 $Registered.TypeID)
 ; 只移除指定类型的单位；省略时不限制。
 
 Action.Count=(正整数或 All)

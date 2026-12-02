@@ -1,6 +1,7 @@
 #pragma once
 #include "Research.h"
 #include "ResourceCache.h"
+#include "MountedAsset.h"
 #include <GameOptionsClass.h>
 #include <Windows.h>
 #include <mmsystem.h>
@@ -67,7 +68,10 @@ inline Sample load(const std::string& path) {
     if(!_stricmp(path.c_str(),"builtin:available")) return loadBuiltin(203);
     Sample sample;auto wide=widePath(path);
     HANDLE file=CreateFileW(wide.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if(file==INVALID_HANDLE_VALUE) return sample;
+    if(file==INVALID_HANDLE_VALUE) {
+        decode(Resources::mountedBytes(path,16*1024*1024),sample);
+        return sample;
+    }
     LARGE_INTEGER size{};
     if(GetFileSizeEx(file,&size) && size.QuadPart>0 && size.QuadPart<=16*1024*1024) {
         std::vector<BYTE> bytes(static_cast<size_t>(size.QuadPart));DWORD read=0;

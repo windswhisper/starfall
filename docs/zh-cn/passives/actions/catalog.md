@@ -131,6 +131,47 @@ Action.Research=(科研项目 ID)
 ; 必填；仍检查所属、阵营、前置和可用性。
 ```
 
+### 临时注册单位与建筑
+
+```ini
+[被动 ID 或结果节 ID]
+Action=RegisterVehicle
+; 临时注册载具。
+
+Action=RegisterInfantry
+; 临时注册步兵。
+
+Action=RegisterAircraft
+; 临时注册飞行器。
+
+Action=RegisterBuilding
+; 临时注册建筑。
+```
+
+可分别注册载具、建筑、步兵和飞行器的派生类型。参数和用法见[临时注册单位与建筑](register-vehicle.md)。
+
+### 获得生产许可
+
+```ini
+[被动 ID 或结果节 ID]
+Action=GrantProductionLicense
+; 为指定玩家永久授予一种单位或建筑的生产许可。
+
+Action.UnitType=(单位或建筑类型 ID、Self、Target 或 $Registered.TypeID)
+; 指定许可类型；Self 为持有者的类型，Target 为事件对方的类型。
+; 必填；事件对方被击毁或回收后仍可使用记录的类型。
+
+Action.Owner=(所属方)
+; 指定获得许可的玩家，可填 Self、Attacker、Victim、Player1–Player8。
+; 默认值：Self；不支持 Neutral。
+
+Action.Target=(Self 或 Target)
+; 选择结果目标；Target 可使用事件对方的信息。
+; 默认值：Self；不支持其他目标。
+```
+
+许可随存档保存，也可满足科研的 [`UnlockWithTech`](../../research/projects.md) 条件。生产仍需要适用的工厂，并受建造上限约束。
+
 ### 获得随机科研
 
 ```ini
@@ -213,9 +254,9 @@ Action.Amount=(非零有符号整数)
 ; 指定最大生命的固定变化量。
 ; 与 Action.MaxHealthPercent 二选一。
 
-Action.MaxHealthPercent=(正整数百分比)
-; 按原最大生命增加数值。
-; 范围：1%–10000%；只增加，与 Action.Amount 二选一。
+Action.MaxHealthPercent=(非零整数百分比)
+; 按当前生命上限计算变化量，可填 -100% 至 10000%。
+; 负值降低生命上限，最低保留 1 点。与 Action.Amount 二选一。
 ```
 
 增加最大生命时，当前生命也增加相同数值；减少时只将当前生命裁至新的上限。
@@ -344,19 +385,28 @@ Action.Amount=(非零有符号整数或公式)
 这些结果管理单位的生成、变形、所属方与移除。
 
 ### 生成单位
-可以生成一个指定单位，或从一个列表中按对应权重随机抽取单位生成。
+可以生成指定型号、沿用事件目标的型号，或从列表中按权重随机抽取。
 后续结果填写 `Action.Target=Spawned` 即可依次选中这次成功生成的单位，见[多结果](multiple.md)。
 ```ini
 [被动 ID 或结果节 ID]
 Action=SpawnUnit
 ; 生成步兵、载具或飞机，位置不可用时向外搜索最多三格。
 
-Action.UnitType=(单位类型 ID)
-; 指定单一生成类型。
+Action.UnitType=(单位类型 ID、Self、Target 或 $Registered.TypeID)
+; Self 取事件持有者的型号，OnDeath 时取阵亡单位的型号。
+; Target 取事件记录的目标型号，即使原单位已经被消灭。
+; 没有可用的目标型号时跳过生成。Action.Target 仍决定生成位置。
 ; 与 Action.UnitTypes 二选一。
 
-Action.UnitTypes=(单位类型 ID 列表)
-; 指定随机候选类型。
+Action.Count=(整数)
+; 按同一型号尝试生成的次数，范围 1–256，默认值 1；与 Action.UnitTypes 二选一。
+
+Action.JoinDeathTeam=(布尔值)
+; 让成功生成的单位加入阵亡者的原小队。
+; 默认值：no；仅用于 OnDeath 触发的 SpawnUnit。
+
+Action.UnitTypes=(类型 ID、Self、Target、$Registered.TypeID 的混合列表)
+; 每次按权重抽一个候选，类型不可用时跳过该次。
 ; 与 Action.UnitType 二选一；不支持建筑。
 
 Action.Weights=(非负整数列表)
@@ -379,7 +429,7 @@ Action.Owner=(所属方)
 Action=SpawnBuilding
 ; 在目标格或附近放置一座已完成的独立建筑。
 
-Action.BuildingType=(建筑类型 ID)
+Action.BuildingType=(建筑类型 ID、Self、Target 或 $Registered.TypeID)
 ; 指定独立建筑类型。
 ; 必填；不支持升级部件、围墙覆盖物或铺地。
 
@@ -390,6 +440,20 @@ Action.SearchRadius=(整数格数)
 Action.Owner=(所属方)
 ; 可填 Self、Attacker、Victim、Neutral、Player1–Player8。
 ; 默认值：Self；Player 编号对应出生点。
+```
+
+### 揭示迷雾
+
+```ini
+[被动 ID 或结果节 ID]
+Action=RevealArea
+; 为触发方一次性揭开目标位置周围的地图。
+
+Action.Range=(整数格数)
+; 揭示半径。默认值：3；范围：1–10。
+
+Action.Target=(目标名称)
+; 揭示中心。默认值：Self；VictimLocation 使用事件记录的位置。
 ```
 
 ### 生成树木与地形对象
@@ -414,7 +478,7 @@ Action.SearchRadius=(整数格数)
 Action=AttachUnit
 ; 挂载一个新建或现有的子单位。
 
-Action.UnitType=(步兵或载具类型 ID)
+Action.UnitType=(步兵或载具类型 ID、Self、Target 或 $Registered.TypeID)
 ; 创建该类型的子单位。与 Action.Child 二选一。
 
 Action.Child=(Self、Target、Attacker、Victim 或 Sender)
@@ -441,7 +505,7 @@ Action.Target=(目标名称)
 Action=Transform
 ; 将单位或建筑变形为同类别目标。
 
-Action.UnitType=(单位或建筑类型 ID)
+Action.UnitType=(单位或建筑类型 ID、Self、Target 或 $Registered.TypeID)
 ; 指定转换后的类型。
 ; 必填。
 

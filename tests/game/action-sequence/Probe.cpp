@@ -200,7 +200,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         Research::ensureReady();
         std::ofstream("sequence.log",std::ios::app)<<"Ares "<<bool(GetModuleHandleA("Ares.dll"))<<" Phobos "<<bool(GetModuleHandleA("Phobos.dll"))<<" types "<<a<<" "<<b<<" definitions "<<ActionSequence::definitions.size()<<"\n";
         check(a && b && a!=b && a->Type==ActionSequence::type && b->Type==ActionSequence::type &&
-            ActionSequence::definitions.at(lower(a->ID)).size()==6 && ActionSequence::definitions.at(lower(b->ID)).size()==1,"two sequence types");
+            ActionSequence::definitions.at(lower(a->ID)).size()==7 && ActionSequence::definitions.at(lower(b->ID)).size()==1,"two sequence types");
         placeBuilding("GAPOWR",h);
         placeBuilding("GAPILE",h);
     }
@@ -225,6 +225,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         std::ofstream("sequence.log",std::ios::app)<<"cast "<<ActionSequence::lastCast<<" money "<<initialMoney<<" -> "<<h->Available_Money()
             <<" tank "<<tank<<" present "<<first->IsPresent<<" ready "<<first->IsReady<<" suspended "<<first->IsSuspended<<"\n";
         check(tank && tank->Owner==h && tank->Type==UnitTypeClass::Find("MTNK") && h->Available_Money()==initialMoney+500,"reinforcement and credits");
+        check(Research::Detail::hasProductionLicense(h,TechnoTypeClass::Find("SNIPE")),
+            "sequence grants a production license to the caster");
         testPresentation(tank,h->Buildings.Items[0]);
         auto well=h->Supers.Items[b->ArrayIndex];
         check(!h->Supers.Items[a->ArrayIndex]->IsReady && well->IsReady,"independent charge");

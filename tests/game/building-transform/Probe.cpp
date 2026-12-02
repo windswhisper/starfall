@@ -53,7 +53,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingTransform,5) {
         auto unit=place(from,house,{50,65});const auto id=unit->UniqueID;
         grantToUnit(unit,PassiveGrant{{"temporarybuilding"},100});
         grantToUnit(unit,PassiveGrant{{"transformscript","transformini"},-1});
-        changeStacks(id,"temporarybuilding",2,INT_MAX);
+        changeStacks(id,"temporarybuilding",1,INT_MAX);
+        check(unitStacks(unit,"temporarybuilding")==2,"two layers before conversion");
         check(UnitHealth::change(unit,100),"permanent health bonus fixture");
         UnitHealth::heal(unit,UnitHealth::read(unit).maximum/2);
         unit->Veterancy.Veterancy=1.0f;

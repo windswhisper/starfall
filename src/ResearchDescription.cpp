@@ -28,17 +28,30 @@ static std::wstring describeAction(const PassiveAction& a,std::wstring text) {
         if(a.action=="detachunit") return L"卸下挂载子单位";
         if(a.action=="attachunit" && !a.mountChild.empty()) return L"挂载现有单位";
         if(a.action=="removeattachedunit") return L"移除挂载子单位";
-        if(a.action=="attachunit" && a.unitType) return L"挂载子单位："+displayText(a.unitType->ID);
-        if(a.action=="spawnunit") return a.unitType?L"生成单位："+displayText(a.unitType->ID):L"随机生成单位";
+        auto typeName=[&]() -> std::wstring {
+            switch(a.unitType.source) {
+                case ActionTypeRef::Source::Registered: return L"刚注册的类型";
+                case ActionTypeRef::Source::Self: return L"持有者的类型";
+                case ActionTypeRef::Source::Target: return L"事件目标的类型";
+                default: return a.unitType.fixed?displayText(a.unitType.fixed->ID):L"";
+            }
+        };
+        if(a.action=="attachunit") return L"挂载子单位："+typeName();
+        if(a.action=="spawnunit") return a.randomUnitTypes.empty()?L"生成单位："+typeName():L"随机生成单位";
         if(a.action=="spawnterrain") return L"生成地形对象："+displayText(a.terrainType->ID);
-        if(a.action=="spawnbuilding") return L"生成建筑："+displayText(a.buildingType->ID);
-        if(a.action=="transform") return L"原地变形为："+(a.unitType->UIName && *a.unitType->UIName ?
-            std::wstring(a.unitType->UIName) : displayText(a.unitType->ID));
+        if(a.action=="spawnbuilding") return L"生成建筑："+typeName();
+        if(a.action=="transform") {
+            auto type=a.unitType.fixed;
+            return L"原地变形为："+(type && type->UIName && *type->UIName?std::wstring(type->UIName):typeName());
+        }
         if(a.action=="changeowner") return L"修改目标所属方";
+        if(a.action=="changemaxhealth" && a.maxHealthPercent<0)
+            return L"永久降低当前最大生命的 "+std::to_wstring(-a.maxHealthPercent)+L"%";
         if(a.action=="changemaxhealth") return a.maxHealthPercent?
             L"永久提高当前最大生命的 "+std::to_wstring(a.maxHealthPercent)+L"%":
             L"永久改变最大生命："+std::to_wstring(a.amount)+L" 点";
         if(a.action=="playanim") return L"播放动画 "+displayText(a.playAnim->ID);
+        if(a.action=="revealarea") return L"揭示迷雾";
         if(a.action=="playsound") return L"播放音效";
         if(a.action=="shakescreen") return L"屏幕抖动";
         if(a.action=="spawnparticlesystem") return L"生成粒子系统 "+displayText(a.particleSystem->ID);
@@ -157,6 +170,7 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
         }
         for(const auto& id:s.linkedPassives) summary+=L" 关联被动 "+displayText(id);
         for(const auto& id:s.spawnPassives) summary+=L" 子机获得 "+displayText(id);
+        for(const auto& id:s.occupantPassives) summary+=L" 内部单位获得 "+displayText(id);
         if(s.immune) summary=L"免疫常规伤害  "+summary;
         if(s.mindImmune) summary=L"免疫心灵控制  "+summary;
         if(s.cloakable) summary=L"获得隐形能力  "+summary;

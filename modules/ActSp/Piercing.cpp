@@ -1,4 +1,5 @@
 #include "Piercing.h"
+#include "Decoys.h"
 #include "PiercingTargets.h"
 #include "ProjectileScript.h"
 #include "EntityWalls.h"
@@ -181,9 +182,13 @@ void sweep(BulletClass* bullet,const CoordStruct& next,double stop,TechnoClass* 
 
 DEFINE_HOOK(0x468B72,ActSp_PiercingLaunch,5) {
     auto b=R->EBX<BulletClass*>();
+    if(ActSp::Decoys::isFlare(b->UniqueID)) return 0;
     if(ProjectileScript::launch(b)) return 0;
     const auto& spec=rules(b->Type);
-    if(!spec.enabled || spec.life<=0) return 0;
+    if(!spec.enabled || spec.life<=0) {
+        ActSp::Decoys::onLaunch(b);
+        return 0;
+    }
     const auto origin=b->Location;
     auto aim=b->Target?b->Target->GetCoords():b->TargetCoords;
     BulletVelocity dir{double(aim.X)-origin.X,double(aim.Y)-origin.Y,double(aim.Z)-origin.Z};
@@ -206,6 +211,7 @@ DEFINE_HOOK(0x468B72,ActSp_PiercingLaunch,5) {
 // After native trailer/animation work, before native steering and target fuse.
 DEFINE_HOOK(0x4668C3,ActSp_PiercingMove,8) {
     auto b=R->EBP<BulletClass*>();
+    if(auto next=ActSp::Decoys::move(b)) return next;
     if(auto next=ProjectileScript::move(b)) return next;
     auto it=flights.find(b->UniqueID);
     if(it==flights.end()) return 0;

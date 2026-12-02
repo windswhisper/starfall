@@ -12,11 +12,13 @@
 #include "FireOrigin.h"
 #include "BuildNodes.h"
 #include "EntityWalls.h"
+#include "TurretArc.h"
+#include "PlacementRotations.h"
 
 namespace {
 std::map<DWORD,CellStruct> overrides;
 constexpr wchar_t streamName[]=L"ActSp.GuardPoints";
-constexpr DWORD formatVersion=5;
+constexpr DWORD formatVersion=6;
 
 bool playable(CellStruct cell) {
     return cell.X>=0 && cell.X<512 && cell.Y>=0 && cell.Y<512 &&
@@ -50,6 +52,9 @@ bool writePoints(IStream* stream) {
     if(!write(orders)) return false;
     for(const auto& [post,order]:BetterGarrison::orders)
         if(!write(SavedObjectOrder{post,order.house,order.target}) || !write(static_cast<DWORD>(order.kind))) return false;
+    const auto& turns=ActSp::TurretArc::placementTurns;
+    if(!write(static_cast<DWORD>(turns.size()))) return false;
+    for(auto [id,quarter]:turns) if(!write(id) || !write(quarter)) return false;
     return SUCCEEDED(stream->Commit(STGC_DEFAULT));
 }
 bool readPoints(IStream* stream) {
@@ -90,7 +95,9 @@ bool readPoints(IStream* stream) {
     if(version>=3) {
         DWORD count=0;
         const auto orderSize=sizeof(SavedObjectOrder)+(version>=4?sizeof(DWORD):0);
-        if(!read(count) || info.cbSize.QuadPart!=prefix+sizeof(DWORD)+static_cast<ULONGLONG>(count)*orderSize) return false;
+        if(!read(count)) return false;
+        prefix+=sizeof(DWORD)+static_cast<ULONGLONG>(count)*orderSize;
+        if(info.cbSize.QuadPart<prefix || (version<6 && info.cbSize.QuadPart!=prefix)) return false;
         for(DWORD i=0;i<count;++i) {
             SavedObjectOrder entry{};
             DWORD kind=static_cast<DWORD>(AbstractType::Abstract);
@@ -103,6 +110,17 @@ bool readPoints(IStream* stream) {
             if(!orders.emplace(entry.post,BetterGarrison::Order{entry.house,entry.target,static_cast<AbstractType>(kind)}).second) return false;
         }
     }
+    decltype(ActSp::TurretArc::placementTurns) turns;
+    if(version>=6) {
+        DWORD n=0;
+        if(!read(n) || info.cbSize.QuadPart!=prefix+sizeof(DWORD)+ULONGLONG(n)*8) return false;
+        for(DWORD i=0;i<n;++i) {
+            DWORD id;int quarter;
+            if(!read(id) || !read(quarter) || !id || quarter<0 || quarter>3 || !turns.emplace(id,quarter).second) return false;
+        }
+    }
+    ActSp::TurretArc::placementTurns.swap(turns);
+    PlacementRotations::restoreTurretRates();
     overrides.swap(restored);
     GroundGuards::slots.swap(slots);
     BetterGarrison::orders.swap(orders);
@@ -152,6 +170,7 @@ DEFINE_HOOK(0x4C6DD3,ActSp_ApplyGuardRally,8) {
 }
 
 void ActSp::reset() {
+    TurretArc::placementTurns.clear();
     Piercing::reset();
     FireOrigin::reset();
     BuildNodes::reset();
@@ -164,6 +183,7 @@ void ActSp::reset() {
 }
 
 void ActSp::forget(DWORD id) {
+    TurretArc::placementTurns.erase(id);
     overrides.erase(id);
     GroundGuards::forget(id);
     BetterGarrison::orders.erase(id);
@@ -188,6 +208,7 @@ bool ActSp::load(IStorage* storage) {
     IStream* stream=nullptr;
     HRESULT status=storage->OpenStream(streamName,nullptr,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&stream);
     if(status==STG_E_FILENOTFOUND) {
+        TurretArc::placementTurns.clear();
         overrides.clear();
         GroundGuards::slots.clear();
         return true;

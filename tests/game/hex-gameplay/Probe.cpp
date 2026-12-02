@@ -190,7 +190,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexGameplay,5) {
         unlock(owner,"sf_hx_energysurge",Research::Rarity::Rare);settle();
         check(boosted(own) && boosted(ally) && !boosted(distant) && !boosted(outsider) && !boosted(infantry),"energy aura range allies and vehicle filter");
         auto second=place("TESLA",owner,{55,62});discoverAuras=true;settle();
-        check(boosted(own) && auraGrants.at(own->UniqueID).at("sf_hx_energysurge_buff")==2,"energy overlap does not stack and new coils inherit");
+        check(boosted(own) && auraGrants.at(own->UniqueID).at("sf_hx_energysurge_buff").sources==2,"energy overlap does not stack and new coils inherit");
         check(own->Limbo() && own->Unlimbo(MapClass::Instance.GetCellAt(fixtureCell({63,66}))->GetCoordsWithBridge(),DirType::North),"moved outside aura");
         settle();check(!boosted(own) && own->ArmorMultiplier==1.0,"energy aura withdraws on exit");
         for(auto source:{coil,second}) {

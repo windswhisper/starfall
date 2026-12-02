@@ -2,6 +2,8 @@
 #include <cassert>
 #include <cstdio>
 
+std::vector<unsigned char> Resources::mountedBytes(const std::string&,std::size_t) {return {};}
+
 static void word(std::vector<BYTE>& b,DWORD n) {for(int i=0;i<4;++i)b.push_back(static_cast<BYTE>(n>>(i*8)));}
 static void half(std::vector<BYTE>& b,WORD n) {b.push_back(static_cast<BYTE>(n));b.push_back(static_cast<BYTE>(n>>8));}
 static void tag(std::vector<BYTE>& b,const char* p) {b.insert(b.end(),p,p+4);}

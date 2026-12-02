@@ -4,6 +4,8 @@
 #include <iomanip>
 #include <TacticalClass.h>
 #include <Surface.h>
+#include <FactoryClass.h>
+#include <DisplayClass.h>
 #include "../WindowMouse.h"
 EXPORT_FUNC(SF_ResearchDraw);
 
@@ -168,6 +170,70 @@ void setup() {
     check(Research::offers(local->ArrayIndex,local->Type->ID).size()==3,"asymmetric local UI preparation");
 }
 
+void testGateRotation(int frame) {
+    auto owner=players[0];
+    auto a=BuildingTypeClass::Find("GAGATE_A"),b=BuildingTypeClass::Find("GAGATE_B");
+    constexpr CellStruct yardSite{54,70},gateSite{59,70};
+    static bool issued=false;
+    if(frame==25) {
+        check(BuildingSpawn::createAt(BuildingTypeClass::Find("GACNST"),owner,yardSite),"gate test yard");
+        check(BuildingSpawn::createAt(BuildingTypeClass::Find("GAPOWR"),owner,{50,69}),"gate test power");
+        owner->GiveMoney(1000);
+    }
+    if(frame==60 && owner==HouseClass::CurrentPlayer) {
+        check(owner->CanBuild(a,false,false)==CanBuildResult::Buildable,"horizontal gate can be bought");
+        EventClass buy(owner->ArrayIndex,EventType::Produce,int(AbstractType::BuildingType),a->ArrayIndex,false);
+        send(buy,"native gate purchase queued");
+    }
+    if(frame>=65 && !issued && owner==HouseClass::CurrentPlayer) {
+        auto queue=owner->GetPrimaryFactory(AbstractType::BuildingType,false,BuildCat::Combat);
+        if(queue && queue->Object && queue->IsDone()) {
+            check(queue->Object->GetTechnoType()==a,"native production finished horizontal gate");
+            auto& d=DisplayClass::Instance;
+            d.CurrentBuilding=queue->Object;d.CurrentBuildingType=a;d.CurrentBuildingOwnerArrayIndex=owner->ArrayIndex;
+            d.CurrentFoundation_CenterCell=gateSite;
+            check(PlacementRotations::wheel(120) && d.CurrentBuildingType==b,"local gate rotation");
+            EventClass event(owner->ArrayIndex,EventType::Place,AbstractType::Building,b->ArrayIndex,false,gateSite);
+            send(event,"local rotated place queued");
+            d.SetActiveFoundation(nullptr);d.CurrentBuildingType=nullptr;d.CurrentBuilding=nullptr;issued=true;
+        }
+    }
+    constexpr CellStruct turretSite{56,66};
+    auto turretType=BuildingTypeClass::Find("NASAM");
+    static bool turretOrdered=false, turretClicked=false, turretSeen=false;
+    if(frame>70 && owner==HouseClass::CurrentPlayer && !turretOrdered &&
+       MapClass::Instance.GetCellAt(gateSite)->GetBuilding()) {
+        EventClass buy(owner->ArrayIndex,EventType::Produce,int(AbstractType::BuildingType),turretType->ArrayIndex,false);
+        send(buy,"purchase turret");turretOrdered=true;
+    }
+    if(turretOrdered && !turretClicked) {
+        auto queue=owner->GetPrimaryFactory(AbstractType::BuildingType,false,BuildCat::Combat);
+        if(queue && queue->IsDone() && queue->Object && queue->Object->GetTechnoType()==turretType) {
+            auto& d=DisplayClass::Instance;
+            d.CurrentBuilding=queue->Object;d.CurrentBuildingType=turretType;d.CurrentBuildingOwnerArrayIndex=owner->ArrayIndex;
+            d.CurrentFoundation_CenterCell=turretSite;
+            d.SetActiveFoundation(turretType->GetFoundationData(false));
+            check(PlacementRotations::wheel(-120),"local turret turns counterclockwise");
+            auto cursor=turretSite-d.CurrentFoundation_TopLeftOffset;
+            d.CurrentFoundation_CenterCell=cursor;d.unknown_1181=true;
+            d.LeftMouseButtonUp(MapClass::Instance.GetCellAt(cursor)->GetCoords(),cursor,nullptr,Action::None,0);
+            turretClicked=true;
+        }
+    }
+    if(!turretSeen) if(auto placed=MapClass::Instance.GetCellAt(turretSite)->GetBuilding()) {
+        check(placed->Type==turretType && placed->PrimaryFacing.Current().Raw==0xc000,"synchronized west turret facing");
+        turretSeen=true;
+    }
+    if(frame==375) {
+        check(turretSeen,"turret placement received");
+        auto turret=MapClass::Instance.GetCellAt(turretSite)->GetBuilding();
+        check(turret && turret->CurrentMission!=Mission::Construction && turret->PrimaryFacing.Current().Raw==0xc000,
+              "completed turret keeps synchronized facing");
+        auto gate=MapClass::Instance.GetCellAt(gateSite)->GetBuilding();
+        check(gate && gate->Type==b && gate->Owner==owner &&
+            MapClass::Instance.GetCellAt(CellStruct{59,72})->GetBuilding()==gate,"remote placement has rotated gate and footprint");
+    }
+}
 void testPlatformTransfer(int frame) {
     constexpr CellStruct platformCell{67,67}, start{63,69}, deck{68,69};
     static BuildingClass* platform=nullptr;
@@ -223,6 +289,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiplayer,5) {
         setup();
     }
     static const bool testDroneGuard=GetFileAttributesA("actsp-network.flag")!=INVALID_FILE_ATTRIBUTES;
+    static const bool gates=GetFileAttributesA("gate-network.flag")!=INVALID_FILE_ATTRIBUTES;
+    if(gates && frame>=20) {
+        testGateRotation(frame);snapshot(frame);
+        if(frame==380) {check(true,"completed network run");TerminateProcess(GetCurrentProcess(),0);}
+        return 0;
+    }
     if(testDroneGuard && frame>=21 && frame<=185) testPlatformTransfer(frame);
     if(testDroneGuard && frame>=20 && frame<=685) {
         static DWORD originalGuard=0;
@@ -423,6 +495,22 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiplayer,5) {
     if(frame==220) purchase(0);
     if(frame==240) for(int i=0;i<Game::PlayerCount;++i) cast(i,true);
     if(frame==320) {
+        check(EquipmentRecipes::designs.size()==2,"both players reuse the same weapon and warhead recipes");
+        for(const auto& [id,design]:EquipmentRecipes::designs) if(design.base->WhatAmI()==AbstractType::WeaponType) {
+            auto gun=WeaponTypeClass::Find(id.c_str());
+            auto target=spawnUnit(UnitTypeClass::Find("HTNK"),players[1],MapClass::Instance.GetCellAt(CellStruct{62,85})->GetCoords());
+            check(target && gun && gun->Damage==80,"placed target for replicated prototype shot");
+            int damage=gun->Damage,previous=target->Health;
+            target->ReceiveDamage(&damage,0,gun->Warhead,casters[0],false,false,players[0]);
+            check(previous-target->Health==80,"prototype inflicted exactly 80 damage on each peer");
+            target->Deactivate();
+        }
+        check(RegisteredTypes::types.size()==1,"repeated network casts reused one registered vehicle type");
+        auto prototype=UnitTypeClass::Find(RegisteredTypes::types.begin()->first->ID);
+        check(prototype && prototype->Strength==50 && prototype->Speed==targets[0]->GetTechnoType()->Speed &&
+            prototype->Weapon[0].WeaponType==WeaponTypeClass::Find("120mm"),"network recipe retained native and copied fields");
+        for(auto player:players)
+            check(Research::Detail::hasProductionLicense(player,prototype),"each casting player obtained the prototype license");
         for(int role=0;role<static_cast<int>(players.size());++role) check(state(role,"casts")==2 && state(role,"pulses")==8,"both players skills and delayed actions executed exactly twice");
         for(int role=0;role<static_cast<int>(players.size());++role) {
             int count=0;for(auto b:BuildingClass::Array) if(b && b->Owner==players[role] && !_stricmp(b->Type->ID,"GAPOWR")) ++count;

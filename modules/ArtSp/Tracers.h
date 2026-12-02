@@ -4,6 +4,7 @@
 class Surface;
 class BulletClass;
 class WeaponTypeClass;
+class CCINIClass;
 
 namespace ArtSp::Tracers {
 struct Style {
@@ -13,6 +14,7 @@ struct Style {
 };
 
 void readRules();
+void bindRules(WeaponTypeClass* weapon,CCINIClass* rules);
 void clearRules();
 void forget(unsigned firer);
 // Sample cadence once for the entire shot, including any additional targets.

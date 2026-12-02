@@ -33,6 +33,7 @@
   - [超时空传送](passives/actions/teleport.md)
   - [载具跳跃](passives/actions/jump.md)
   - [弹射乘客与单位](passives/actions/ejection.md)
+  - [临时注册单位与建筑](passives/actions/register-vehicle.md)
   - [挂载子单位](passives/actions/attachments.md)
   - [自定义信号](passives/events/signals.md)
 - 持续性结果
@@ -92,6 +93,7 @@
 - 指令与结果
   - [Lua 单位指令](lua/orders.md)
   - [Lua 结果调用](lua/actions.md)
+  - [Lua 规则查询与注册](lua/type-recipes.md)
 - 状态与表现
   - [状态、定时任务与同步随机](lua/timers.md)
   - [Lua 可移动动画](lua/animations.md)
@@ -115,17 +117,21 @@
   - [高级驻军](actsp/garrison.md)
   - [建筑高台](actsp/platform.md)
   - [移动建造节点](actsp/build-nodes.md)
+  - [建筑放置方向与科技归属](actsp/placement-rotations.md)
   - [实体围墙](actsp/walls.md)
   - [持续单位指令](actsp/orders.md)
+  - [炮塔朝向与射界](actsp/turret-arc.md)
 - 武器与抛射体
   - [建筑拦截抛射体](actsp/projectile-blocker.md)
   - [Lua 抛射体路径](actsp/projectile-script.md)
   - [穿透抛射体](actsp/piercing.md)
+  - [热诱弹](actsp/decoys.md)
   - [相对目标的武器发射位置](actsp/fire-origin.md)
 
 ### 视觉效果
 
 - 武器与单位表现
+  - [载具炮塔模型](artsp/turret-models.md)
   - [武器曳光](artsp/tracers.md)
   - [持续光束](artsp/beams.md)
   - [单位头顶注释](artsp/labels.md)

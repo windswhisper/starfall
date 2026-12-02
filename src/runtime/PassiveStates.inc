@@ -13,6 +13,12 @@ DeployPosture deploymentOf(const TechnoClass* unit) {
         default: return DeployPosture::None;
     }
 }
+bool inTankBunker(TechnoClass* unit) {
+    if(unit->WhatAmI()!=AbstractType::Unit) return false;
+    auto bunker=abstract_cast<BuildingClass*>(unit->BunkerLinkedItem);
+    return alive(bunker) && bunker->Type->Bunker && bunker->TankBunkerState==TankBunkerState::Bunkered &&
+        bunker->BunkerLinkedItem==unit && bunker->Owner==unit->Owner;
+}
 int stateOf(TechnoClass* unit) {
     int bits=(static_cast<int>(unit->CloakState)&3)<<2;
     if(unit->Owner && unit->Owner->HasFullPower()) bits|=1;
@@ -181,7 +187,7 @@ void updateSlots(DWORD id,const WeaponRules& next) {
     if(active) weaponRules[id]=next;
     else weaponRules.erase(id);
 }
-struct NearbySample {unsigned next; int owner; bool matches,seen;};
+struct NearbySample {unsigned next; int owner; bool matches,seen; int count=-1;};
 std::map<TimerKey,NearbySample> nearbySamples;
 template<class Visitor>
 bool visitNearbyCells(CellStruct center,int r,bool includeAir,Visitor&& visit) {
@@ -207,13 +213,13 @@ bool visitNearbyCells(CellStruct center,int r,bool includeAir,Visitor&& visit) {
     }
     return false;
 }
-bool scanNearby(TechnoClass* unit,const NearbyRule& rule) {
+int scanNearby(TechnoClass* unit,const NearbyRule& rule) {
     auto owner=unit->Owner;
-    if(!owner) return false;
+    if(!owner) return -1;
     auto center=unit->GetMapCoords(); const int r=rule.range;
     int count=0; std::set<DWORD> seen;
     // For an upper bound the first excess match decides immediately; for a
-    // lower bound alone the last required match decides immediately.
+    // lower bound alone the last required match decides unless a formula reads the count.
     auto visit=[&](TechnoClass* candidate) {
         if(candidate==unit || !alive(candidate) || !candidate->IsOnMap || candidate->InLimbo || !candidate->Owner) return false;
         auto other=candidate->Owner;
@@ -230,11 +236,10 @@ bool scanNearby(TechnoClass* unit,const NearbyRule& rule) {
             if(candidate->Disguised && !candidate->IsClearlyVisibleTo(owner)) return false;
         }
         if(!seen.insert(candidate->UniqueID).second) return false;
-        ++count;return count>rule.most || (rule.most==INT_MAX && count>=rule.least);
+        ++count;return count>rule.most || (!rule.readCount && rule.most==INT_MAX && count>=rule.least);
     };
-    if(visitNearbyCells(center,r,!includes(rule.kinds,"building") || rule.kinds.size()>1,visit))
-        return count<=rule.most;
-    return count>=rule.least && count<=rule.most;
+    visitNearbyCells(center,r,!includes(rule.kinds,"building") || rule.kinds.size()>1,visit);
+    return count;
 }
 bool nearbyState(TechnoClass* unit,const Skill& s,unsigned frame) {
     const auto& rule=s.nearby;
@@ -245,8 +250,11 @@ bool nearbyState(TechnoClass* unit,const Skill& s,unsigned frame) {
     auto& sample=nearbySamples.try_emplace({unit->UniqueID,s.id},initial).first->second;
     if(sample.owner!=owner) sample=initial;
     sample.seen=true;
-    if(static_cast<int>(frame-sample.next)>=0) {
-        sample.matches=scanNearby(unit,rule);sample.next=frame+rule.interval;
+    if(static_cast<int>(frame-sample.next)>=0 || (rule.readCount && sample.matches && sample.count<0)) {
+        const int count=scanNearby(unit,rule);
+        sample.matches=count>=rule.least && count<=rule.most;
+        sample.count=rule.readCount?count:-1;
+        sample.next=frame+rule.interval;
     }
     return sample.matches;
 }
@@ -292,6 +300,10 @@ std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass
         live.gattlingStage=1+std::clamp(unit->CurrentGattlingStage,0,type->WeaponStages-1);
     }
     if(unit->Owner) {live.powerOutput=unit->Owner->PowerOutput;live.powerDrain=unit->Owner->PowerDrain;}
+    if(formula.expression.usesNearbyCount()) {
+        auto sample=nearbySamples.find({unit->UniqueID,skillId});
+        if(sample!=nearbySamples.end() && sample->second.count>=0) live.nearbyCount=sample->second.count;
+    }
     auto result=formula.expression.evaluate(hp.current,hp.maximum,0,distance,heldUnitStacks(unit,skillId),
         values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter,moveDistance(formula,unit));
     if(!result && !missing) formula.report();
@@ -472,7 +484,7 @@ void tickStates() {
         std::string_view tintId;
         WeaponRules nextSlots{};
         const bool onMap=unit->IsOnMap && !unit->InLimbo;
-        const bool passengerOnly=!onMap && (BetterGarrison::isOccupant(unit) ||
+        const bool passengerOnly=!onMap && (occupantGrants.contains(unit->UniqueID) || BetterGarrison::isOccupant(unit) || inTankBunker(unit) ||
             (alive(unit->Transporter) && unit->Transporter->WhatAmI()==AbstractType::Unit));
         bool rider=UnitMount::mounted(unit);
         if(alive(unit) && (onMap || passengerOnly || rider)) {

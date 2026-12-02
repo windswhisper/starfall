@@ -45,37 +45,37 @@ void clearRules() {
     countdowns.clear();
     bindings.clear();
 }
+void bindRules(WeaponTypeClass* weapon,CCINIClass* rules) {
+    auto& art=CCINIClass::INI_Art;
+    auto id=field(*rules,weapon->ID,"Tracer","");
+    if(id.empty()) return;
+    Binding binding;
+    auto& style=binding.style;
+    // The INI reader caches its last section name by pointer. Pass the name
+    // owned by the art section, not the temporary weapon setting.
+    const auto artSection=art.GetSection(id.c_str());
+    if(!artSection) {
+        ConfigText::configLog(std::string("ArtSp: [")+weapon->ID+"] Tracer="+id+" - missing artmd.ini section");
+        return;
+    }
+    const auto section=artSection->Name;
+    const auto gradient=ConfigText::lower(field(art,section,"Gradient","no"));
+    style.gradient=gradient=="yes";
+    std::string error;
+    if(!integer(*rules,weapon->ID,"Tracer.Every",INT_MAX,binding.every)) error="invalid Tracer.Every";
+    else if(!rgb(art,section,"Color",style.color)) error="invalid Color";
+    else if(!style.gradient && gradient!="no") error="invalid Gradient (expected yes or no)";
+    else if(style.gradient && !rgb(art,section,"TailColor",style.tailColor)) error="invalid TailColor";
+    else if(!integer(art,section,"Length",4096,style.length)) error="invalid Length";
+    else if(!integer(art,section,"Width",8,style.width)) error="invalid Width";
+    else if(!integer(art,section,"Speed",INT_MAX,style.speed)) error="invalid Speed";
+    if(error.empty()) bindings.emplace(weapon,binding);
+    else ConfigText::configLog(std::string("ArtSp: [")+weapon->ID+"] Tracer="+id+" - "+error);
+}
 void readRules() {
     clearRules();
     auto rules=CCINIClass::INI_Rules;
-    if(!rules) return;
-    auto& art=CCINIClass::INI_Art;
-    for(auto weapon:WeaponTypeClass::Array) {
-        auto id=field(*rules,weapon->ID,"Tracer","");
-        if(id.empty()) continue;
-        Binding binding;
-        auto& style=binding.style;
-        // The INI reader caches its last section name by pointer. Pass the name
-        // owned by the art section, not the temporary weapon setting.
-        const auto artSection=art.GetSection(id.c_str());
-        if(!artSection) {
-            ConfigText::configLog(std::string("ArtSp: [")+weapon->ID+"] Tracer="+id+" - missing artmd.ini section");
-            continue;
-        }
-        const auto section=artSection->Name;
-        const auto gradient=ConfigText::lower(field(art,section,"Gradient","no"));
-        style.gradient=gradient=="yes";
-        std::string error;
-        if(!integer(*rules,weapon->ID,"Tracer.Every",INT_MAX,binding.every)) error="invalid Tracer.Every";
-        else if(!rgb(art,section,"Color",style.color)) error="invalid Color";
-        else if(!style.gradient && gradient!="no") error="invalid Gradient (expected yes or no)";
-        else if(style.gradient && !rgb(art,section,"TailColor",style.tailColor)) error="invalid TailColor";
-        else if(!integer(art,section,"Length",4096,style.length)) error="invalid Length";
-        else if(!integer(art,section,"Width",8,style.width)) error="invalid Width";
-        else if(!integer(art,section,"Speed",INT_MAX,style.speed)) error="invalid Speed";
-        if(error.empty()) bindings.emplace(weapon,binding);
-        else ConfigText::configLog(std::string("ArtSp: [")+weapon->ID+"] Tracer="+id+" - "+error);
-    }
+    if(rules) for(auto weapon:WeaponTypeClass::Array) bindRules(weapon,rules);
 }
 const Style* select(unsigned firer,WeaponTypeClass* weapon) {
     auto it=bindings.find(weapon);

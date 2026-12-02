@@ -35,10 +35,19 @@ vector<string> readBoundPassiveIds(const string& section);
 bool invalidField(const string& id,const string& field);
 bool mountOffset(const string& text,CoordStruct& result);
 bool actionField(const string& key);
+void copyRecipeFields(const string& section,ScriptFields& fields);
 bool activeField(const string& key);
 bool positionalAction(std::string_view name);
+string soundSpec(string value);
+inline AbstractType registrationKind(std::string_view name) {
+    if(name=="registervehicle") return AbstractType::UnitType;
+    if(name=="registerinfantry") return AbstractType::InfantryType;
+    if(name=="registeraircraft") return AbstractType::AircraftType;
+    if(name=="registerbuilding") return AbstractType::BuildingType;
+    return AbstractType::None;
+}
 inline bool stopsSequenceOnFailure(std::string_view name) {
-    return name=="consumepassenger" || name=="consumetarget" || name=="removeattachedunit" || name=="detachunit";
+    return registrationKind(name)!=AbstractType::None || name=="consumepassenger" || name=="consumetarget" || name=="removeattachedunit" || name=="detachunit";
 }
 bool parseState(Skill& skill,const std::set<string>& keys);
 bool readAction(Skill& skill,const string& section,const ScriptFields* fields=nullptr);

@@ -1,6 +1,6 @@
 # Starfall Lab Manual
 
-English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.43. Configuration and Lua references describe the repository implementation.
+English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.44. Configuration and Lua references describe the repository implementation.
 
 ## Find a task
 
@@ -15,6 +15,7 @@ English reference for mod authors, AI assistants, and maintainers. The current s
 | Configure ActSp drones or garrisons | [Special behavior submodule](manual/actsp.md#special-behavior-submodule) |
 | Add a moving tracer to a weapon | [ArtSp weapon tracers](manual/artsp.md#weapon-tracers) |
 | Show a text label above a unit | [ArtSp unit labels](manual/artsp.md#unit-labels) |
+| Replace a vehicle turret or barrel model | [ArtSp vehicle turret models](manual/artsp.md#vehicle-turret-models) |
 | Keep a laser, electric arc or radiation beam on the target between shots | [ArtSp continuous beams](manual/artsp.md#continuous-beams) |
 | Integrate map actions or superweapons | [Map integration](manual/map-integration.md), [ActionSequence](manual/miscellaneous.md#actionsequence-superweapons) |
 | Diagnose errors or build and test | [Diagnostics](manual/setup.md#diagnostics-and-removed-interfaces), [build and tests](manual/setup.md#build-tests-and-source-map) |

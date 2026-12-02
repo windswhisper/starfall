@@ -75,6 +75,13 @@ DEFINE_HOOK(0x4A8F44,ActSp_BuildNodeScan,5) {
 }
 DEFINE_HOOK(0x4A8F61,ActSp_KeepBuildNodeResult,5) {return 0x4A8F66;}
 
+bool orderProximity(BuildingTypeClass* type,HouseClass* house,CellStruct origin) {
+    bool previous=checkingOrder;
+    checkingOrder=true;
+    bool valid=DisplayClass::Instance.PassesProximityCheck(type,house->ArrayIndex,type->GetFoundationData(false),&origin);
+    checkingOrder=previous;
+    return valid;
+}
 // Every peer must evaluate a paid placement for the issuing house, including
 // remote orders. Ordinary local cursor checks retain the native player filter.
 DEFINE_HOOK(0x4A8EC3,ActSp_BuildNodeOrderHouse,6) {return checkingOrder?0x4A8ED6:0;}
@@ -88,9 +95,6 @@ DEFINE_HOOK(0x4FB1E4,ActSp_BuildNodePlace,6) {
     load();
     if(enabled.empty()) return 0;
     auto origin=R->Stack<CellStruct>(0x4C);
-    checkingOrder=true;
-    bool valid=DisplayClass::Instance.PassesProximityCheck(type,house->ArrayIndex,type->GetFoundationData(false),&origin);
-    checkingOrder=false;
-    return valid?0:0x4FB35F;
+    return orderProximity(type,house,origin)?0:0x4FB35F;
 }
 }

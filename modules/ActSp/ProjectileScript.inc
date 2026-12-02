@@ -173,11 +173,11 @@ const Rules& rules(BulletTypeClass* type) {
     auto& s=it->second;s.life=ini->ReadInteger(type->ID,"ProjectileScript.Life",90);
     auto key=lower(trim(name));if(!key.ends_with(".lua")) key+=".lua";
     Research::ensureReady();
-    auto itScript=scriptModules.find(key);
+    auto script=loadScript(key);
     if(type->Inviso || (*trajectory && _stricmp(trajectory,"none")) ||
-       s.life<1 || s.life>1000000 || itScript==scriptModules.end() ||
-       (!includes(itScript->second.functions,"onLaunch") && !includes(itScript->second.functions,"onTick") &&
-        !includes(itScript->second.functions,"onTravel")))
+       s.life<1 || s.life>1000000 || !script ||
+       (!includes(script->functions,"onLaunch") && !includes(script->functions,"onTick") &&
+        !includes(script->functions,"onTravel")))
         configLog(string("[")+type->ID+"] invalid ProjectileScript, lifetime or competing trajectory");
     else s.script=key;
     return s;

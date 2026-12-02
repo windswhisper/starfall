@@ -10,7 +10,7 @@
 
 // The INI reader already lowercases values. Compile once when rules are loaded.
 class HealthFormula {
-    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, DestinationDistance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter };
+    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, DestinationDistance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter, NearbyCount };
     struct Instruction { Op op; double number; };
     static constexpr size_t limit=96;
     std::vector<Instruction> code;
@@ -119,6 +119,7 @@ class HealthFormula {
             if(name=="owner.poweroutput") return emit(Op::PowerOutput);
             if(name=="owner.powerdrain") return emit(Op::PowerDrain);
             if(name=="owner.powersurplus") return emit(Op::PowerSurplus);
+            if(name=="nearby.count") return emit(Op::NearbyCount);
             if(name=="target.health") return emit(Op::TargetHealth);
             if(name=="target.maxhealth") return emit(Op::TargetMaxHealth);
             if(name=="target.cost") return emit(Op::TargetCost);
@@ -150,7 +151,8 @@ class HealthFormula {
 public:
     struct Values { int current,maximum; std::optional<int> cost{}; };
     // Live-only variables deliberately do not invent snapshots for queued events.
-    struct LiveState { int rank; std::optional<int> powerOutput{},powerDrain{}; int gattlingStage=0,maxGattlingStage=0; };
+    struct LiveState { int rank; std::optional<int> powerOutput{},powerDrain{}; int gattlingStage=0,maxGattlingStage=0; std::optional<int> nearbyCount{}; };
+    bool usesNearbyCount() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::NearbyCount;}); }
     bool usesLiveState() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::SelfRank || i.op==Op::GattlingStage || i.op==Op::MaxGattlingStage || i.op==Op::PowerOutput || i.op==Op::PowerDrain || i.op==Op::PowerSurplus;}); }
     bool empty() const { return code.empty(); }
     bool usesDestinationDistance() const { return readsDestination; }
@@ -203,6 +205,9 @@ public:
                     stack[used++]=readCounter(house,key);break;
                 }
                 case Op::Literal: stack[used++]=ins.number; break;
+                case Op::NearbyCount:
+                    if(!live || !live->nearbyCount) {if(missing) *missing=true;return {};}
+                    stack[used++]=*live->nearbyCount;break;
                 case Op::SelfRank:
                     if(!live) {if(missing) *missing=true;return {};}
                     stack[used++]=live->rank;break;

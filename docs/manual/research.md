@@ -103,7 +103,7 @@ Countries=(list)
 ; Default: unrestricted when both filters are omitted
 
 UnlockWithTech=(comma-separated type IDs)
-; Alternative to a country match. A player who has acquired an UnlockTech production license for any listed type qualifies. With only this field, a license is required. Countries=* admits every country. Other project conditions still apply. Example: Countries=British and UnlockWithTech=SNIPE. Building rewards keep their existing country-filter exemption.
+; Alternative to a country match. A player with a production license for any listed type qualifies; licenses can come from UnlockTech or GrantProductionLicense. With only this field, a license is required. Countries=* admits every country. Other project conditions still apply. Example: Countries=British and UnlockWithTech=SNIPE. Building rewards keep their existing country-filter exemption.
 ; Default: empty
 
 Counters=(comma-separated counter names)

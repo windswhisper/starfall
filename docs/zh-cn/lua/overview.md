@@ -22,6 +22,7 @@ Lua 可为被动、主动技能、武器、弹头和地图触发编写自定义�
 | `ctx:house()`、`ctx:nearbyUnits()` | [玩家与附近单位查询](queries.md) |
 | `unit:moveTo()`、`unit:attack()` 和持续单位指令 | [Lua 单位指令](orders.md) |
 | `ctx:action()`、`ctx:actions()`、`ctx:runAction()` | [Lua 结果调用](actions.md) |
+| 单位、建筑、武器和弹头的规则查询与注册 | [Lua 规则查询与注册](type-recipes.md) |
 | `ctx:schedule()`、`ctx.state` 和同步随机 | [状态、定时任务与同步随机](timers.md) |
 | `ctx:spawnAnim()`、`ctx:moveAnim()`、`ctx:removeAnim()` | [Lua 可移动动画](animations.md) |
 | `p:position()`、`p:setVelocity()` 和抛射体回调 | [Lua 抛射体运动](projectiles.md) |

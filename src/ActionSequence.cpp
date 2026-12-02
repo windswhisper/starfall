@@ -33,6 +33,14 @@ bool fieldName(const string& key) {
         key=="tipslabel" || key=="starfall.actions" || key=="starfall.target" || key=="action" || key=="script" || key=="function" ||
         key.starts_with("action.") || key.starts_with("script.param.") || Targeting::field(key);
 }
+void storeField(ScriptFields& fields,const string& authored,string value) {
+    auto key=lower(authored);
+    if(key.starts_with("action.set.")) {
+        std::erase_if(fields,[&](const auto& e){return !_stricmp(e.first.c_str(),key.c_str());});
+        key="action.set."+authored.substr(11);
+    }
+    fields[key]=std::move(value);
+}
 void collect(CCINIClass* ini,Sections& out) {
     if(!ini) return;
     for(auto s=ini->Sections.First();s && s->IsValid();s=s->Next()) {
@@ -43,7 +51,7 @@ void collect(CCINIClass* ini,Sections& out) {
             auto key=lower(entry->Key);
             if(!fieldName(key) && lower(s->Name)!="starfall.mapscripts") continue;
             auto value=string(entry->Value);
-            out[lower(s->Name)][key]=trim(value.substr(0,value.find(';')));
+            storeField(out[lower(s->Name)],entry->Key,trim(value.substr(0,value.find(';'))));
         }
     }
 }
@@ -56,13 +64,13 @@ ScriptFields fields(const Sections& rules,const string& id) {
         string entry(line);auto eq=entry.find('=');
         if(eq==string::npos) continue;
         auto key=lower(trim(entry.substr(0,eq)));
-        if(fieldName(key)) values[key]=trim(entry.substr(eq+1,entry.find(';',eq+1)-eq-1));
+        if(fieldName(key)) storeField(values,trim(entry.substr(0,eq)),trim(entry.substr(eq+1,entry.find(';',eq+1)-eq-1)));
     }
     if(auto found=mapFields.find(id);found!=mapFields.end())
-        for(const auto& [key,value]:found->second) values[key]=value;
+        for(const auto& [key,value]:found->second) storeField(values,key,value);
     return values;
 }
-bool houseAction(const string& name) {return name=="changeplayervariable" || name=="setplayervariable" || name=="changeresearchcounter" || name=="givecredits" || name=="giveresearchpoints" || name=="grantrandomresearch" || name=="grantfreeresearch" || name=="grantresearch";}
+bool houseAction(const string& name) {return name=="changeplayervariable" || name=="setplayervariable" || name=="changeresearchcounter" || name=="givecredits" || name=="giveresearchpoints" || name=="grantrandomresearch" || name=="grantfreeresearch" || name=="grantresearch" || name=="grantproductionlicense";}
 // Translate the SW's point and house to the location/owner paths in the
 // existing action executor. A unit action in Lua must carry a real unit handle.
 bool prepare(ScriptFields& f,bool selected) {
@@ -80,6 +88,21 @@ bool prepare(ScriptFields& f,bool selected) {
     if(auto it=f.find("action.owner");it!=f.end() && lower(it->second)=="owner") it->second="self";
     return true;
 }
+bool bindWarheadScript(WarheadTypeClass* wh,const ScriptFields& cfg) {
+    auto file=cfg.find("starfall.detonatescript");
+    if(file==cfg.end() || file->second.empty()) return true;
+    auto function=cfg.find("starfall.detonatefunction");
+    ScriptFields action{{"action","runscript"},{"action.script",file->second},
+        {"action.function",function==cfg.end()?"onDetonate":function->second}};
+    Skill step{};step.id="@warhead:"+lower(wh->ID);step.trigger="onwarheaddetonate";
+    for(const auto& [key,value]:cfg) if(key.starts_with("script.param.") && key.size()>13)
+        step.scriptParams[key.substr(13)]=value;
+    if(!readAction(step,wh->ID,&action)) return false;
+    auto& steps=definitions[step.id];
+    steps.assign(1,std::move(step));
+    warheadScripts[wh]=&steps.front();
+    return true;
+}
 void load() {
     Targeting::byType.clear();
     warheadScripts.clear();
@@ -87,22 +110,7 @@ void load() {
     mapScripts.clear();
     Sections rules;
     collect(CCINIClass::INI_Rules,rules);
-    for(auto wh:WarheadTypeClass::Array) {
-        if(!wh) continue;
-        auto cfg=fields(rules,lower(wh->ID));
-        auto file=cfg.find("starfall.detonatescript");
-        if(file==cfg.end() || file->second.empty()) continue;
-        auto function=cfg.find("starfall.detonatefunction");
-        ScriptFields action{{"action","runscript"},{"action.script",file->second},
-            {"action.function",function==cfg.end()?"onDetonate":function->second}};
-        Skill step{};step.id="@warhead:"+lower(wh->ID);step.trigger="onwarheaddetonate";
-        for(const auto& [key,value]:cfg) if(key.starts_with("script.param.") && key.size()>13)
-            step.scriptParams[key.substr(13)]=value;
-        if(!readAction(step,wh->ID,&action)) continue;
-        auto& steps=definitions[step.id];
-        steps.push_back(std::move(step));
-        warheadScripts.emplace(wh,&steps.front());
-    }
+    for(auto wh:WarheadTypeClass::Array) if(wh) bindWarheadScript(wh,fields(rules,lower(wh->ID)));
     for(auto sw:SuperWeaponTypeClass::Array) {
         if(!sw || sw->Type!=type) continue;
         auto id=lower(sw->ID);

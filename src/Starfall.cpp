@@ -1,9 +1,12 @@
+#include "../modules/ActSp/PlacementRotations.h"
 #include "HealthFormula.h"
 #include "GlobalVariables.h"
 #include "PlayerVariables.h"
 #include "UnitHealth.h"
 #include "Research.h"
 #include "ResearchInternal.h"
+#include "RegisteredTypes.h"
+#include <charconv>
 #include "ConfigText.h"
 #include "ResearchAudio.h"
 #include "VisualScale.h"
@@ -24,6 +27,9 @@
 #include "../modules/ArtSp/Tracers.h"
 #include "../modules/ArtSp/TipsLabel.h"
 #include "../modules/ArtSp/ContinuousBeam.h"
+#include "../modules/ArtSp/TurretModels.h"
+#include "../modules/ActSp/TurretArc.h"
+#include "../modules/ActSp/Decoys.h"
 #include "../modules/ActSp/BetterGarrison.h"
 #include "../modules/ActSp/GuardPoints.h"
 #include "../modules/ActSp/HighPlatforms.h"
@@ -51,6 +57,8 @@
 #include <TechnoClass.h>
 #include <AnimClass.h>
 #include <ParticleSystemClass.h>
+#include <ParticleTypeClass.h>
+#include <VoxelAnimTypeClass.h>
 #include <EBolt.h>
 #include <LaserDrawClass.h>
 #include <VocClass.h>
@@ -114,6 +122,7 @@ using Research::Detail::Runtime::eligibleHouse;
 const char* registry = "Starfall.PassiveTypes";
 LuaTimers::Store scriptTimers;
 std::map<string,ScriptRuntime::Module> scriptModules;
+std::set<string> attemptedScripts;
 std::map<string,ScriptFields> scriptDefinitions;
 std::map<string,vector<string>> scriptBindings;
 using Factors=std::array<double,3>; // speed, firepower, armor
@@ -186,6 +195,8 @@ constexpr int unknownState=-1;
 struct PickupType {
     Skill reward{};
     string image;
+    AnimTypeClass* pickupAnim=nullptr;
+    string pickupSound;
     int lifetime=-1;
 };
 struct GroundPickup {
@@ -212,10 +223,33 @@ struct AuraSource {
     int owner=-1;
     vector<string> grants;
     std::set<DWORD> targets;
+    bool stack=false;
+};
+struct AuraGrant {
+    unsigned sources=0;
+    std::optional<std::map<DWORD,unsigned>> stackingEmitters;
+
+    bool add(DWORD emitter,bool stack) {
+        if(stack) {
+            if(!stackingEmitters) stackingEmitters.emplace();
+            ++(*stackingEmitters)[emitter];
+        }
+        return sources++==0;
+    }
+    bool remove(DWORD emitter,bool stack) {
+        if(stack && stackingEmitters) {
+            auto& emitters=*stackingEmitters;
+            auto it=emitters.find(emitter);
+            if(it!=emitters.end() && --it->second==0) emitters.erase(it);
+            if(emitters.empty()) stackingEmitters.reset();
+        }
+        return --sources==0;
+    }
+    int64_t layers() const { return stackingEmitters?static_cast<int64_t>(stackingEmitters->size()):0; }
 };
 std::map<AuraKey,AuraSource> auraSources;
 // Count sources independently; expose each passive ID to the unit only once.
-std::map<DWORD,std::map<string,unsigned>> auraGrants;
+std::map<DWORD,std::map<string,AuraGrant>> auraGrants;
 std::map<DWORD,std::set<string>> auraLosses;
 bool discoverAuras=true;
 bool anySpawnPassives=false;
@@ -228,6 +262,8 @@ struct TransportGrant {
 };
 std::map<DWORD,std::map<string,TransportGrant>> transportGrants;
 std::set<std::pair<DWORD,string>> transportStateKeys;
+std::map<DWORD,std::set<string>> occupantGrants;
+bool anyOccupantPassives=false;
 struct SpawnGrant {
     DWORD parent=0;
     vector<string> ids;
@@ -259,6 +295,8 @@ bool needUnitPower=false,needMotion=false;
 namespace UnitOrders {void readDefinitions(); bool registered(const string&); bool isAutoEnter(const string&);}
 bool anyPassiveVisuals=false;
 #include "runtime/InfantryCastArt.inc"
+namespace EquipmentRecipes {void rebind();}
+namespace TypeRecipes {void bindTurretTypes();}
 #include "runtime/PassiveRegistration.inc"
 
 struct Progress { int count=0; unsigned next=0; };
@@ -277,6 +315,8 @@ int64_t suppliedStacks(DWORD unit,const string& skill,int research) {
     int64_t layers=research;
     if(auto carrier=transportGrants.find(unit);carrier!=transportGrants.end())
         if(auto grant=carrier->second.find(skill);grant!=carrier->second.end()) layers+=grant->second.layers;
+    if(auto aura=auraGrants.find(unit);aura!=auraGrants.end())
+        if(auto grant=aura->second.find(skill);grant!=aura->second.end()) layers+=grant->second.layers();
     return layers;
 }
 // Ownership supplies the first layer. Stackable sources count their first grant once.
@@ -357,11 +397,12 @@ struct Event {
     vector<DWORD> spawned; // Latest SpawnUnit batch in this action chain, in placement order.
     TechnoTypeClass* holderType=nullptr;
     TechnoTypeClass* targetType=nullptr;
+    string registeredType;
     TechnoTypeClass* senderType=nullptr;
     TechnoTypeClass* consumedType=nullptr;
 };
 bool matchesEventTarget(const Skill& skill,const Event& event) {
-    return (skill.targetTypes.empty() || std::find(skill.targetTypes.begin(),skill.targetTypes.end(),event.targetType)!=skill.targetTypes.end()) &&
+    return (skill.targetTypes.empty() || std::any_of(skill.targetTypes.begin(),skill.targetTypes.end(),[&](auto t){return PlacementRotations::matches(event.targetType,t);})) &&
         (includes(skill.houses,"all") || includes(skill.houses,event.relation)) &&
         (includes(skill.kinds,"all") || includes(skill.kinds,event.kind));
 }
@@ -471,8 +512,12 @@ bool linkedPassive(DWORD unit,const string& id) {
     auto it=linkedGrants.find(unit);
     return it!=linkedGrants.end() && it->second.contains(id);
 }
+bool occupantPassive(DWORD unit,const string& id) {
+    auto it=occupantGrants.find(unit);
+    return it!=occupantGrants.end() && it->second.contains(id);
+}
 bool suppressed(DWORD unit,const string& id) {
-    return directSuppressed(unit,id) && !linkedPassive(unit,id);
+    return directSuppressed(unit,id) && !linkedPassive(unit,id) && !occupantPassive(unit,id);
 }
 bool groundVehicle(TechnoClass* unit) {
     if(!unit || unit->WhatAmI()!=AbstractType::Unit) return false;
@@ -568,6 +613,10 @@ bool directExtraSkills(TechnoClass* unit,vector<string>* active) {
 }
 bool extraSkills(TechnoClass* unit,vector<string>* active=nullptr) {
     bool direct=directExtraSkills(unit,active);
+    if(auto grants=occupantGrants.find(unit->UniqueID);grants!=occupantGrants.end()) {
+        direct=true;
+        if(active) for(const auto& id:grants->second) if(!includes(*active,id)) active->push_back(id);
+    }
     if(UnitMount::mounted(unit)) return direct;
     auto links=linkedGrants.find(unit->UniqueID);
     if(links==linkedGrants.end()) return direct;
@@ -659,6 +708,9 @@ Event eventSnapshot(const char* name,TechnoClass* holder,TechnoClass* other,Tech
         for(const auto& [id,extra]:stacks->second) e.stackSnapshot[id]=heldUnitStacks(holder,id);
     if(auto grants=transportGrants.find(holder->UniqueID);grants!=transportGrants.end())
         for(const auto& [id,grant]:grants->second) e.stackSnapshot[id]=heldUnitStacks(holder,id);
+    if(auto grants=auraGrants.find(holder->UniqueID);grants!=auraGrants.end())
+        for(const auto& [id,grant]:grants->second)
+            if(grant.layers()) e.stackSnapshot[id]=heldUnitStacks(holder,id);
     for(const auto& [id,layers]:researchLayers(holder))
         if(!directSuppressed(holder->UniqueID,id)) e.stackSnapshot[id]=stackCount(holder->UniqueID,id,layers);
     if(other) {
@@ -881,6 +933,9 @@ void observeTransitions() {
     }
 }
 #include "runtime/RewardText.inc"
+TechnoTypeClass* resultUnitType(const ActionTypeRef&,const Event&,TechnoClass*);
+#include "runtime/TypeRecipes.inc"
+#include "runtime/EquipmentRecipes.inc"
 #include "runtime/PassiveActions.inc"
 #include "LuaAnim.inc"
 std::map<string,Skill> researchActionSteps;
@@ -924,18 +979,20 @@ bool applyResults(const Skill& s,Event& e,TechnoClass*& holder,Objects& objects,
             return true;
         }
         if(action.landFirst) {
+            auto to=resultUnitType(action.unitType,actionEvent,holder);
+            if(!to) break;
             auto unit=findLive(objects,resultTarget(action,actionEvent));
             if(unit && unit->WhatAmI()==AbstractType::Unit && unit->GetTechnoType()->Locomotor==LocomotionClass::CLSIDs::Jumpjet &&
-                action.unitType->Locomotor==LocomotionClass::CLSIDs::Drive) {
+                to->Locomotor==LocomotionClass::CLSIDs::Drive) {
                 if(landingSites.contains(unit->UniqueID)) break;
                 auto converter=publicPhobosConverter();
-                if(canTransformUnit(unit,action.unitType,converter,true)) {
-                    if(!landingSiteFree(static_cast<UnitClass*>(unit),action.unitType,unit->GetMapCoords())) break;
-                    if(!transformUnit(unit,action.unitType,converter,true)) break;
+                if(canTransformUnit(unit,to,converter,true)) {
+                    if(!landingSiteFree(static_cast<UnitClass*>(unit),to,unit->GetMapCoords())) break;
+                    if(!transformUnit(unit,to,converter,true)) break;
                     success=true;
                     continue;
                 }
-                return queueLanding(static_cast<UnitClass*>(unit),action.unitType,s,actionEvent,draw+1) || success;
+                return queueLanding(static_cast<UnitClass*>(unit),to,s,actionEvent,draw+1) || success;
             }
         }
         bool changed=apply(action,actionEvent,holder,objects,e.heldStacks(s.id));
@@ -1107,6 +1164,15 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
 
 bool recheckLoadedStages=false;
 void reset() {
+    ArtSp::TurretModels::reset();
+    ActSp::TurretArc::reset();
+    PlacementRotations::clear();
+    ActSp::Decoys::reset();
+    RegisteredTypes::types.clear();
+    EquipmentRecipes::designs.clear();
+    EquipmentRecipes::byRecipe.clear();
+    TypeRecipes::byRecipe.clear();
+    TypeRecipes::mapOverrides.clear();
     UnitOrders::orders.clear();UnitOrders::definitions.clear();CommandBarOrders::entries.clear();
     recheckLoadedStages=false;
     bombSnapshots.clear();
@@ -1152,13 +1218,15 @@ void reset() {
     mapPassengersBySize.clear();
     scriptTimers={};
     ScriptRuntime::clearPool();
-    scriptModules.clear();
+    scriptModules.clear();attemptedScripts.clear();
     ProjectileScript::reset();
     scriptDefinitions.clear();
     scriptBindings.clear();
     transportGrants.clear();
     transportStateKeys.clear();
     anyTransportPassives=false;
+    occupantGrants.clear();
+    anyOccupantPassives=false;
     auraSources.clear();
     auraGrants.clear();
     auraLosses.clear();
@@ -1320,6 +1388,7 @@ DEFINE_HOOK(0x518E08,SF_InfantryCastArtFrame,7) {
     return 0x518E21;
 }
 #include "../modules/ActSp/ProjectileScript.inc"
+#include "../modules/ActSp/Decoys.inc"
 
 const PassiveRules::Skill* PassiveRules::findSkill(const string& id) {
     const auto it=skills.find(id);
@@ -1327,8 +1396,8 @@ const PassiveRules::Skill* PassiveRules::findSkill(const string& id) {
 }
 bool PassiveRules::hasPickupType(const string& id) { return pickupTypes.contains(id); }
 const vector<string>* PassiveRules::scriptFunctions(const string& module) {
-    const auto it=scriptModules.find(module);
-    return it==scriptModules.end()?nullptr:&it->second.functions;
+    auto script=loadScript(module);
+    return script?&script->functions:nullptr;
 }
 
 #include "runtime/ResearchActions.inc"
@@ -1392,9 +1461,12 @@ DEFINE_HOOK(0x68AD2F, SF_MapPassiveBindings, 5) {
     auto rules=collectMapRules(ini,registry);
     // A native rule query can initialize global passives before map definitions arrive.
     if(ready && !rules.empty()) reset();
+    TypeRecipes::readMap(ini);
+    ActSp::Decoys::pendingMapBind=true;
+    if(ready) TypeRecipes::bindTurretTypes();
     mapRules=std::move(rules);
     ActionSequence::mapFields.clear();ActionSequence::collect(ini,ActionSequence::mapFields);
-    if(ready) {ActionSequence::load();ArtSp::TipsLabel::readRules();}
+    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();}
     mapPassiveBindings.clear();mapPassengersBySize.clear();bindings.clear();
     ProjectileScript::mapSpeeds.clear();ProjectileScript::weaponSpeeds.clear();
     if(ini) for(auto section=ini->Sections.First();section && section->IsValid();section=section->Next()) {
@@ -1486,6 +1558,7 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     auraLosses.erase(id);
     linkedGrants.erase(id);
     transportGrants.erase(id);
+    occupantGrants.erase(id);
     std::erase_if(transportStateKeys,[&](const auto& key){return key.first==id;});
     spawnGrants.erase(id);
     UnitHealth::pools.erase(id);gainSeen.erase(id);pendingGainUnits.erase(id);
@@ -1502,6 +1575,7 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     if(activeObjects) activeObjects->erase(id);
     UnitOrders::forget(id);
     ActSp::forget(id);
+    ActSp::Decoys::forgetUnit(id);
     ArtSp::Tracers::forget(id);
     return 0;
 }
@@ -1657,6 +1731,7 @@ DEFINE_HOOK(0x6D465F,SF_DrawGroundPickups,5) {
 }
 // Share the tactical flying-string draw pass used by Ares and Phobos.
 DEFINE_HOOK(0x6D4684,SF_DrawRewardText,6) {
+    PlacementRotations::drawTurretDirection();
     ArtSp::ContinuousBeam::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
     ArtSp::Tracers::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
     ArtSp::TipsLabel::draw();
@@ -1665,6 +1740,11 @@ DEFINE_HOOK(0x6D4684,SF_DrawRewardText,6) {
 }
 
 DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
+    if(ActSp::Decoys::pendingMapBind) {
+        TypeRecipes::bindPlacementRules();
+        ActSp::Decoys::readRules();
+        ActSp::Decoys::pendingMapBind=false;
+    }
     InfantryCastArt::tick();
     LuaAnim::tick();
     LuaNearby::expire();
@@ -1690,6 +1770,7 @@ DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
     refreshAuras();
     refreshTransportGrants();
     refreshAllLinkedPassives();
+    refreshOccupantGrants();
     reconcileAllStacks();
     tickGains();
     observeTransitions();
@@ -1768,6 +1849,6 @@ SYRINGE_HANDSHAKE(info) {
     if(!info || info->cbSize<sizeof(SyringeHandshakeInfo)) return E_INVALIDARG;
     if(info->exeCRC!=0x54CC0A13) return E_FAIL;
     if(info->Message && info->cchMessage>0)
-        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.43");
+        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.44");
     return S_OK;
 }

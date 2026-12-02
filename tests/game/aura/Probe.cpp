@@ -36,7 +36,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestAura,5) {
     if(!loading) {
         check(skills.contains("beacon") && skills.contains("enemybeacon") && skills.contains("selfbeacon") &&
             !skills.contains("invalidnested") && !skills.contains("invalidrange") && !skills.contains("unknowngift") &&
-            !skills.contains("invalidkind") && !skills.contains("invalidhouse") && !skills.contains("wrongtrigger"),"configuration");
+            !skills.contains("invalidkind") && !skills.contains("invalidhouse") && !skills.contains("wrongtrigger") &&
+            skills.contains("stackbeacon") && !skills.contains("invalidstack"),"configuration");
         CellStruct anchor{};
         bool vacant=false;
         for(short y=52;!vacant && y<77;++y) for(short x=48;!vacant && x<70;++x) {
@@ -66,13 +67,25 @@ DEFINE_HOOK(0x55B4EB,SF_TestAura,5) {
         auto hostile=tank(foe,distant);
         auto gi=infantry("E1",owner,{short(anchor.X+1),short(anchor.Y-1)});
         auto conscript=infantry("E2",owner,{short(anchor.X+1),short(anchor.Y+1)});
-        grantToUnit(first,PassiveGrant{{"beacon","enemybeacon","selfbeacon"},-1});
-        grantToUnit(second,PassiveGrant{{"beacon"},-1});
+        grantToUnit(first,PassiveGrant{{"beacon","enemybeacon","selfbeacon","stackbeacon","duplicatestackbeacon"},-1});
+        grantToUnit(second,PassiveGrant{{"beacon","stackbeacon"},-1});
         passiveStacks[first->UniqueID]["beacon"]=passiveStacks[second->UniqueID]["beacon"]=1;
+        passiveStacks[first->UniqueID]["stackbeacon"]=passiveStacks[second->UniqueID]["stackbeacon"]=1;
         settle();
         check(has(target,"armorgift") && !has(first,"armorgift") && !has(hostile,"armorgift") &&
-            auraGrants.at(target->UniqueID).at("armorgift")==2 && std::abs(target->ArmorMultiplier-1.2)<0.00001 &&
+            auraGrants.at(target->UniqueID).at("armorgift").sources==2 && std::abs(target->ArmorMultiplier-1.2)<0.00001 &&
             triggerTotals[target->UniqueID]["welcome"]==1,"local range and overlap");
+        auto snapshot=eventSnapshot("onfire",target,hostile,target,hostile,0);
+        check(auraGrants.at(target->UniqueID).at("stackgift").layers()==2 && snapshot.heldStacks("stackgift")==2 &&
+            std::abs(target->SpeedMultiplier-1.2)<0.00001,"distinct stack providers and event snapshot");
+        check(!changeStacks(target->UniqueID,"stackgift",1,2),"aura layers respect stack cap");
+        PassiveAction reduction{};
+        reduction.action="changepassivestack";reduction.target="self";reduction.passive="stackgift";reduction.amount=-10;
+        Objects live{{target->UniqueID,target}};
+        check(!apply(reduction,snapshot,target,live,0) && unitStacks(target,"stackgift")==2,"aura layers survive manual reduction");
+        passiveStacks[second->UniqueID].erase("stackbeacon");settle();
+        check(unitStacks(target,"stackgift")==1 && std::abs(target->SpeedMultiplier-1.1)<0.00001,"stack source withdrawal");
+        passiveStacks[second->UniqueID]["stackbeacon"]=1;settle();
         check(has(gi,"armorgift") && !has(conscript,"armorgift"),"specific infantry in mixed target list");
         check(has(hostile,"enemymark") && !has(first,"enemymark") && !has(hostile,"firegift") &&
             has(first,"firegift") && has(target,"firegift"),"global filters");
@@ -93,9 +106,13 @@ DEFINE_HOOK(0x55B4EB,SF_TestAura,5) {
         UnitClass *source=nullptr,*target=nullptr;
         for(auto u:UnitClass::Array) {if(u->UniqueID==sourceID) source=u;if(u->UniqueID==targetID) target=u;}
         check(source && target,"restored units");
-        if(frame==24) check(has(target,"armorgift") && triggerTotals[targetID]["welcome"]==1,"loaded sample");
+        if(frame==24) {
+            check(has(target,"armorgift") && triggerTotals[targetID]["welcome"]==1,"loaded sample");
+            check(unitStacks(target,"stackgift")==2 && std::abs(target->SpeedMultiplier-1.2)<0.00001,"loaded stack layers before refresh");
+        }
         if(frame==30) {
             check(!has(target,"armorgift") && target->ArmorMultiplier==1.0,"sampled exit");
+            check(unitStacks(target,"stackgift")==1 && std::abs(target->SpeedMultiplier-1.1)<0.00001,"stack layer withdrawn on sampled exit");
             pos.X+=3;moveTo(target,pos);
         }
         if(frame==45) {
@@ -104,6 +121,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestAura,5) {
             int damage=INT_MAX/4;
             source->ReceiveDamage(&damage,0,RulesClass::Instance->C4Warhead,nullptr,true,false,nullptr);
             check(!has(target,"welcome") && has(target,"armorgift"),"source destruction");
+            check(unitStacks(target,"stackgift")==1,"destroyed aura source withdraws its layer");
             TerminateProcess(GetCurrentProcess(),0);
         }
     }

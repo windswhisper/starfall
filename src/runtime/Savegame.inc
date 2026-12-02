@@ -30,6 +30,10 @@ constexpr DWORD mountOrdersSaveTag=0x80504653;
 constexpr DWORD delayedResultsSaveTag=0x81504653;
 constexpr DWORD infantryCastArtSaveTag=0x82504653;
 constexpr DWORD unitResearchSaveTag=0x86504653;
+constexpr DWORD recipeFieldsSaveTag=0x89504653;
+constexpr DWORD equipmentSaveTag=0x8A504653;
+constexpr DWORD registeredVehiclesSaveTag=0x88504653;
+constexpr DWORD productionLicensesSaveTag=0x87504653;
 constexpr DWORD playerVariablesSaveTag=0x85504653;
 constexpr DWORD globalVariablesSaveTag=0x84504653;
 constexpr DWORD mapPassiveRulesSaveTag=0x83504653;
@@ -106,6 +110,7 @@ struct Reader {
     }
 };
 #include "../../modules/ActSp/UnitOrderSave.inc"
+#include "../../modules/ActSp/DecoySave.inc"
 constexpr wchar_t flightStreamName[]=L"Starfall.ProjectileScript";
 bool saveFlightState(IStorage* storage) {
     Writer w;
@@ -173,7 +178,9 @@ bool saveState(IStream* stream) {
         const auto& link=entry.second;
         return link.groundOrder.X>=0 || link.holdWhileMoving || link.interruptedFrame==Unsorted::CurrentFrame;
     });
-    const bool saveTargetTypes=saveMountOrders || (!pending.empty() && std::any_of(skills.begin(),skills.end(),[](const auto& entry){return !entry.second.targetTypes.empty();}));
+    const bool saveTargetTypes=saveMountOrders || std::any_of(pending.begin(),pending.end(),[](const Event& e){
+        return e.holderType || e.targetType || e.senderType || e.consumedType;
+    });
     const bool saveSpawned=saveTargetTypes || std::any_of(pending.begin(),pending.end(),[](const Event& e){return e.landing && !e.spawned.empty();});
     const bool preciseScales=saveSpawned || std::any_of(VisualScale::base.begin(),VisualScale::base.end(),fractional) ||
         std::any_of(projectileBase.begin(),projectileBase.end(),fractional);
@@ -196,7 +203,10 @@ bool saveState(IStream* stream) {
         for(const auto& [skill,p]:entries) { w.str(skill); w.word(p.count); w.word(p.next); }
     }
     w.word(static_cast<DWORD>(pending.size()+delayedResults.size()));
+    const bool saveRegistered=!EquipmentRecipes::designs.empty() || !RegisteredTypes::types.empty() || !TypeRecipes::mapOverrides.empty() || std::any_of(pending.begin(),pending.end(),[](const Event& e){return !e.registeredType.empty();}) ||
+        std::any_of(delayedResults.begin(),delayedResults.end(),[](const auto& entry){return !entry.second.registeredType.empty();});
     auto writeEvent=[&](const Event& e) {
+        if(saveRegistered) w.str(e.registeredType);
         if(saveDelays) {
             w.word(e.delay.has_value());
             if(e.delay) {
@@ -295,7 +305,9 @@ bool saveState(IStream* stream) {
     for(const auto& [key,timer]:periodic){w.word(key.first); w.str(key.second); w.word(timer.start);}
     w.word(static_cast<DWORD>(nearbySamples.size()));
     for(const auto& [key,sample]:nearbySamples) {
-        w.word(key.first);w.str(key.second);w.word(sample.next);w.word(sample.owner);w.word(sample.matches);
+        // The low bit is the legacy match flag. Zero high bits mean no numeric sample.
+        const DWORD match=((static_cast<DWORD>(sample.count)+1u)<<1) | static_cast<DWORD>(sample.matches);
+        w.word(key.first);w.str(key.second);w.word(sample.next);w.word(sample.owner);w.word(match);
     }
     w.word(static_cast<DWORD>(Research::unlockOrder.size()));
     for(const auto& [house,ids]:Research::unlockOrder) {
@@ -375,7 +387,9 @@ bool saveState(IStream* stream) {
     w.word(static_cast<DWORD>(auraSources.size()));
     for(const auto& [key,source]:auraSources) {
         w.word(key.first);w.str(key.second);w.word(source.owner);
-        w.word(static_cast<DWORD>(source.grants.size()));for(const auto& id:source.grants) w.str(id);
+        // Existing aura records use only the lower bits for the grant count.
+        w.word(static_cast<DWORD>(source.grants.size()) | (source.stack?0x80000000u:0u));
+        for(const auto& id:source.grants) w.str(id);
         w.word(static_cast<DWORD>(source.targets.size()));for(auto id:source.targets) w.word(id);
     }
     w.word(static_cast<DWORD>(auraLosses.size()));
@@ -629,6 +643,42 @@ bool saveState(IStream* stream) {
         header[0]=unitResearchSaveTag;
         header[1]=static_cast<DWORD>(w.bytes.size());
     }
+    const auto& licenses=Research::Detail::directProductionLicenses;
+    if(!licenses.empty()) {
+        w.word(static_cast<DWORD>(licenses.size()));
+        for(const auto& [house,types]:licenses) {
+            w.word(house);w.word(static_cast<DWORD>(types.size()));
+            for(const auto& type:types) w.str(type);
+        }
+        w.word(header[0]);w.word(header[1]);
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=productionLicensesSaveTag;
+        header[1]=static_cast<DWORD>(w.bytes.size());
+    }
+    if(saveRegistered) {
+        auto fields=[&](const RegisteredTypes::Fields& values) {
+            w.word(static_cast<DWORD>(values.size()));
+            for(const auto& [key,value]:values) {w.str(key);w.str(value);}
+        };
+        w.word(static_cast<DWORD>(TypeRecipes::mapOverrides.size()));
+        for(const auto& [name,values]:TypeRecipes::mapOverrides) {w.str(name);fields(values);}
+        if(!EquipmentRecipes::designs.empty()) {
+            w.word(static_cast<DWORD>(EquipmentRecipes::designs.size()));
+            for(const auto& [id,design]:EquipmentRecipes::designs) {
+                w.word(static_cast<DWORD>(design.base->WhatAmI()));w.str(id);w.str(design.base->ID);
+                fields(design.overrides);fields(design.effective);
+                if(w.bytes.size()>64*1024*1024) return false;
+            }
+        }
+        // Array order is deterministic across peers; pointer order is not.
+        for(auto type:TechnoTypeClass::Array) if(auto it=RegisteredTypes::types.find(type);it!=RegisteredTypes::types.end()) {
+            w.str(type->ID);w.str(it->second.base->ID);fields(it->second.overrides);fields(it->second.effective);
+            if(w.bytes.size()>64*1024*1024) return false;
+        }
+        w.word(header[0]);w.word(header[1]);
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=EquipmentRecipes::designs.empty()?recipeFieldsSaveTag:equipmentSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -642,11 +692,95 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>unitResearchSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>equipmentSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
     if(FAILED(stream->Read(data.data(),header[1],&got)) || got!=header[1]) return fail("truncated payload");
+    decltype(RegisteredTypes::types) restoredDesigns;
+    const bool hasEquipment=header[0]==equipmentSaveTag;
+    const bool hasRecipeFields=hasEquipment || header[0]==recipeFieldsSaveTag;
+    decltype(EquipmentRecipes::designs) equipment;
+    decltype(TypeRecipes::mapOverrides) restoredMapOverrides;
+    const bool restoreRegistered=hasRecipeFields || header[0]==registeredVehiclesSaveTag;
+    if(restoreRegistered) {
+        if(data.size()<8) return fail("missing vehicle event footer");
+        Reader footer{data,data.size()-8};
+        header[0]=footer.word();header[1]=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag ||
+           header[0]>productionLicensesSaveTag || header[1]>data.size()-8) return fail("invalid vehicle event footer");
+        Reader designs{data,header[1]};
+        auto fields=[&](RegisteredTypes::Fields& values) {
+            for(auto n=designs.word();n && designs.ok;--n) {
+                auto key=designs.str(65535),value=designs.str(64*1024*1024);
+                if(key.empty() || !values.emplace(std::move(key),std::move(value)).second) designs.ok=false;
+            }
+        };
+        if(hasRecipeFields) for(auto n=designs.word();n && designs.ok;--n) {
+            auto name=designs.str();
+            if(name.empty() || restoredMapOverrides.contains(name)) return fail("invalid map type section");
+            fields(restoredMapOverrides[name]);
+        }
+        if(hasEquipment) {
+            auto count=designs.word();
+            if(count>1024) return fail("invalid equipment count");
+            for(DWORD i=0;i<count && designs.ok;++i) {
+                auto kind=static_cast<AbstractType>(designs.word());
+                auto id=designs.str(),baseId=designs.str();
+                auto lookup=[&](const string& name)->AbstractTypeClass* {
+                    if(kind==AbstractType::WeaponType) return WeaponTypeClass::Find(name.c_str());
+                    if(kind==AbstractType::WarheadType) return WarheadTypeClass::Find(name.c_str());
+                    return nullptr;
+                };
+                auto type=lookup(id),base=lookup(baseId);
+                if(!type || !base || type==base || id!=type->ID || equipment.contains(id)) return fail("invalid equipment type");
+                auto& design=equipment[id];design.base=base;fields(design.overrides);fields(design.effective);
+                if(design.overrides.empty() || design.effective.empty()) return fail("empty equipment recipe");
+            }
+        }
+        while(designs.ok && designs.pos<data.size()-8) {
+            auto type=TechnoTypeClass::Find(designs.str().c_str());
+            auto base=TechnoTypeClass::Find(designs.str().c_str());
+            if(!type || !base || type==base || type->WhatAmI()!=base->WhatAmI() || restoredDesigns.contains(type))
+                return fail("invalid registered type");
+            auto& design=restoredDesigns[type];design.base=base;
+            if(hasRecipeFields) {fields(design.overrides);fields(design.effective);}
+            else {
+                int strength=static_cast<int>(designs.word());auto weapon=designs.str();
+                if(strength<0 || (!weapon.empty() && !WeaponTypeClass::Find(weapon.c_str()))) return fail("invalid legacy recipe");
+                if(strength) design.overrides["Strength"]=std::to_string(strength);
+                if(!weapon.empty()) {design.overrides["Primary"]=weapon;design.overrides["ElitePrimary"]=weapon;}
+                design.effective=TypeRecipes::effectiveFields(base);
+                for(const auto& [key,value]:design.overrides) design.effective[key]=value;
+            }
+        }
+        if(!designs.ok || designs.pos!=data.size()-8) return fail("invalid vehicle design table");
+        data.resize(header[1]);
+    }
+    decltype(Research::Detail::directProductionLicenses) directLicenses;
+    if(header[0]==productionLicensesSaveTag) {
+        if(data.size()<8) return fail("missing production license footer");
+        const auto footerAt=data.size()-8;
+        Reader footer{data,footerAt};
+        header[0]=footer.word();header[1]=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag ||
+           header[0]>unitResearchSaveTag || header[1]>footerAt)
+            return fail("invalid production license offset");
+        Reader licenses{data,header[1]};
+        for(auto n=licenses.word();n && licenses.ok;--n) {
+            const auto house=licenses.word();
+            if(house>=static_cast<DWORD>(HouseClass::Array.Count) || directLicenses.contains(house))
+                return fail("invalid production license house");
+            auto& types=directLicenses[house];
+            for(auto m=licenses.word();m && licenses.ok;--m) {
+                auto type=licenses.str();
+                if(type.empty() || !types.insert(std::move(type)).second)
+                    return fail("invalid production license type");
+            }
+        }
+        if(!licenses.ok || licenses.pos!=footerAt) return fail("invalid production license table");
+        data.resize(header[1]);
+    }
     const bool hasResearchTable=header[0]==unitResearchSaveTag;
     DWORD baseSize=header[1];
     if(hasResearchTable) {
@@ -672,6 +806,7 @@ bool loadState(IStream* stream) {
         }
     }
     for(DWORD n=r.word(); n && r.ok; --n) {
+        auto registeredType=restoreRegistered?r.str():string{};
         std::optional<LandingOrder> landing;
         std::optional<DelayedResults> delay;
         CellStruct castAim{},castOrigin{};
@@ -711,6 +846,7 @@ bool loadState(IStream* stream) {
             center=CoordStruct{static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
         Event e{r.str(),r.str(),r.str(),r.word(),r.word(),r.word(),
             static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
+        e.registeredType=std::move(registeredType);
         e.blastCenter=center;
         if(header[0]>=0x35504653) e.state=static_cast<int>(r.word());
         if(header[0]>=0x37504653) {
@@ -876,7 +1012,8 @@ bool loadState(IStream* stream) {
     if(header[0]>=0x3A504653) {
         for(DWORD n=r.word();r.ok && n--;) {
             auto id=r.word();auto skill=r.str();unsigned next=r.word();int house=r.word();DWORD match=r.word();
-            if(skill.empty() || match>1 || house< -1 || house>127 || !samples.emplace(TimerKey{id,skill},NearbySample{next,house,match!=0,false}).second) r.ok=false;
+            const NearbySample sample{next,house,(match&1u)!=0,false,static_cast<int>(match>>1)-1};
+            if(skill.empty() || house< -1 || house>127 || !samples.emplace(TimerKey{id,skill},sample).second) r.ok=false;
         }
     }
     decltype(Research::unlockOrder) order;
@@ -1062,7 +1199,9 @@ bool loadState(IStream* stream) {
             auto& source=it->second;
             source.owner=static_cast<int>(r.word());
             if(!added || id.empty() || source.owner< -1 || source.owner>127) r.ok=false;
-            for(DWORD k=r.word();r.ok && k--;) {
+            const DWORD grants=r.word();
+            source.stack=(grants&0x80000000u)!=0;
+            for(DWORD k=grants&0x7FFFFFFFu;r.ok && k--;) {
                 auto skill=r.str();
                 if(skill.empty() || includes(source.grants,skill)) r.ok=false;
                 else source.grants.push_back(std::move(skill));
@@ -1466,6 +1605,15 @@ bool loadState(IStream* stream) {
     if(!r.ok || r.pos!=data.size()) return fail("invalid or trailing payload fields");
     // Parsing above must not mutate live state, including sequence and signal IDs.
     reset();
+    RegisteredTypes::types.swap(restoredDesigns);
+    EquipmentRecipes::designs.swap(equipment);
+    EquipmentRecipes::byRecipe.clear();
+    for(const auto& [id,design]:EquipmentRecipes::designs)
+        EquipmentRecipes::byRecipe.emplace(TypeRecipes::identity(design.base,design.overrides),id);
+    TypeRecipes::rebuildIndex();
+    if(hasRecipeFields) TypeRecipes::mapOverrides.swap(restoredMapOverrides);
+    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindPlacementRules();}
+    if(!RegisteredTypes::types.empty()) Research::Detail::installProductionCheck();
     mapRules.swap(restoredMapRules);
     GlobalVariables::values.swap(restoredGlobals);
     PlayerVariables::variables.swap(restoredPlayers);
@@ -1476,6 +1624,12 @@ bool loadState(IStream* stream) {
     Research::stageProgress.swap(restoredStages);
     Research::bondProgress.swap(restoredBonds);
     Research::repeatCounts.swap(repeats);
+    Research::Detail::directProductionLicenses.swap(directLicenses);
+    if(!Research::Detail::directProductionLicenses.empty()) {
+        Research::Detail::installProductionCheck();
+        for(const auto& [house,types]:Research::Detail::directProductionLicenses)
+            if(auto owner=HouseClass::Array.GetItemOrDefault(house)) owner->RecheckTechTree=true;
+    }
     unitResearchPassives.swap(restoredResearchPassives);
     researchGrantHouses.swap(restoredGrantHouses);
     pendingGainUnits.swap(restoredGainUnits);
@@ -1499,7 +1653,7 @@ bool loadState(IStream* stream) {
     linkedGrants.swap(restoredLinks);
     nextSignalChain=restoredNextSignalChain;
     sequenceState.commit();
-    if(ready) {ActionSequence::load();ArtSp::TipsLabel::readRules();}
+    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();}
     LuaAnim::entries.swap(restoredLuaAnimations);
     if(r.ok && r.pos==data.size()) {hitSequences.swap(restoredHitSequences);observedHits.swap(restoredObservedHits);Research::seenOffers.swap(seen);}
     if(r.ok && r.pos==data.size()) {
@@ -1516,8 +1670,8 @@ bool loadState(IStream* stream) {
                     ++it;
                 }
             }
-            for(const auto& entry:auraSources) for(auto target:entry.second.targets)
-                for(const auto& id:entry.second.grants) ++auraGrants[target][id];
+            for(const auto& [key,source]:auraSources) for(auto target:source.targets)
+                for(const auto& id:source.grants) auraGrants[target][id].add(key.first,source.stack);
         }
     }
     if(r.ok && r.pos==data.size()) {triggerTotals.swap(restoredTotals);mindImmuneUnits.swap(restoredMindImmunes);volleyWeapons.swap(restoredVolleys);passiveStacks.swap(restoredStacks);}
@@ -1538,7 +1692,7 @@ DEFINE_HOOK(0x67D074, SF_SaveStorage, 6) {
         return 0x67D08F;
     const bool ok=saveState(stream) && SUCCEEDED(stream->Commit(STGC_DEFAULT));
     stream->Release();
-    return ok && saveUnitOrders(storage) && saveFlightState(storage) && ActSp::save(storage) ? 0 : 0x67D08F;
+    return ok && saveUnitOrders(storage) && saveFlightState(storage) && saveDecoys(storage) && ActSp::save(storage) ? 0 : 0x67D08F;
 }
 
 // Object load and scenario resets have finished; the source IStorage is still open.
@@ -1561,7 +1715,7 @@ DEFINE_HOOK(0x67E67B, SF_LoadStorage, 5) {
         std::ofstream("Starfall.log",std::ios::app)<<"Starfall: cannot open saved state, HRESULT "<<std::hex<<opened<<"\n";
         valid=false;
     }
-    if(!valid || !ActSp::load(storage) || !loadFlightState(storage) || !loadUnitOrders(storage)) {
+    if(!valid || !ActSp::load(storage) || !loadFlightState(storage) || !loadUnitOrders(storage) || !loadDecoys(storage)) {
         // Native objects have already been loaded. Continuing or returning to the
         // old scenario here would leave engine and extension state inconsistent.
         MessageBoxW(nullptr,L"流火或特殊行为子模块的存档数据损坏或版本不受支持，无法继续载入。\n游戏将关闭；请使用匹配的版本或其他存档。",

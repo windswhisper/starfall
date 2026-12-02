@@ -1,8 +1,13 @@
 #include "ResearchInternal.h"
+#include "../modules/ActSp/PlacementRotations.h"
+#include "RegisteredTypes.h"
 #include "ConfigText.h"
 #include <Unsorted.h>
 #include <HouseClass.h>
 #include <BuildingTypeClass.h>
+#include <InfantryTypeClass.h>
+#include <AircraftTypeClass.h>
+#include <UnitTypeClass.h>
 #include <FactoryClass.h>
 #include <TechnoClass.h>
 #include <SuperClass.h>
@@ -73,8 +78,9 @@ bool hasReplacement(const HouseClass* owner,const EffectSpec& spec) {
     return it!=mappings.end() && it->second==TechnoTypeClass::Find(spec.to.c_str());
 }
 bool hasProductionLicense(const HouseClass* house,TechnoTypeClass* type) {
-    if(!house || !type || Research::unlocked.empty()) return false;
+    if(!house || !type) return false;
     const int player=house->ArrayIndex;
+    if(directProductionLicenses.contains(player) && hasDirectProductionLicense(player,lower(type->ID))) return true;
     auto owned=Research::unlocked.find(player);
     if(owned==Research::unlocked.end() || owned->second.empty()) return false;
     auto [entry,fresh]=productionLicenses.try_emplace(player);
@@ -89,6 +95,15 @@ bool hasProductionLicense(const HouseClass* house,TechnoTypeClass* type) {
         Research::forBondEffects(house->ArrayIndex,collect);
     }
     return entry->second.contains(type);
+}
+bool grantProductionLicense(int house,TechnoTypeClass* type) {
+    auto owner=HouseClass::Array.GetItemOrDefault(house);
+    if(!Runtime::eligibleHouse(owner) || !type ||
+       !directProductionLicenses[house].insert(lower(type->ID)).second) return false;
+    installProductionCheck();
+    Research::clearOfferCache();
+    owner->RecheckTechTree=true;
+    return true;
 }
 bool useLicensedProduction(const HouseClass* house,TechnoTypeClass* type) {
     return hasProductionLicense(house,type) && type->FindFactory(true,false,false,house);
@@ -114,13 +129,44 @@ struct ScopedLimit {
     }
     ~ScopedLimit() {type->BuildLimit=saved;active=previous;}
 };
+// When a variant also has a purchase cameo, it must respect its ancestors' quotas.
+bool parentLimitReached(const HouseClass* house,TechnoTypeClass* type,bool allowQueued) {
+    for(auto ancestor:PlacementRotations::parentsOf(type)) {
+        auto limit=adjustedBuildLimit(house,const_cast<TechnoTypeClass*>(ancestor),ScopedLimit::original(const_cast<TechnoTypeClass*>(ancestor)));
+        if(limit==INT_MAX) continue;
+        auto reached=[&](auto t) {
+            return limit<0?house->CountOwnedEver(t)>=-static_cast<long long>(limit):house->CountOwnedNow(t)>=limit;
+        };
+        bool blocked=false;
+        switch(ancestor->WhatAmI()) {
+        case AbstractType::BuildingType:blocked=reached(static_cast<const BuildingTypeClass*>(ancestor));break;
+        case AbstractType::UnitType:blocked=reached(static_cast<const UnitTypeClass*>(ancestor));break;
+        case AbstractType::InfantryType:blocked=reached(static_cast<const InfantryTypeClass*>(ancestor));break;
+        case AbstractType::AircraftType:blocked=reached(static_cast<const AircraftTypeClass*>(ancestor));break;
+        }
+        if(blocked && !(allowQueued && house->GetFactoryProducing(type))) return true;
+    }
+    return false;
+}
+CanBuildResult applyParentLimit(CanBuildResult eligibility,const HouseClass* house,TechnoTypeClass* type,bool queued) {
+    // The sidebar lists temporarily blocked types. A shared quota can only
+    // grey a product that already passed its own production requirements.
+    if(eligibility==CanBuildResult::Buildable && parentLimitReached(house,type,queued))
+        return CanBuildResult::TemporarilyUnbuildable;
+    return eligibility;
+}
 CanBuildResult checkWithLimit(const HouseClass* house,TechnoTypeClass* type,bool only,bool queued) {
     int adjusted=adjustedBuildLimit(house,type,ScopedLimit::original(type));
-    if(adjusted==type->BuildLimit) return previousProductionCheck(house,type,only,queued);
-    ScopedLimit scope(type,adjusted);
-    return previousProductionCheck(house,type,only,queued);
+    CanBuildResult result;
+    if(adjusted==type->BuildLimit) result=previousProductionCheck(house,type,only,queued);
+    else {
+        ScopedLimit scope(type,adjusted);
+        result=previousProductionCheck(house,type,only,queued);
+    }
+    return applyParentLimit(result,house,type,queued);
 }
 CanBuildResult __fastcall checkLicensedProduction(const HouseClass* house,void*,TechnoTypeClass* type,bool limitsOnly,bool queued) {
+    PlacementRotations::CountScope counts(house);
     const auto& replace=replacements(house);
     if(replace.from.contains(type)) return CanBuildResult::Unbuildable;
     if(auto it=replace.to.find(type);it!=replace.to.end()) {
@@ -132,7 +178,7 @@ CanBuildResult __fastcall checkLicensedProduction(const HouseClass* house,void*,
     }
     // Native AI eligibility can bypass TechLevel=-1. Keep replacement-only
     // types hidden for every unlicensed house, including AI production.
-    if(requiresReplacement(type) && !hasProductionLicense(house,type)) return CanBuildResult::Unbuildable;
+    if((RegisteredTypes::contains(type) || requiresReplacement(type)) && !hasProductionLicense(house,type)) return CanBuildResult::Unbuildable;
     return checkWithLimit(house,type,limitsOnly || useLicensedProduction(house,type),queued);
 }
 // Factory queue admission and sidebar greying also call ShouldDisableCameo
@@ -141,6 +187,8 @@ bool __fastcall checkResearchCameo(const HouseClass* house,void*,TechnoTypeClass
     using Check=bool(__thiscall*)(const HouseClass*,TechnoTypeClass*);
     auto check=reinterpret_cast<Check>(0x50B370);
     if(!type) return check(house,type);
+    PlacementRotations::CountScope counts(house);
+    if(parentLimitReached(house,type,false)) return true;
     int adjusted=adjustedBuildLimit(house,type,ScopedLimit::original(type));
     if(adjusted==type->BuildLimit) return check(house,type);
     ScopedLimit scope(type,adjusted);
@@ -184,9 +232,13 @@ void installProductionCheck() {
 DEFINE_HOOK(0x4F787C,SF_NativeProductionLicense,7) {
     auto house=R->EBP<HouseClass*>();auto type=R->Stack<TechnoTypeClass*>(0x4C);
     int adjusted=adjustedBuildLimit(house,type,ScopedLimit::original(type));
-    if(adjusted!=type->BuildLimit) {
+    const bool checkVariant=(!ScopedLimit::active || ScopedLimit::active->type!=type) &&
+        !PlacementRotations::parentsOf(type).empty();
+    if(adjusted!=type->BuildLimit || PlacementRotations::CountScope::needed(house) || checkVariant) {
+        PlacementRotations::CountScope counts(house);
         ScopedLimit scope(type,adjusted);
-        auto result=house->CanBuild(type,R->AL()!=0,R->Stack<bool>(0x54));
+        bool queued=R->Stack<bool>(0x54);
+        auto result=applyParentLimit(house->CanBuild(type,R->AL()!=0,queued),house,type,queued);
         if(result==CanBuildResult::Buildable) return 0x4F7BE3;
         return result==CanBuildResult::TemporarilyUnbuildable?0x4F833C:0x4F80BE;
     }
@@ -201,7 +253,7 @@ DEFINE_HOOK(0x4F787C,SF_NativeProductionLicense,7) {
             if(result==CanBuildResult::Unbuildable) return 0x4F80BE;
             if(result==CanBuildResult::TemporarilyUnbuildable) return 0x4F833C;
             R->AL(1);
-        } else if(requiresReplacement(type) && !hasProductionLicense(house,type)) return 0x4F80BE;
+        } else if((RegisteredTypes::contains(type) || requiresReplacement(type)) && !hasProductionLicense(house,type)) return 0x4F80BE;
     }
     if(!R->AL() && useLicensedProduction(house,type)) R->AL(1);
     return 0;
@@ -453,14 +505,15 @@ CostAdjustment costAdjustment(const HouseClass* house,TechnoTypeClass* type) {
     auto& sum=it->second;
     if(!added) return sum;
     const auto id=lower(type->ID);
+    auto targetsType=[&](const auto& types) {return std::any_of(types.begin(),types.end(),[&](const auto& target){return TechnoIdentity::matches(id,target);});};
     const auto category=sidebarCategory(type);
     auto collect=[&](const auto& e,int copies) {
         using Research::Effect;
-        if(e.effect==Effect::BuildLimit && includes(e.types,id)) {
+        if(e.effect==Effect::BuildLimit && targetsType(e.types)) {
             sum.limit+=static_cast<double>(e.limitDelta)*copies;
             return;
         }
-        const bool byType=e.effect==Effect::TypeCost && includes(e.types,id);
+        const bool byType=e.effect==Effect::TypeCost && targetsType(e.types);
         const bool byCategory=e.effect==Effect::CategoryCost && e.cost.category==category && e.cost.percent;
         if(!byType && !byCategory) return;
         if(!e.cost.delta) return;

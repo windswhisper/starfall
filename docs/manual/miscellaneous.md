@@ -10,6 +10,8 @@ To clear all remaining wave tokens, use `Action=RemovePickup`, `Action.Range=-1`
 
 A ground infantry or vehicle on the cell collects it once, regardless of owner. Self and Target resolve to the collector, VictimLocation to the pickup cell. If several units occupy the same cell, the lowest object ID wins. A full-health collector still consumes a healing pickup. Ground pickups persist in saves.
 
+`PickupAnim` (animation ID) and `PickupSound` (sound ID or `wav:path`) each default to empty. Each plays once at the pickup cell when a unit collects the item. Expiration and `RemovePickup` skip both.
+
 ```ini
 [Starfall.PickupTypes]
 0=SF_MedKit

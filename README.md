@@ -4,9 +4,9 @@
 
 Starfall Lab（流火实验室，简称流火）是《红色警戒 2：尤里的复仇》的 32 位 DLL 扩展。通过 INI 配置单位被动、科研选项、国家限制和前置项目。玩家可通过地图触发器或建筑获取科研点，每 100 点购买一项研究。
 
-当前版本：**0.43**。支持事件触发与持续状态、可叠加被动、信号联动，以及可配置的科研三选一。自定义点选超武可用 `Type=ActionSequence` 执行 INI 结果和 Lua 脚本。[超武配置说明](docs/manual.html#super-action-sequence) · [0.43 中文规则手册](https://windswhisper.github.io/starfall/docs/zh-cn/starfall.html)
+当前版本：**0.44**。支持事件触发与持续状态、可叠加被动、信号联动，以及可配置的科研三选一。自定义点选超武可用 `Type=ActionSequence` 执行 INI 结果和 Lua 脚本。[超武配置说明](docs/manual.html#super-action-sequence) · [0.44 中文规则手册](https://windswhisper.github.io/starfall/docs/zh-cn/starfall.html)
 
-![科研三选一界面示意图](docs/images/research-selection.png)
+![科研三选一界面示意图](docs/zh-cn/research/media/research-three-choices.png)
 
 *科研界面示意，具体项目与效果由 INI 配置决定。*
 

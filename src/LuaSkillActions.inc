@@ -308,6 +308,10 @@ void arguments(lua_State* L,int table,ScriptFields& fields,ActionPositions& posi
             if(!lua_isstring(L,-1)) luaL_error(L,"invalid value for %s",key.c_str());
             value=lua_tostring(L,-1);
         }
+        if(key.starts_with("action.set.")) {
+            string authored=lua_tostring(L,-2);
+            key="action.set."+authored.substr(authored.size()-(key.size()-11));
+        }
         fields[key]=std::move(value);lua_pop(L,1);
     }
 }
@@ -383,6 +387,7 @@ int direct(lua_State* L) {
     fields["action"]=name;
     return result(L,action(L,fields,frame(L).skill.id,positions));
 }
+#include "LuaTypeRecipes.inc"
 int sequence(lua_State* L) {
     luaL_checktype(L,2,LUA_TTABLE);
     bool changed=false;
@@ -402,7 +407,9 @@ int sequence(lua_State* L) {
 int fromIni(lua_State* L) {
     string section=lower(luaL_checkstring(L,2));
     ScriptFields fields;ActionPositions positions;
-    for(const auto& key:sectionKeys(section)) if(actionField(key) || key.starts_with("action.")) fields[key]=read(section,key.c_str());
+    for(const auto& key:sectionKeys(section)) if(!key.starts_with("action.set.") && (actionField(key) || key.starts_with("action.")))
+        fields[key]=read(section,key.c_str());
+    copyRecipeFields(section,fields);
     if(frame(L).event.sequenceCast) {
         for(auto& [key,value]:ActionSequence::fields({},section))
             if(actionField(key) || key.starts_with("action.")) fields[key]=std::move(value);
@@ -609,6 +616,12 @@ int invoke(lua_State* L) {
         pushPoint(L,CellClass::Coord2Cell(e.impact));lua_setfield(L,-2,"targetPoint");
     }
     lua_pushinteger(L,e.hp);lua_setfield(L,-2,"selfHealth");
+    if(auto type=resultUnitType({ActionTypeRef::Source::Self},e,nullptr)) {
+        lua_pushstring(L,type->ID);lua_setfield(L,-2,"selfType");
+    }
+    if(auto type=resultUnitType({ActionTypeRef::Source::Target},e,nullptr)) {
+        lua_pushstring(L,type->ID);lua_setfield(L,-2,"targetType");
+    }
     lua_pushinteger(L,e.maxHp);lua_setfield(L,-2,"selfMaxHealth");
     if(e.targetMaxHp>0) {
         lua_pushinteger(L,e.targetHp);lua_setfield(L,-2,"targetHealth");
@@ -623,6 +636,7 @@ int invoke(lua_State* L) {
     if(f.taskId) {lua_pushinteger(L,f.taskId);lua_setfield(L,-2,"taskId");}
     static const luaL_Reg methods[]={{"schedule",schedule},{"cancel",cancel},{"randomInt",randomInt},{"randomPoint",randomPoint},{"nearbyUnits",nearby},{"house",houseInfo},{"action",direct},{"actions",sequence},{"runAction",fromIni},{"spawnDeathCopy",spawnDeathCopy},{"spawnAnim",spawnAnim},{"moveAnim",moveAnim},{"removeAnim",removeAnim},{nullptr,nullptr}};
     luaL_setfuncs(L,methods,0);
+    luaL_setfuncs(L,typeMethods,0);
     if(f.taskData) LuaTaskData::push(L,*f.taskData);
     lua_call(L,f.taskData?2:1,0);return 0;
 }
@@ -692,12 +706,12 @@ void tickScriptQueue(LuaTimers::Store& store,bool super) {
         auto& task=node.mapped();
         auto holder=findLive(live,task.owner);
         if(!super && !holder) continue;
-        auto mod=scriptModules.find(task.file);
+        auto module=loadScript(task.file);
 
         auto cast=ActionSequence::casts.find(task.owner);
         const Skill* definition=super?(cast==ActionSequence::casts.end()?nullptr:ActionSequence::stepFor(cast->second,task.skill)):
             scriptSkill(task.skill);
-        if(mod==scriptModules.end() || !definition || !includes(mod->second.functions,task.callback)) {
+        if(!module || !definition || !includes(module->functions,task.callback)) {
             if(super) ActionSequence::retire(task.owner);
             configLog("Lua timer: missing ["+task.skill+"] "+task.file+"."+task.callback);continue;
         }
@@ -705,7 +719,7 @@ void tickScriptQueue(LuaTimers::Store& store,bool super) {
         auto event=super?sequenceEvent(task.owner,cast->second):eventSnapshot("onscheduled",holder,other,holder,other,0);
         ScriptActions::Frame frame{*definition,event,&live,super?0:unitStacks(holder,task.skill),nullptr};
         frame.taskData=&task.data;frame.taskId=id;
-        ScriptRuntime::Call call{&mod->second,nullptr,&task.callback,ScriptActions::invoke,&frame};
+        ScriptRuntime::Call call{module,nullptr,&task.callback,ScriptActions::invoke,&frame};
         string error;
         if(!ScriptRuntime::run(call,error)) configLog("Lua timer ["+task.skill+"] "+task.file+"."+task.callback+": "+error);
         if(super) ActionSequence::retire(task.owner);

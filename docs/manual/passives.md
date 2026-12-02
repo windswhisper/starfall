@@ -240,7 +240,7 @@ Action.Amount=10
 
 Each action takes a fresh snapshot of direct members in engine order. A carried transport receives the action itself. Its own passengers are a separate group. An empty group contributes no success, and one successful member is enough for the action to succeed. Trigger chance, cooldown, filters and formula variables keep their ordinary event semantics. Actions that need a map position skip members in limbo. For `RunScript`, iterate `ctx.self:occupants()` in Lua. `Transform` with `LandFirst=yes` requires a single recipient.
 
-The positional actions are exactly `FireWeapon`, `DetonateWarhead`, `SpawnUnit`, `SpawnBuilding`, `SpawnTerrain`, `SpawnCrate`, `SpawnPickup`, `RemovePickup`, `PlayAnim`, `PlaySound`, `ShakeScreen`, and `SpawnParticleSystem`. They accept `VictimLocation`; Lua can supply a point table as their `Target`. A missing/dead unit does not become a valid heal or transformation target merely because its old position is known.
+The positional actions are exactly `FireWeapon`, `DetonateWarhead`, `RevealArea`, `SpawnUnit`, `SpawnBuilding`, `SpawnTerrain`, `SpawnCrate`, `SpawnPickup`, `RemovePickup`, `PlayAnim`, `PlaySound`, `ShakeScreen`, and `SpawnParticleSystem`. They accept `VictimLocation`; Lua can supply a point table as their `Target`. A missing/dead unit does not become a valid heal or transformation target merely because its old position is known.
 
 ### Event pipeline and snapshots
 
@@ -412,6 +412,8 @@ Condition.Nearby.ScanInterval=(number)
 
 Nearby counting uses a planar circular cell range, excludes the holder, and deduplicates objects/buildings. Hostile cloaked/disguised objects must satisfy the visibility/detection checks. Nearby cache progress is saved.
 
+`WhileState` attribute multiplier formulas can read `Nearby.Count` when `Condition.Nearby.Range` is configured. All multipliers on the passive use the same sample as its nearby condition. For example, `Modifier.ArmorMultiplier=$(1 + 0.05 * min(Nearby.Count, 10))` adds 5% armor per match, up to 50%.
+
 A `WhileState` definition needs a modifier or supported visual result. When no state condition is specified, it is active continuously; `Condition.StateDurationSeconds` still applies when specified. Event-only fields such as `Action.*`, `Actions`, `Filter.*`, `Chance`, and `Condition.Count` are invalid in `WhileState`.
 
 Leaving the map or entering limbo normally suspends continuous evaluation and removes its modifiers; re-entry restarts any wait. Interval progress restarts when the holder becomes eligible again. Timed grant expiry still advances while the unit is inside a transport or building. See the passenger-support exception below.
@@ -554,6 +556,11 @@ Modifier.SpawnPassives=(list)
 Modifier.LinkedPassives=(list)
 ; While the parent state holds, the holder owns each child once. The link grants no stacks.
 ; Accepted value: Comma-separated registered passive IDs
+
+Modifier.OccupantPassives=(list)
+; While the host state holds, its direct passengers, garrisoned infantry and parked bunker tanks own these passives.
+; Applies to on-map vehicles and buildings. Leaving or losing the source removes that grant without removing other sources.
+; Each passive is provided once. LinkedPassives may extend it on the same unit, but a grant chain cannot forward to other units.
 
 Modifier.TransportPassives=(list)
 ; Passenger grants passives to its direct ground-vehicle transport.
@@ -710,9 +717,15 @@ Modifier.Aura.IncludeSelf=(boolean)
 ; yes / no; holder must also pass the filters.
 ; Default: no
 
+Modifier.Aura.Stack=(boolean)
+; Each distinct emitter contributes one layer per granted passive ID.
+; Default: no
+
 ```
 
 Aura coverage uses horizontal center distance, includes the boundary, and refreshes every 15 frames. Loss of the source or its condition withdraws that source. An aura cannot directly grant a passive that itself defines an aura. A transport-support passive cannot directly grant another transport-support passive.
+
+Stacking auras from the same emitter contribute one layer in total to a given passive. The first layer supplies ordinary ownership, `Stack.Max` caps the effective total, and `This.Stack` reads it. Losing one emitter withdraws its contribution. Remaining sources keep the passive and its trigger progress.
 
 Passenger support is evaluated for passengers even while they are transported. It cannot use spatial nearby conditions or target/distance-dependent conditions. Normal on-map continuous effects are suspended off-map, but supported passenger combat evaluation can retain firepower, weapon range, fire rate, and multishot for relevant firing paths; spatial/distance restrictions still apply. Do not assume every off-map modifier remains active. The direct transport relationship matters, not arbitrary nesting.
 
@@ -729,13 +742,13 @@ Modifier.LinkedPassives=SF_KillHeal,SF_FieldArmor
 
 Sources include unit bindings, map bindings, research, temporary/permanent grants, auras, spawn parents, and passenger support. One unit executes one copy of a given passive ID even when sources overlap.
 
-- First acquisition gives one layer. `This.Stack` includes that layer, and `Stack.Max` caps the total. A stackable passenger or repeatable research grant can supply the first layer.
-- `ChangePassiveStack` changes the manual additions to a held passive. A reduction that reaches or passes zero removes an ordinary passive, including its initial layer. Layers supplied by passengers or research are protected, and an active parent keeps its linked child.
+- First acquisition gives one layer. `This.Stack` includes that layer, and `Stack.Max` caps the total. A stacking aura, stackable passenger, or repeatable research grant can supply the first layer.
+- `ChangePassiveStack` changes the manual additions to a held passive. A reduction that reaches or passes zero removes an ordinary passive, including its initial layer. Layers supplied by stacking auras, passengers, or research are protected, and an active parent keeps its linked child.
 - `StackOnReapply=yes` adds one layer only if the recipient already holds the passive. First acquisition gives one layer.
 - Temporary grants merge durations by keeping the longer remaining duration; permanent wins. Expiry removes that source, not independent sources.
 - Losing the last source clears the relevant progress; reacquisition starts fresh. A completed permanent action, such as extra maximum health, is not undone when the granting passive expires.
 - `RemovePassive` removes/suppresses the current held passive and clears its stacks/counting/wait state. It is not a global deletion of the registered definition; later valid grants can make it available again.
-- `StealPassive` transfers manual layers from a live donor; passenger-support layers are not transferable inventory. Stealing the last transferable layer of an ordinary passive removes it from the donor. The first layer acquired by the receiver counts toward the transfer.
+- `StealPassive` transfers manual layers from a live donor. Layers from stacking auras and passenger support are not transferable. Stealing the last transferable layer of an ordinary passive removes it from the donor. The first layer acquired by the receiver counts toward the transfer.
 - After `ConsumePassenger`, stealing uses the consumed passenger's recorded layers and consumes that record, preventing repeated inheritance of the same layers.
 
 ## Action reference
@@ -784,13 +797,33 @@ Action=GrantResearch
 ; Action.Research=<one project ID>
 ; Immediately give the named project to the target owner, free of charge. In a map or sequence action use Target=Owner. Checks ownership, availability, country and prerequisites.
 
+Action=RegisterVehicle
+; Alternatives: RegisterBuilding, RegisterInfantry, RegisterAircraft. The base must match the action category.
+; Action.BaseType=<base type ID>, Self, Target or $Registered.TypeID. Self and Target also accept $Self.TypeID and $Target.TypeID.
+; Action.Set.<rules key>=literal value (including lists and dotted keys).
+; Or copy $Self.INI.<key> / $Target.INI.<key> as authored, or $Self.Rule.<key> / $Target.Rule.<key>
+; for the engine value of Strength, Cost, Speed, Sight, Passengers, TechLevel, Image, UIName,
+; Primary, ElitePrimary, Secondary or EliteSecondary. Speed is returned in rules units.
+; Missing INI keys leave the base field intact; explicit empty values are preserved.
+; Primary also sets ElitePrimary unless supplied separately. Image and UIName can be overridden.
+; Positive TechLevel still requires a separate production license. Extension keys depend on their own readers.
+; Set at least one field. Identical designs reuse a native type. Pass $Registered.TypeID
+; to SpawnBuilding (Action.BuildingType), SpawnUnit (including an Action.UnitTypes list), Transform, GrantProductionLicense, AttachUnit,
+; DetachUnit, RemoveAttachedUnit or another registration of the same category in this chain. Registration grants no license.
+
+Action=GrantProductionLicense
+; Action.UnitType=<registered unit or building ID>, Self, Target, or $Registered.TypeID.
+; Self uses the holder's type. Target uses the event's counterpart type, including recycled units already removed.
+; Action.Owner=Self (default), Attacker, Victim, or Player1 through Player8.
+; The grant is permanent, survives save/load, and counts for UnlockWithTech. A matching factory and build limits still apply.
+
 Action=GrantRandomResearch
 ; Optional Action.Rarity=All (All,Common,Rare,Epic,Insane); no amount field.
 ; Immediately acquire one free random project for the recipient's owner. See random research rewards below.
 
 Action=ChangeMaxHealth
-; Nonzero signed integer Action.Amount or Action.MaxHealthPercent=1%..10000%.
-; Permanently change maximum health; percentage only increases it.
+; Nonzero signed integer Action.Amount or a nonzero Action.MaxHealthPercent=-100%..10000%.
+; Permanently change maximum health. A percentage decrease rounds the remaining maximum, with a minimum of 1 HP.
 
 Action=ChangeAmmo
 ; Nonzero signed integer Action.Amount.
@@ -826,6 +859,9 @@ Action=ChangeProjectileScale
 
 Action=SpawnUnit
 ; Action.UnitType or Action.UnitTypes; optional Action.Weights, Action.RandomCount, and Action.Owner=Self.
+; Action.UnitType=Self uses the recorded holder type, including in OnDeath. Target uses the recorded counterpart type.
+; Action.Target sets placement. Action.Count=1..256 sets attempts for one type, independent of the random form.
+; OnDeath can set Action.JoinDeathTeam=yes to add each successful spawn to the original unit's team.
 ; Spawn infantry, vehicle, or aircraft, searching up to three rings if necessary; no buildings. Random candidates use matching nonnegative weights (equal by default, not all zero); RandomCount defaults to 1 and supports 1–256 independent draws with replacement.
 
 Action=RemoveAttachedUnit
@@ -838,14 +874,15 @@ Action=DetachUnit
 
 Action=AttachUnit
 ; Action.UnitType or Action.Child, plus the placement and inheritance fields below.
+; Action.UnitType accepts Self, Target and $Registered.TypeID as well as a fixed infantry or vehicle ID.
 ; Mount one new or existing child on a live unit or building. See Attached units.
 
 Action=SpawnBuilding
-; Action.BuildingType; optional Action.Owner=Self, Action.SearchRadius=3.
+; Action.BuildingType=<building ID>, Self, Target or $Registered.TypeID; optional Action.Owner=Self, Action.SearchRadius=3.
 ; Create one completed standalone building at the target cell or the nearest valid empty foundation within the search radius.
 
 Action=Transform
-; Action.UnitType (also used for building IDs).
+; Action.UnitType=<destination ID>, Self, Target or $Registered.TypeID. The usual conversion restrictions apply.
 ; INI event sequences: Action.LandFirst=yes lets a Jumpjet (including BalloonHover) land before converting to Drive.
 ; Searches up to 3 cells, times out after 450 frames, and resumes remaining results only on success. Default no.
 ; With the public Phobos conversion API, Drive and landable Jumpjet vehicles (BalloonHover=no) can switch in either direction while stationary on passable ground, off bridges.
@@ -1120,7 +1157,7 @@ Action.Slot=(text or ID)
 ; Optional actual slot name, including the node or slot chosen during installation. Omit for unnamed free mounts or to search any slot. Auto is only valid during installation.
 
 Action.UnitType=(text or ID)
-; Optional infantry or vehicle type ID of the installed child. When combined with a slot, both must match.
+; An optional infantry/vehicle ID, Self, Target, or $Registered.TypeID filters the installed child. An unresolved reference matches nothing. A slot and type must both match.
 
 Action.Count=(number)
 ; Default 1. A positive integer removes up to that many matches, newest installation first. All removes every match. Save/load preserves the order.
@@ -1150,6 +1187,16 @@ Action.UnitType=E1
 ### Building creation
 
 Use `Action=SpawnTerrain` with a registered `Action.TerrainType` such as `TREE01` to place one terrain object. `Action.SearchRadius` defaults to 0 (exact cell). Set it to 1–32 to try the nearest available cell within that radius. Trees have no owner and do not populate `Spawned`.
+
+Use `Action=RevealArea` to reveal the area around `Action.Target` once for the acting house. The target defaults to `Self`. Set `Action.Range` to a radius of 1–10 cells (default 3).
+
+```ini
+[ScoutOnKill]
+Trigger=OnKill
+Action=RevealArea
+Action.Target=VictimLocation
+Action.Range=3
+```
 
 `SpawnBuilding` uses the target cell as the foundation's top-left anchor (not the building's center). `Action.Target` defaults to `Self`; it also accepts the usual positional recipients, including `VictimLocation`. Lua can pass `Target={x=60,y=62}` or `Target=ctx.point`. `Action.BuildingType` must name an existing standalone building type. Upgrade attachments (`PowersUpBuilding`), overlay walls (`ToOverlay`), and pavement (`ToTile`) are rejected; `Action.UnitType` and `Action.Destination` do not apply.
 
@@ -1198,7 +1245,7 @@ Use `Action.LandFirst=yes` on an INI `Transform` action to land an eligible jump
 ```ini
 [ActionSectionID]
 Action=Transform
-Action.UnitType=(registered destination vehicle ID)
+Action.UnitType=(destination vehicle ID, Self, Target or $Registered.TypeID)
 ; Selects the ground vehicle type.
 
 Action.LandFirst=(boolean)

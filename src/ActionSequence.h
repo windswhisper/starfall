@@ -30,6 +30,7 @@ void collect(CCINIClass* ini,Sections& out);
 ScriptFields fields(const Sections& rules,const string& id);
 bool prepare(ScriptFields& fields,bool selected=false);
 void load();
+bool bindWarheadScript(WarheadTypeClass* wh,const ScriptFields& fields);
 void reset();
 const Skill* stepFor(const Cast& cast,const string& section);
 void retire(DWORD id);

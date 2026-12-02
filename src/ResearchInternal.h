@@ -24,6 +24,9 @@ inline bool hasUnitActions(const Option& o) {
 void executeAcquiredEffects(int house,int option);
 bool validateEffect(const EffectSpec& effect,const EffectWarning& warn={});
 bool hasProductionLicense(const HouseClass* house,TechnoTypeClass* type);
+extern std::map<int,std::set<std::string>> directProductionLicenses;
+bool hasDirectProductionLicense(int house,const std::string& type);
+bool grantProductionLicense(int house,TechnoTypeClass* type);
 void installProductionCheck();
 void installBuildLimitChecks();
 void clearEffectCaches();

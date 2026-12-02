@@ -1,3 +1,19 @@
+template<class Visit>
+void visitDirectOccupants(TechnoClass* container,Visit visit) {
+    if(!container) return;
+    auto passenger=container->Passengers.FirstPassenger;
+    for(int left=container->Passengers.NumPassengers;left>0 && passenger;--left) {
+        visit(passenger);
+        passenger=static_cast<FootClass*>(passenger->NextObject);
+    }
+    if(auto building=abstract_cast<BuildingClass*>(container)) {
+        for(auto resident:building->Occupants) visit(resident);
+        if(building->Type->Bunker && building->TankBunkerState==TankBunkerState::Bunkered) {
+            auto tank=building->BunkerLinkedItem;
+            if(tank && tank->BunkerLinkedItem==building) visit(tank);
+        }
+    }
+}
 void scheduleExpiry(unsigned frame,int remaining) {
     if(remaining<=0) return;
     unsigned end=frame+static_cast<unsigned>(remaining);
@@ -30,7 +46,9 @@ void refreshLinkedPassives(TechnoClass* unit) {
     const auto uid=unit->UniqueID;
     auto reachable=unitSkills(unit);
     directExtraSkills(unit,&reachable);
-    std::erase_if(reachable,[&](const string& id){return directSuppressed(uid,id);});
+    if(auto grants=occupantGrants.find(uid);grants!=occupantGrants.end())
+        for(const auto& id:grants->second) if(!includes(reachable,id)) reachable.push_back(id);
+    std::erase_if(reachable,[&](const string& id){return directSuppressed(uid,id) && !occupantPassive(uid,id);});
     std::set<string> linked;
     for(size_t i=0;i<reachable.size();++i) {
         auto it=skills.find(reachable[i]);
@@ -97,6 +115,43 @@ void refreshTransportGrants() {
         if(old!=next.end()) for(const auto& [id,grant]:old->second) clearGrantProgress(carrier,id);
     }
 }
+void refreshOccupantGrants() {
+    if(!anyOccupantPassives && occupantGrants.empty()) return;
+    decltype(occupantGrants) next;
+    for(auto host:TechnoClass::Array) {
+        if(!alive(host) || !host->IsOnMap || host->InLimbo ||
+           (host->WhatAmI()!=AbstractType::Unit && host->WhatAmI()!=AbstractType::Building)) continue;
+        vector<DWORD> occupants;
+        visitDirectOccupants(host,[&](TechnoClass* unit) {
+            if(alive(unit) && Mount::permits(unit,host)) occupants.push_back(unit->UniqueID);
+        });
+        if(occupants.empty()) continue;
+        auto ids=unitSkills(host);extraSkills(host,&ids);
+        std::set<string> provided;
+        for(const auto& id:ids) {
+            auto it=skills.find(id);
+            if(it==skills.end() || it->second.occupantPassives.empty() || suppressed(host->UniqueID,id)) continue;
+            const auto& skill=it->second;
+            if(stateActive(host,skill,stateOf(host),UnitHealth::read(host),Unsorted::CurrentFrame))
+                provided.insert(skill.occupantPassives.begin(),skill.occupantPassives.end());
+        }
+        if(provided.empty()) continue;
+        for(auto id:occupants) next[id].insert(provided.begin(),provided.end());
+    }
+    if(next==occupantGrants) return;
+    occupantGrants.swap(next);
+    for(auto unit:TechnoClass::Array) {
+        if(!alive(unit)) continue;
+        const auto uid=unit->UniqueID;
+        auto old=next.find(uid),current=occupantGrants.find(uid);
+        if(old==next.end() && current==occupantGrants.end()) continue;
+        if(old!=next.end() && current!=occupantGrants.end() && old->second==current->second) continue;
+        refreshLinkedPassives(unit);
+        queueGainCheck(uid);
+        if(old!=next.end()) for(const auto& id:old->second)
+            if(!occupantPassive(uid,id)) clearGrantProgress(unit,id);
+    }
+}
 std::set<DWORD> auraTargets(TechnoClass* emitter,const AuraRule& rule) {
     std::set<DWORD> result;
     auto origin=emitter->GetCenterCoords();
@@ -126,27 +181,28 @@ std::set<DWORD> auraTargets(TechnoClass* emitter,const AuraRule& rule) {
     }
     return result;
 }
-void removeAuraTarget(DWORD target,const vector<string>& grants) {
+void removeAuraTarget(DWORD target,DWORD emitter,const AuraSource& source) {
     auto unit=auraGrants.find(target);
     if(unit==auraGrants.end()) return;
-    for(const auto& id:grants) {
+    for(const auto& id:source.grants) {
         auto it=unit->second.find(id);
-        if(it!=unit->second.end() && --it->second==0) {
+        if(it!=unit->second.end() && it->second.remove(emitter,source.stack)) {
             unit->second.erase(it);auraLosses[target].insert(id);queueGainCheck(target);
         }
     }
     if(unit->second.empty()) auraGrants.erase(unit);
 }
-void updateAuraCoverage(AuraSource& source,const vector<string>& grants,std::set<DWORD> targets) {
-    const bool same=source.grants==grants;
+void updateAuraCoverage(DWORD emitter,AuraSource& source,const vector<string>& grants,std::set<DWORD> targets,bool stack=false) {
+    const bool same=source.grants==grants && source.stack==stack;
     if(same && source.targets==targets) return;
-    for(auto target:source.targets) if(!same || !targets.contains(target)) removeAuraTarget(target,source.grants);
+    for(auto target:source.targets) if(!same || !targets.contains(target)) removeAuraTarget(target,emitter,source);
     for(auto target:targets) if(!same || !source.targets.contains(target)) {
         auto& refs=auraGrants[target];
-        for(const auto& id:grants) if(refs[id]++==0) queueGainCheck(target);
+        for(const auto& id:grants) if(refs[id].add(emitter,stack)) queueGainCheck(target);
     }
     source.grants=grants;
     source.targets=std::move(targets);
+    source.stack=stack;
 }
 void flushAuraLosses() {
     if(auraLosses.empty()) return;
@@ -159,7 +215,7 @@ void flushAuraLosses() {
 void stopAuraSources(DWORD emitter,const string* passive=nullptr) {
     for(auto it=auraSources.lower_bound({emitter,{}});it!=auraSources.end() && it->first.first==emitter;) {
         if(passive && it->first.second!=*passive) {++it;continue;}
-        for(auto target:it->second.targets) removeAuraTarget(target,it->second.grants);
+        for(auto target:it->second.targets) removeAuraTarget(target,emitter,it->second);
         it=auraSources.erase(it);
     }
 }
@@ -182,6 +238,7 @@ void refreshAuras() {
     std::map<std::pair<int,string>,std::set<DWORD>> globalTargets;
     for(auto it=auraSources.begin();it!=auraSources.end();) {
         auto& source=it->second;
+        const auto emitter=it->first.first;
         auto unit=source.unit;
         const auto& id=it->first.second;
         auto skill=skills.find(id);
@@ -192,20 +249,20 @@ void refreshAuras() {
             held=includes(ids,id);
         }
         if(!held) {
-            updateAuraCoverage(source,{},{});it=auraSources.erase(it);continue;
+            updateAuraCoverage(emitter,source,{},{});it=auraSources.erase(it);continue;
         }
         const auto& rule=skill->second.aura;
         if(!stateActive(unit,skill->second,stateOf(unit),UnitHealth::read(unit),frame)) {
-            if(!source.grants.empty()) updateAuraCoverage(source,{},{});
-        } else if(pulse || source.owner!=unit->Owner->ArrayIndex || source.grants!=rule.passives) {
+            if(!source.grants.empty()) updateAuraCoverage(emitter,source,{},{});
+        } else if(pulse || source.owner!=unit->Owner->ArrayIndex || source.grants!=rule.passives || source.stack!=rule.stack) {
             if(rule.range==-1 && UnitMount::links.empty()) {
                 // Identical global auras owned by the same house share one world scan per refresh.
                 auto [pool,fresh]=globalTargets.try_emplace({unit->Owner->ArrayIndex,id});
                 if(fresh) pool->second=auraTargets(unit,rule);
                 auto targets=pool->second;
                 if(!rule.includeSelf) targets.erase(unit->UniqueID);
-                updateAuraCoverage(source,rule.passives,std::move(targets));
-            } else updateAuraCoverage(source,rule.passives,auraTargets(unit,rule));
+                updateAuraCoverage(emitter,source,rule.passives,std::move(targets),rule.stack);
+            } else updateAuraCoverage(emitter,source,rule.passives,auraTargets(unit,rule),rule.stack);
             source.owner=unit->Owner->ArrayIndex;
         }
         ++it;
@@ -314,8 +371,8 @@ bool grantToUnit(TechnoClass* target,const PassiveGrant& rule,bool notifyGains=t
 }
 void grantFromPreset(TechnoClass* unit,const GrantPreset& preset) {
     if(!alive(unit) || !unit->IsOnMap || unit->InLimbo || unit->IsSinking || unit->IsBeingWarpedOut()) return;
-    if(!preset.targetTypes.empty() && std::find(preset.targetTypes.begin(),preset.targetTypes.end(),
-        unit->GetTechnoType())==preset.targetTypes.end()) return;
+    if(!preset.targetTypes.empty() && std::none_of(preset.targetTypes.begin(),preset.targetTypes.end(),
+        [&](auto t){return PlacementRotations::matches(unit->GetTechnoType(),t);})) return;
     grantToUnit(unit,preset);
 }
 void grantFromTrigger(const GrantPreset& preset,int target,HouseClass* house,ObjectClass* object,TriggerClass* trigger) {

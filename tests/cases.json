@@ -22,7 +22,9 @@
       "action-sequence"
     ],
     "passives": [
+      "fortress-fusion",
       "building-interactions",
+      "registered-type-actions",
       "taunt",
       "taunt-team",
       "unit-mount",
@@ -51,6 +53,7 @@
       "passenger-consume"
     ],
     "lua": [
+      "mix-assets",
       "weapon-script",
       "building-transform",
       "spawn-building",
@@ -107,6 +110,7 @@
       "taunt-team",
       "actsp",
       "build-nodes",
+      "gate-rotation",
       "entity-walls",
       "projectile-blocker",
       "piercing",
@@ -169,6 +173,12 @@
     ]
   },
   "Cases": [
+    {"Name":"mix-assets","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"mix-assets.log","Phases":["fresh"],"Standalone":false,"Expected":{"fresh":["PASS packed resources and script execution"]}},
+    {
+      "Name": "fortress-fusion", "Kind": "game", "Map": "maps/Starfall_FortressFusion.map",
+      "Log": "fortress-fusion.log", "Phases": ["fresh"], "Standalone": false,
+      "Expected": {"fresh": ["PASS map roster", "PASS turretless material on map", "PASS native model inherited", "PASS all nine ordered recipes"]}
+    },
     {
       "Name": "landing-transform", "Kind": "game", "Map": "maps/Starfall_TestRange.map",
       "Save": "Landing.sav", "Log": "landing.log", "Standalone": false,
@@ -364,7 +374,9 @@
           "PASS full neighborhood rejects targeted crate",
           "PASS global cleanup without center preserves native crate and queues no reward",
           "PASS Lua point cleanup reports success and empty result",
-          "PASS superweapon cleanup uses clicked cell"
+          "PASS superweapon cleanup uses clicked cell",
+          "PASS expiration and removal skip pickup feedback",
+          "PASS collect plays one animation at the pickup cell and its positional sound"
         ],
         "load": [
           "PASS collector receives rewards exactly once",
@@ -376,7 +388,9 @@
           "PASS full neighborhood rejects targeted crate",
           "PASS global cleanup without center preserves native crate and queues no reward",
           "PASS Lua point cleanup reports success and empty result",
-          "PASS superweapon cleanup uses clicked cell"
+          "PASS superweapon cleanup uses clicked cell",
+          "PASS expiration and removal skip pickup feedback",
+          "PASS collect plays one animation at the pickup cell and its positional sound"
         ]
       }
     },
@@ -676,15 +690,22 @@
         "fresh": [
           "PASS configuration",
           "PASS local range and overlap",
+          "PASS distinct stack providers and event snapshot",
+          "PASS aura layers respect stack cap",
+          "PASS aura layers survive manual reduction",
+          "PASS stack source withdrawal",
           "PASS global filters",
           "PASS atomic handoff",
           "PASS saved"
         ],
         "load": [
           "PASS loaded sample",
+          "PASS loaded stack layers before refresh",
           "PASS sampled exit",
+          "PASS stack layer withdrawn on sampled exit",
           "PASS real reacquisition",
-          "PASS source destruction"
+          "PASS source destruction",
+          "PASS destroyed aura source withdraws its layer"
         ]
       }
     },
@@ -771,6 +792,11 @@
       }
     },
     {
+      "Name": "registered-type-actions","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"registered-types.log","Save":"RegisteredTypes.sav",
+      "Phases":["fresh","load"],"Standalone":false,
+      "Expected":{"fresh":["PASS multi-cast skill loaded","PASS caster transformed","PASS registered weighted spawn and mount removal","PASS save design batch"],"load":["PASS registered types restored"]}
+    },
+    {
       "Name": "building-interactions",
       "Kind": "game",
       "Map": "maps/Starfall_TestRange.map",
@@ -779,8 +805,8 @@
       "Phases": ["fresh","load"],
       "Standalone": false,
       "Expected": {
-        "fresh": ["PASS entrant healed inside transport","PASS all interactions counted once","PASS reactor bonus applied to house output","PASS saved"],
-        "load": ["PASS load preserves counts without replay","PASS unloading clears power bonus without entry rewards"]
+        "fresh": ["PASS entrant healed inside transport","PASS interior grants reach transport garrison bunker and reactor","PASS inactive host withdraws interior grant","PASS all interactions counted once","PASS reactor bonus applied to house output","PASS recycled type licensed only for grinder owner","PASS entry grants configured building license to player slot","PASS saved"],
+        "load": ["PASS load preserves counts without replay","PASS interior grant rebuilt after load","PASS recycled type license survives load","PASS configured building license survives load","PASS unloading clears power bonus without entry rewards","PASS released occupants lose only the interior grant"]
       }
     },
     {
@@ -994,11 +1020,13 @@
           "PASS incoming type checks attacker",
           "PASS type kind house and absent target filtered before count",
           "PASS first listed type counted",
+          "PASS nearby formulas share the filtered count",
           "PASS saved"
         ],
         "load": [
           "PASS stack and condition loaded",
-          "PASS removed target type preserved across save"
+          "PASS removed target type preserved across save",
+          "PASS nearby count and scan timing survive save"
         ]
       }
     },
@@ -2433,6 +2461,16 @@
       }
     },
     {
+      "Name": "gate-rotation",
+      "Kind": "game",
+      "Map": "maps/Starfall_GateRotation.map",
+      "Log": "gate-rotation.log",
+      "Save": "",
+      "Phases": ["fresh"],
+      "Standalone": true,
+      "Expected": {"fresh":["PASS wheel changes native foundation","PASS blocked variant keeps paid gate","PASS placed vertical gate from paid horizontal gate","PASS parent prerequisite","PASS combined build limit","PASS exact variant filtering","PASS parent research grants passive and discounts both orientations once","PASS selling gate releases limit and prerequisite","PASS full quota keeps hidden rotation out of sidebar","PASS hidden rotation stays out of sidebar after sale","PASS purchasable variant greys at parent quota","PASS purchasable variant returns after sale","PASS four native turret facings"] }
+    },
+    {
       "Name": "build-nodes",
       "Kind": "game",
       "Map": "maps/Starfall_TestRange.map",
@@ -2751,6 +2789,25 @@
           "PASS completed infantry and random reward projects"
         ]
       }
+    },
+    {
+      "Name": "decoy-flare",
+      "Kind": "game",
+      "Map": "maps/Starfall_DecoyRange.map",
+      "Save": "Decoy.sav",
+      "Log": "decoy.log",
+      "Phases": ["fresh","load"],
+      "Standalone": true,
+      "Expected": {"fresh":["PASS map aircraft equips secondary","PASS paired burst opposite sides and one cooldown","PASS incoming pair tracks live moving flares","PASS release protects ally already under fire","PASS new distant launch targeting protected ally diverts immediately","PASS entering existing field does not reroll old missile","PASS failed diversion does not retry","PASS saved active diversion"],"load":["PASS restored launcher and two guided rounds","PASS restored field protects ally on launch","PASS expired flare point hit by original warheads","PASS subsequent launch alternates sides","PASS original warhead hits live flare","PASS replacement secondary dispenses","PASS native flyby fires primary and releases flare"] }
+    },
+    {
+      "Name": "turret-arc",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "turret-arc.log",
+      "Phases": ["fresh"],
+      "Standalone": true,
+      "Expected": {"fresh": ["PASS idle side turret", "PASS locked side gun rejects front ground shot", "PASS building half arc", "PASS building rejects dead zone shot", "PASS building clears dead zone target", "PASS wide turret reached other side", "PASS side turret turns hull and fires", "PASS BLOCK retains dead zone target", "PASS building fires inside arc"]}
     },
     {
       "Name": "hex-tactics",

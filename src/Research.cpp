@@ -17,6 +17,11 @@ std::array<std::string,5> soundFiles;
 std::string freeRewardSound="builtin:available";
 unsigned uiGeneration=0;
 std::set<int> Detail::changedPassiveHouses;
+std::map<int,std::set<string>> Detail::directProductionLicenses;
+bool Detail::hasDirectProductionLicense(int house,const string& type) {
+    auto licenses=directProductionLicenses.find(house);
+    return licenses!=directProductionLicenses.end() && licenses->second.contains(type);
+}
 std::array<int,rarityCount> rarityWeights=defaultRarityWeights;
 std::array<std::wstring,rarityCount> Detail::rarityNameOverrides;
 std::array<std::optional<std::array<int,3>>,rarityCount> Detail::rarityColors;
@@ -145,6 +150,8 @@ bool ownershipAllows(int house,const Option& project) {
 bool meetsCountryOrTech(int house,const Option& option,const string& country,int source) {
     if(option.countries.empty() && option.unlockWithTech.empty()) return true;
     if(includes(option.countries,"*") || includes(option.countries,country)) return true;
+    if(std::any_of(option.unlockWithTech.begin(),option.unlockWithTech.end(),
+        [house](const auto& type){return Detail::hasDirectProductionLicense(house,type);})) return true;
     if(!option.unlockWithTech.empty() && source>=0) {
         auto affected=memberBonds.find(options[source].id);
         if(affected!=memberBonds.end()) for(int index:affected->second) {
@@ -361,7 +368,9 @@ void reset() {
     globalIncome={};
     raritySequenceSeed.reset();
     freeTickets.clear();lastTicket=0;
-    unlocked.clear(); retired.clear(); unlockOrder.clear(); completedRounds.clear(); points.clear(); producers.clear(); buildingRewards.clear(); rewardPanel=0; savedOffers.clear(); clearOfferCache();
+    unlocked.clear(); retired.clear(); unlockOrder.clear(); completedRounds.clear(); points.clear(); producers.clear(); buildingRewards.clear(); rewardPanel=0; savedOffers.clear();
+    Detail::directProductionLicenses.clear();
+    clearOfferCache();
     seenOffers.clear(); refreshedSlots.clear(); options.clear(); Detail::indexStages(); expanded=false; pressed=pressedOption=-1; badgePageIndex=0;
 }
 }

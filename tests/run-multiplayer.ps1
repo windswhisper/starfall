@@ -9,6 +9,7 @@ param(
     [ValidateSet('Direct','Impaired','ImpairedStartup')][string]$NetworkProfile='Direct',
     [switch]$MountsOnly,
     [switch]$ActSp,
+    [switch]$GateRotation,
     [switch]$InjectDivergence,
     [switch]$SwapPlayers,
     [switch]$KeepGameAssets,
@@ -64,6 +65,13 @@ try {
         # combatants and triggers so they cannot destroy network fixture objects.
         $map=[regex]::Replace($map,'(?ms)^\[(?:Units|Infantry|Structures|Triggers|Tags|Events|Actions|TeamTypes|TaskForces|ScriptTypes)\]\r?\n.*?(?=^\[|\z)','')
         if($PlayerCount -eq 3) {$map=$map.Replace('MaxPlayer=2','MaxPlayer=3').Replace('1=48075', "1=48075`r`n2=80076")}
+        if($GateRotation) {
+            $null=New-Item -ItemType File (Join-Path $dir 'gate-network.flag')
+            $gateMap=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'maps/Starfall_GateRotation.map'))
+            foreach($section in [regex]::Matches($gateMap,'(?ms)^\[(?:BuildingTypes|GAGATE_A|GAGATE_B|NASAM|GTGCAN|SFGCALT)\]\r?\n.*?(?=^\[|\z)')) {
+                $map+=[Environment]::NewLine+$section.Value
+            }
+        }
         if($ActSp) {
             $null=New-Item -ItemType File (Join-Path $dir 'actsp-network.flag')
             $rules=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'game/actsp/rules_include.ini'))
@@ -99,6 +107,7 @@ try {
     }
     $identities=@('Starfall.dll','Ares.dll','Phobos.dll','gamemd.exe','Syringe.exe','Starfall.ini','spawnmap.ini','Network.lua')
     if($ActSp) {$identities+=@('actsp-network.flag','rules_include.ini','art_include.ini','GrizzlyGround.rules.ini','HighPlatform.rules.ini','HighPlatform.art.ini')}
+    if($GateRotation) {$identities+='gate-network.flag'}
     $identities+='CnCNet-Spawner.dll'
     $fingerprints=@(foreach($name in $identities) {
         $left=(Get-FileHash -LiteralPath (Join-Path $dirs[0] $name)).Hash
@@ -139,6 +148,7 @@ try {
     if($active.Count) {throw "Multiplayer timed out after $TimeoutSeconds seconds: $run"}
     foreach($dir in $dirs) {
         if((Get-Content -LiteralPath (Join-Path $dir 'multiplayer.log') -Raw) -notmatch 'PASS completed network run') {throw "Incomplete multiplayer run: $dir"}
+        if($GateRotation -and (Get-Content -LiteralPath (Join-Path $dir 'multiplayer.log') -Raw) -notmatch 'PASS remote placement has rotated gate and footprint') {throw "Missing synchronized gate placement: $dir"}
         if($ActSp) {
             $positions=@(Get-ChildItem -LiteralPath (Join-Path $dir 'samples') -Filter '*.txt' | Select-String -Pattern '^T \d+ HORNET \d+ \d+ 1 0 (\d+ \d+) ' | ForEach-Object {$_.Matches[0].Groups[1].Value} | Sort-Object -Unique)
             if($positions.Count -lt 3) {throw "Expected deployed drones moving between orbit stations in $dir"}
@@ -151,7 +161,7 @@ try {
     })
     if(@($identities | Select-Object -Unique).Count -ne $PlayerCount) {throw 'Both peers are controlling the same player'}
     $a=@(Get-Content -LiteralPath (Join-Path $dirs[0] 'snapshots.csv'))
-    $expected=if($MountsOnly){601} elseif($PlayerCount -eq 3) {if($NetworkProfile -eq 'Direct'){966}else{1221}} elseif($NetworkProfile -eq 'Direct'){881}else{961}
+    $expected=if($GateRotation){361} elseif($MountsOnly){601} elseif($PlayerCount -eq 3) {if($NetworkProfile -eq 'Direct'){966}else{1221}} elseif($NetworkProfile -eq 'Direct'){881}else{961}
     Compare-Samples
     if($a.Count -ne $expected -or $compared -ne $expected) {throw 'Missing snapshot frames'}
     for($i=0;$i -lt $a.Count;$i++) {if(($a[$i] -split ',')[0] -ne [string](20+$i)) {throw 'Non-contiguous snapshot frames'}}

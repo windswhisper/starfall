@@ -155,6 +155,31 @@ bool readActive(const string& id,const std::set<string>& fields,ActiveSkills::Sp
         [](const auto& h){return !includes({"all","self","allies","enemies","neutral"},h);})) return invalidField(id,"Active.Houses");
     return true;
 }
+ScriptRuntime::Module* loadScript(const string& name,const std::filesystem::path* loose=nullptr) {
+    auto key=lower(name);
+    if(auto it=scriptModules.find(key);it!=scriptModules.end()) return &it->second;
+    if(!key.ends_with(".lua") || key.size()>=MAX_PATH || key.find_first_of("/\\:")!=string::npos ||
+       !attemptedScripts.insert(key).second) return nullptr;
+    constexpr size_t limit=1024*1024;
+    string source,error;
+    if(loose) {
+        std::ifstream stream(*loose,std::ios::binary|std::ios::ate);
+        auto size=stream.tellg();
+        if(size<0 || size>limit) {configLog("Lua: cannot read "+name+" (1 MiB limit)");return nullptr;}
+        source.resize(static_cast<size_t>(size));stream.seekg(0);
+        if(!stream.read(source.data(),size)) {configLog("Lua: read failed "+name);return nullptr;}
+    } else {
+        auto bytes=Resources::mountedBytes(name,limit);
+        if(bytes.empty()) return nullptr;
+        source.assign(bytes.begin(),bytes.end());
+    }
+    if(source.starts_with("\xEF\xBB\xBF")) source.erase(0,3);
+    ScriptRuntime::Module m;m.file=name;
+    ScriptRuntime::Call call{&m,&source,nullptr,nullptr,nullptr};
+    if(!ScriptRuntime::run(call,error)) {configLog("Lua "+name+": "+error);return nullptr;}
+    return &scriptModules.emplace(key,std::move(m)).first->second;
+}
+
 void discoverScripts(std::set<string>& ids) {
     ScriptRuntime::clearPool();
     namespace fs=std::filesystem;
@@ -165,24 +190,18 @@ void discoverScripts(std::set<string>& ids) {
     }
     std::sort(paths.begin(),paths.end());
     const auto iniIds=ids;
-    for(const auto& path:paths) {
-        ScriptRuntime::Module m;
-        auto filename=path.filename().u8string();
-        m.file.assign(filename.begin(),filename.end());
-        std::ifstream stream(path,std::ios::binary|std::ios::ate);
-        auto size=stream.tellg();
-        if(size<0 || size>1024*1024) {configLog("Lua: cannot read "+m.file+" (1 MiB limit)");continue;}
-        string source(static_cast<size_t>(size),'\0'),error;
-        stream.seekg(0);
-        if(!stream.read(source.data(),size)) {configLog("Lua: read failed "+m.file);continue;}
-        if(source.starts_with("\xEF\xBB\xBF")) source.erase(0,3);
-        ScriptRuntime::Call call{&m,&source,nullptr,nullptr,nullptr};
-        if(!ScriptRuntime::run(call,error)) {configLog("Lua "+m.file+": "+error);continue;}
-        auto file=lower(m.file),id=lower(trim(m.id)),trigger=lower(m.trigger);
+    std::set<string> discovered;
+    auto discover=[&](const string& name,const fs::path* path) {
+        auto file=lower(name);
+        if(!discovered.insert(file).second) return;
+        auto module=loadScript(name,path);
+        if(!module) {if(!path) configLog("[Starfall.LuaScripts] cannot load "+name);return;}
+        auto& m=*module;
+        auto id=lower(trim(m.id)),trigger=lower(m.trigger);
         // An explicitly registered INI definition takes precedence over legacy Lua metadata.
         if(!id.empty() && !iniIds.contains(id)) {
-            if(ids.contains(id)) {configLog("Lua "+m.file+": duplicate skill ID: "+id);continue;}
-            if(id.size()>127 || trigger.empty()) {configLog("Lua "+m.file+": invalid skill ID or missing trigger: "+id);continue;}
+            if(ids.contains(id)) {configLog("Lua "+m.file+": duplicate skill ID: "+id);scriptModules.erase(file);return;}
+            if(id.size()>127 || trigger.empty()) {configLog("Lua "+m.file+": invalid skill ID or missing trigger: "+id);scriptModules.erase(file);return;}
             bool active=trigger=="active";
             ids.insert(id);
             auto& f=scriptDefinitions[id];
@@ -201,7 +220,14 @@ void discoverScripts(std::set<string>& ids) {
             if(!m.signal.empty()) f["signal"]=lower(m.signal);
             for(const auto& unit:split(m.units)) scriptBindings[unit].push_back(id);
         }
-        scriptModules.emplace(file,std::move(m));
+    };
+    for(const auto& path:paths) {
+        auto name=path.filename().u8string();
+        discover(string(name.begin(),name.end()),&path);
+    }
+    for(const auto& key:sectionKeys("Starfall.LuaScripts")) {
+        auto name=read("Starfall.LuaScripts",key.c_str());
+        if(!name.empty()) discover(name.ends_with(".lua")?name:name+".lua",nullptr);
     }
 }
 void rejectLinkedCycles() {
@@ -225,6 +251,18 @@ void rejectLinkedCycles() {
     for(const auto& [id,skill]:skills) if(!skill.linkedPassives.empty()) visit(id);
     for(const auto& id:invalid) skills.erase(id);
 }
+bool bindWeaponScript(WeaponTypeClass* weapon,const string& file,const string& function,const ScriptFields& params={}) {
+    if(file.empty()) return true;
+    if(weapon->Suicide || weapon->Spawner || weapon->LimboLaunch || weapon->DiskLaser)
+        return invalidField(weapon->ID,"Starfall.FireScript requires a standard firing weapon");
+    Skill script{};
+    auto id="@weapon:"+lower(weapon->ID);
+    script.id=id;script.trigger="onweaponfire";script.scriptParams=params;
+    ScriptFields fields{{"action","runscript"},{"action.script",file},{"action.function",function}};
+    if(!readAction(script,weapon->ID,&fields)) return false;
+    weaponFireScripts[weapon]=&weaponScripts.insert_or_assign(id,std::move(script)).first->second;
+    return true;
+}
 void readWeaponScripts() {
     for(auto weapon:WeaponTypeClass::Array) {
         const auto overlay=ActionSequence::mapFields.find(lower(weapon->ID));
@@ -236,19 +274,7 @@ void readWeaponScripts() {
             return readRaw(weapon->ID,key,fallback);
         };
         auto file=setting("Starfall.FireScript");
-        if(file.empty()) continue;
-        if(weapon->Suicide || weapon->Spawner || weapon->LimboLaunch || weapon->DiskLaser) {
-            invalidField(weapon->ID,"Starfall.FireScript requires a standard firing weapon");
-            continue;
-        }
-        Skill script{};
-        script.id="@weapon:"+lower(weapon->ID);
-        script.trigger="onweaponfire";
-        ScriptFields fields{{"action","runscript"},{"action.script",file},{"action.function",setting("Starfall.FireFunction","onFire")}};
-        if(readAction(script,weapon->ID,&fields)) {
-            auto it=weaponScripts.insert_or_assign(script.id, std::move(script)).first;
-            weaponFireScripts[weapon]=&it->second;
-        }
+        if(!file.empty()) bindWeaponScript(weapon,file,setting("Starfall.FireFunction","onFire"));
     }
 }
 template<class Registry>
@@ -473,9 +499,16 @@ void loadPassiveDefinitions() {
         bool valid=parsed.ec==std::errc{} && parsed.ptr==end && (type.lifetime==-1 || type.lifetime>0);
         if(!valid) invalidField(id,"Lifetime requires -1 or a positive frame count");
         type.image=read(id,"Image");
+        auto anim=read(id,"PickupAnim");
+        if(!anim.empty()) {
+            type.pickupAnim=AnimTypeClass::Find(anim.c_str());
+            if(!type.pickupAnim) valid=invalidField(id,"PickupAnim="+anim);
+        }
+        type.pickupSound=soundSpec(readLiteral(id,"PickupSound"));
+        if(!_stricmp(type.pickupSound.c_str(),"wav:")) valid=invalidField(id,"PickupSound requires a WAV path after wav:");
         for(const auto& key:keys) {
             if(key.starts_with("script.param.")) type.reward.scriptParams[key.substr(13)]=readLiteral(id,key.c_str());
-            else if(!actionField(key) && !includes({"image","lifetime","actions","randomactions","randomactions.count","randomactions.weights"},key))
+            else if(!actionField(key) && !includes({"image","lifetime","pickupanim","pickupsound","actions","randomactions","randomactions.count","randomactions.weights"},key))
                 valid=invalidField(id,key);
         }
         if(valid && readActions(type.reward,keys)) {
@@ -498,6 +531,22 @@ void loadPassiveDefinitions() {
         return true;
     };
     rejectLinkedCycles();
+    auto validOccupantGrant=[](const string& root) {
+        vector<string> pending{root};
+        std::set<string> seen;
+        while(!pending.empty()) {
+            auto id=std::move(pending.back());pending.pop_back();
+            if(!seen.insert(id).second) continue;
+            auto it=skills.find(id);
+            if(it==skills.end()) return false;
+            const auto& skill=it->second;
+            // Interior grants must not feed back into another unit's grant source.
+            if(!skill.occupantPassives.empty() || !skill.transportPassives.empty() ||
+               !skill.spawnPassives.empty() || skill.aura.range) return false;
+            pending.insert(pending.end(),skill.linkedPassives.begin(),skill.linkedPassives.end());
+        }
+        return true;
+    };
     auto invalidSkill=[&](const auto& entry) {
         if(!validActionReferences(entry.second)) return true;
         for(const auto& id:entry.second.linkedPassives) if(!skills.contains(id)) {
@@ -518,6 +567,9 @@ void loadPassiveDefinitions() {
                 invalidField(entry.first,"Modifier.TransportPassives="+id+" (requires a registered non-transport-support passive)");return true;
             }
         }
+        for(const auto& id:entry.second.occupantPassives) if(!validOccupantGrant(id)) {
+            invalidField(entry.first,"Modifier.OccupantPassives="+id+" (requires registered passives without grants to other units)");return true;
+        }
         return false;
     };
     size_t removed;
@@ -530,6 +582,7 @@ void loadPassiveDefinitions() {
     anyAuras=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return entry.second.aura.range!=0;});
     anySpawnPassives=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return !entry.second.spawnPassives.empty();});
     anyTransportPassives=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return !entry.second.transportPassives.empty();});
+    anyOccupantPassives=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return !entry.second.occupantPassives.empty();});
     anyMultiShot=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return entry.second.hasMultiShot();});
     anyGainSkills=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return entry.second.trigger=="onpassivegained" || entry.second.gainAnim;});
     anyBeforeDealDamage=std::any_of(skills.begin(),skills.end(),[](const auto& entry){return entry.second.trigger=="onbeforedealdamage";});
@@ -546,5 +599,8 @@ void readSkills() {
     GetFullPathNameA("Starfall.ini",MAX_PATH,configPath,nullptr);
     Research::readConfiguration(configPath,loadPassiveDefinitions);
     ActionSequence::load();
+    ActSp::Decoys::readRules();
+    EquipmentRecipes::rebind();
+    TypeRecipes::bindTurretTypes();
     ready=true;
 }

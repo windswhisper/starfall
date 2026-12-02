@@ -31,11 +31,12 @@ using WeaponRules=std::array<SlotRule,2>;
 constexpr Powerup randomCrate=static_cast<Powerup>(19);
 struct NearbyRule {
     int range=0,least=0,most=INT_MAX,interval=10;
+    bool readCount=false;
     vector<string> houses,kinds,types;
 };
 struct AuraRule {
     int range=0;
-    bool includeSelf=false;
+    bool includeSelf=false,stack=false;
     vector<string> passives,houses,types;
 };
 struct ConfigFormula {
@@ -43,9 +44,10 @@ struct ConfigFormula {
     string label;
     mutable bool reported=false;
 
-    bool compile(const string& section,const string& field,const string& value) {
+    bool compile(const string& section,const string& field,const string& value,bool allowNearbyCount=false) {
         label="["+section+"] "+field+"="+value;
-        return expression.compile(value) && std::all_of(expression.counterNames().begin(),expression.counterNames().end(),
+        return expression.compile(value) && (allowNearbyCount || !expression.usesNearbyCount()) &&
+            std::all_of(expression.counterNames().begin(),expression.counterNames().end(),
             [](const string& key){return Research::knownResearchVariable(key);});
     }
     void report() const {
@@ -57,6 +59,12 @@ struct ConfigFormula {
 struct TooltipSegment {
     std::wstring literal;
     ConfigFormula number;
+};
+struct ActionTypeRef {
+    enum class Source { Fixed, Self, Target, Registered };
+    Source source=Source::Fixed;
+    TechnoTypeClass* fixed=nullptr;
+    bool dynamic() const { return source!=Source::Fixed; }
 };
 struct PassiveAction {
     string counter,variable;
@@ -73,6 +81,7 @@ struct PassiveAction {
     string pickupType;
     vector<string> removePickupTypes;
     int pickupRange=0;
+    int revealRange=3;
     std::optional<Research::Rarity> researchRarity;
     vector<string> researchOptions;
     Powerup crateType=randomCrate;
@@ -81,11 +90,14 @@ struct PassiveAction {
     CoordStruct mountOffset{};
     bool transportFire=true;
     vector<string> excludeParentPassives;
-    TechnoTypeClass* unitType=nullptr;
-    vector<TechnoTypeClass*> randomUnitTypes;
+    ActionTypeRef unitType;
+    vector<std::pair<string,string>> typeOverrides;
+    vector<ActionTypeRef> randomUnitTypes;
     vector<int> randomWeights;
     int randomCount=1,randomWeightTotal=0;
-    BuildingTypeClass* buildingType=nullptr;
+    int spawnCount=1;
+    bool joinDeathTeam=false;
+
     TerrainTypeClass* terrainType=nullptr;
     string owner;
     string action, target, passive, weapon, order;
@@ -149,6 +161,7 @@ struct Skill {
     vector<string> linkedPassives;
     vector<string> spawnPassives;
     vector<string> transportPassives;
+    vector<string> occupantPassives;
     bool transportStack=false;
     bool berserk=false, mirage=false, immune=false, mindImmune=false, emp=false, cloakable=false;
     string id, trigger;

@@ -72,9 +72,12 @@ bool emerge(FootClass* child,TechnoClass* parent,CoordStruct at) {
     if(placed) child->ForceMission(Mission::Guard);
     return placed;
 }
-bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullptr) {
+bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullptr,TechnoTypeClass* type=nullptr) {
     if(!alive(parent) || !parent->Owner || !parent->IsOnMap || parent->InLimbo ||
        UnitMount::mounted(parent)) return false;
+    if(!type) type=a.unitType.fixed;
+    if(!existing && (!type || (type->WhatAmI()!=AbstractType::UnitType &&
+        type->WhatAmI()!=AbstractType::InfantryType))) return false;
     bindLoaded();
     Link l;
     if(!placement(parent,a,l)) return false;
@@ -108,7 +111,7 @@ bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullp
             existing->Transporter=nullptr;
         } else if(!existing->Limbo()) return false;
     }
-    l.child=existing?existing:static_cast<FootClass*>(a.unitType->CreateObject(parent->Owner));
+    l.child=existing?existing:static_cast<FootClass*>(type->CreateObject(parent->Owner));
     for(const auto& [id,link]:links) if(link.parentId==l.parentId) l.installation=std::max(l.installation,link.installation);
     ++l.installation;
     if(!l.child) return false;
@@ -192,7 +195,8 @@ bool detach(Link& link) {
     if(!released && wasOnMap && child->InLimbo) emerge(child,parent,position(link));
     return released;
 }
-bool removeAttached(TechnoClass* parent,const PassiveAction& action) {
+bool removeAttached(TechnoClass* parent,const PassiveAction& action,TechnoTypeClass* filter) {
+    if(action.unitType.dynamic() && !filter) return false;
     if(!alive(parent) || links.empty()) return false;
     bindLoaded();
     int removed=0;
@@ -204,7 +208,7 @@ bool removeAttached(TechnoClass* parent,const PassiveAction& action) {
         auto child=link.child;
         if(link.parent!=parent || !alive(child)) continue;
         if(!action.mountSlot.empty() && link.slot!=action.mountSlot) continue;
-        if(action.unitType && child->GetTechnoType()!=action.unitType) continue;
+        if(filter && child->GetTechnoType()!=filter) continue;
         if(action.action=="detachunit") {
             if(detach(link) && ++removed==action.removeMountCount) break;
         } else if(child->InLimbo || child->Limbo()) {

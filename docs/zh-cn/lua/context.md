@@ -12,6 +12,7 @@
 | `ctx.stack` | 当前被动在事件或任务中的有效层数。 |
 | `ctx.event.selfHealth`、`ctx.event.selfMaxHealth` | 事件记录的持有者生命与最大生命。 |
 | `ctx.event.targetHealth`、`ctx.event.targetMaxHealth` | 存在事件对方生命快照时提供。 |
+| `ctx.event.selfType`、`ctx.event.targetType` | 事件记录的持有者及对方类型 ID；无法确定时不提供。单位消失后仍可用于查询类型。 |
 | `ctx.event.selfPoint` | `OnDeath` 记录的死亡地图格。 |
 | `ctx.event.targetPoint` | 支持的开火事件和武器开火脚本记录的目标格，包括点地目标。 |
 | `ctx.point` | 入口提供的位置；主动技能和武器开火脚本可提供目标格。 |

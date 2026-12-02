@@ -13,11 +13,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestConditionFormula,5) {
     if((!loading && frame!=20) || (loading && frame!=30)) return 0;
     auto house=HouseClass::FindByPlayerAt(HouseClass::PlayerAtA);
     auto foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
-    DWORD id=0;if(loading) std::ifstream("condition-formula.id")>>id;
-    UnitClass *u=nullptr,*enemy=nullptr;
+    DWORD id=0,recruitId=0;
+    int savedBalance=0;
+    if(loading) std::ifstream("condition-formula.id")>>id>>savedBalance>>recruitId;
+    UnitClass *u=nullptr,*enemy=nullptr,*savedRecruit=nullptr;
     for(auto unit:UnitClass::Array) {
         if(!u && unit->Owner==house && !_stricmp(unit->Type->ID,"MTNK") && (!id || id==unit->UniqueID)) u=unit;
         if(!enemy && unit->Owner==foe) enemy=unit;
+        if(loading && unit->UniqueID==recruitId) savedRecruit=unit;
     }
     check(u && enemy,"units");
     if(!loading) {
@@ -86,13 +89,27 @@ DEFINE_HOOK(0x55B4EB,SF_TestConditionFormula,5) {
         int before=Research::balance(house->ArrayIndex);
         capture("onkill",recruit,rhino,recruit,rhino,0);
         rhino->UnInit();
-        std::ofstream("condition-formula.id")<<u->UniqueID<<" "<<before;
+        for(auto owner:{house,house,foe}) {
+            auto conscript=spawnUnit(InfantryTypeClass::Find("E2"),owner,recruit->Location);
+            check(conscript!=nullptr,"spawned nearby infantry");
+            conscript->QueueMission(Mission::Sleep,false);
+        }
+        grantToUnit(recruit,PassiveGrant{{"nearbyformula"},-1});
+        tickStates();
+        auto& nearby=nearbySamples.at({recruit->UniqueID,"nearbyformula"});
+        nearby.next=t;
+        tickStates();
+        check(nearby.count==2 && std::abs(recruit->FirepowerMultiplier-1.10)<0.0001 &&
+              std::abs(recruit->ArmorMultiplier-1.10)<0.0001,"nearby formulas share the filtered count");
+        std::ofstream("condition-formula.id")<<u->UniqueID<<" "<<before<<" "<<recruit->UniqueID;
         check(ScenarioClass::SaveGame("Saved Games\\ConditionFormula.sav",L"Condition Formula"),"saved");
     } else {
-        int before=0;std::ifstream("condition-formula.id")>>id>>before;
         dispatch();
-        check(Research::balance(house->ArrayIndex)==before+17,"removed target type preserved across save");
+        check(Research::balance(house->ArrayIndex)==savedBalance+17,"removed target type preserved across save");
         tickStates();
+        auto nearby=nearbySamples.find({recruitId,"nearbyformula"});
+        check(savedRecruit && nearby!=nearbySamples.end() && nearby->second.count==2 && nearby->second.next==80 &&
+              std::abs(savedRecruit->FirepowerMultiplier-1.10)<0.0001,"nearby count and scan timing survive save");
         check(stateTimers.contains({id,"resetclock"}),"reset timer survives save");
         check(stackCount(id,"stackgate")==5 && u->FirepowerMultiplier==2.0,"stack and condition loaded");
         TerminateProcess(GetCurrentProcess(),0);

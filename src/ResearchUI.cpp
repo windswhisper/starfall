@@ -1,3 +1,4 @@
+#include "../modules/ActSp/PlacementRotations.h"
 #include "ResearchInternal.h"
 #include "ConfigText.h"
 #include "ActiveSkills.h"
@@ -216,21 +217,7 @@ bool decodePng(Gdiplus::Bitmap* bitmap,PngImage& out) {
     for(UINT y=0;y<h;++y) memcpy(out.pixels.data()+static_cast<size_t>(y)*w*4,static_cast<BYTE*>(data.Scan0)+static_cast<ptrdiff_t>(y)*data.Stride,w*4);
     bitmap->UnlockBits(&data);return true;
 }
-bool loadPng(const std::string& name,int resource,PngImage& out) {
-    static ULONG_PTR gdiplusToken=[] { ULONG_PTR token=0; Gdiplus::GdiplusStartupInput input; Gdiplus::GdiplusStartup(&token,&input,nullptr); return token; }();
-    if(!gdiplusToken) return false;
-    const auto path=ResearchAudio::widePath(name);
-    if(!path.empty()) {
-        Gdiplus::Bitmap image(path.c_str(),FALSE);
-        if(decodePng(&image,out)) return true;
-    }
-    if(!resource) return false;
-    HMODULE module=nullptr;
-    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&loadPng),&module)) return false;
-    HRSRC found=FindResourceW(module,MAKEINTRESOURCEW(resource),MAKEINTRESOURCEW(10));
-    if(!found) return false;
-    DWORD bytes=SizeofResource(module,found); HGLOBAL loaded=LoadResource(module,found);
-    const void* source=loaded?LockResource(loaded):nullptr;
+bool decodePngMemory(const void* source,size_t bytes,PngImage& out) {
     if(!source || !bytes) return false;
     HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,bytes); if(!memory) return false;
     void* destination=GlobalLock(memory); if(!destination) { GlobalFree(memory); return false; }
@@ -240,6 +227,27 @@ bool loadPng(const std::string& name,int resource,PngImage& out) {
     bool ok=false;
     { Gdiplus::Bitmap image(stream,FALSE); ok=decodePng(&image,out); }
     stream->Release();return ok;
+}
+bool loadPng(const std::string& name,int resource,PngImage& out) {
+    static ULONG_PTR gdiplusToken=[] { ULONG_PTR token=0; Gdiplus::GdiplusStartupInput input; Gdiplus::GdiplusStartup(&token,&input,nullptr); return token; }();
+    if(!gdiplusToken) return false;
+    const auto path=ResearchAudio::widePath(name);
+    if(!path.empty()) {
+        Gdiplus::Bitmap image(path.c_str(),FALSE);
+        if(decodePng(&image,out)) return true;
+    }
+    if(path.empty() || GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES) {
+        auto packed=Resources::mountedBytes(name,128*1024*1024);
+        if(!packed.empty() && decodePngMemory(packed.data(),packed.size(),out)) return true;
+    }
+    if(!resource) return false;
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&loadPng),&module)) return false;
+    HRSRC found=FindResourceW(module,MAKEINTRESOURCEW(resource),MAKEINTRESOURCEW(10));
+    if(!found) return false;
+    DWORD bytes=SizeofResource(module,found); HGLOBAL loaded=LoadResource(module,found);
+    const void* source=loaded?LockResource(loaded):nullptr;
+    return decodePngMemory(source,bytes,out);
 }
 bool drawPng(const PngImage& image,RectangleStruct rect,int crop,int opacity=255,const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite) {
     if(!surface || surface->GetBytesPerPixel()!=2 || rect.Width<=0 || rect.Height<=0) return false;
@@ -399,6 +407,10 @@ bool blit(const char* name, RectangleStruct rect,int crop=0,std::optional<Resear
     for(const auto& builtin:builtins) {
         if(!_stricmp(name,(std::string(builtin.stem)+".pcx").c_str()) || !_stricmp(name,(std::string(builtin.stem)+".png").c_str())) {
             std::string pngName=std::string(builtin.stem)+".png";
+            if(_stricmp(name,pngName.c_str())) {
+                auto pcx=imageFor(name,0,rarity,false,grayscale);
+                if(!pcx->pixels.empty()) return drawPng(*pcx,rect,crop,opacity,clip,surface);
+            }
             if(!builtin.id) {
                 if(_stricmp(name,pngName.c_str()) && blit(pngName.c_str(),rect,crop,rarity,opacity,clip,surface,grayscale)) return true;
                 break;
@@ -1328,6 +1340,12 @@ struct HUDMouseCapture {
 
 bool windowMouse(HWND window,UINT msg,WPARAM key,LPARAM coordinates) {
     if(!window || window!=Game::hWnd) return false;
+    if(msg==WM_MOUSEWHEEL && Unsorted::TacticalActive && Game::IsActive && !Unsorted::UserInputLocked &&
+       ScenarioClass::Instance && !ScenarioClass::Instance->UserInputLocked && DSurface::Composite) {
+        POINT point{short(LOWORD(coordinates)),short(HIWORD(coordinates))};
+        if(ScreenToClient(window,&point) && inside(DSurface::ViewBounds,{point.x,point.y}) &&
+           PlacementRotations::wheel(GET_WHEEL_DELTA_WPARAM(key))) return true;
+    }
     if(msg==WM_KILLFOCUS || msg==WM_CANCELMODE || (msg==WM_CAPTURECHANGED && hudCapture.buttons && reinterpret_cast<HWND>(coordinates)!=window)) {
         hudCapture.cancel();
         if(msg==WM_KILLFOCUS) hudCapture.orderKeys.fill(false);
@@ -1414,6 +1432,7 @@ DEFINE_HOOK(0x777627, SF_HUDWindowMouse, 8) {
 // All peers grant the upgrade only when the queued command is executed.
 DEFINE_HOOK(0x4C6CC8, SF_ResearchCommand, 5) {
     auto event=R->ESI<EventClass*>();
+    if(PlacementRotations::command(event)) return 0x4C8109;
     if(ActiveHUD::command(event)) return 0x4C8109;
     const bool ticket=event->Type==EventType::SpecialPlace && event->SpecialPlace.ID<=ticketCommandBase && event->SpecialPlace.ID>=ticketCommandBase-SHRT_MAX;
     if(ticket || (event->Type==EventType::SpecialPlace && event->SpecialPlace.ID<=buildingCommandBase && event->SpecialPlace.ID>=buildingCommandBase-SHRT_MAX)) {

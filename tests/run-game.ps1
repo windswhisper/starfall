@@ -72,9 +72,9 @@ if ($Case -in 'conversion','spawn-docks','ground-docks','projectile-blocker','pi
     [IO.File]::WriteAllText((Join-Path $run 'rules_include.ini'),"[#include]`r`n1=rules_triumph.ini`r`n2=SpawnRules.ini`r`n")
 }
 if ($Case -eq 'projectile-script') {
-    Copy-Item -LiteralPath (Join-Path $fixture 'TestFlight.lua') -Destination $run
-    Copy-Item -LiteralPath (Join-Path $root 'examples/ProjectileScript/ReturnWave.lua') -Destination $run
-    Copy-Item -LiteralPath (Join-Path $root 'examples/ProjectileScript/GroundBlastLine.lua') -Destination $run
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'game/mix-assets/expandmd97.mix') -Destination $run
+    Copy-Item -LiteralPath (Join-Path $fixture 'ReturnWave.lua') -Destination $run
+    Copy-Item -LiteralPath (Join-Path $fixture 'GroundBlastLine.lua') -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'Trail.ini') -Destination $run
     [IO.File]::WriteAllLines((Join-Path $run 'art_include.ini'),@('[#include]','1=art_triumph.ini','2=Trail.ini'))
 }
@@ -132,6 +132,10 @@ if ($Case -like 'hex-*') {
         [IO.File]::WriteAllText($include,"[#include]`r`n1=${kind}_triumph.ini`r`n2=HexBrawl.$kind.ini`r`n")
     }
 }
+if ($Case -eq 'mix-assets') {
+    Copy-Item -LiteralPath (Join-Path $fixture 'expandmd97.mix') -Destination $run
+    Copy-Item -LiteralPath (Join-Path $fixture 'sfshadow.lua') -Destination $run
+}
 if ($Case -eq 'hex-icons') {
     Get-ChildItem -LiteralPath (Join-Path $hexRoot 'HexBrawlIconsPCX') -Filter '*.pcx' | Copy-Item -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'hx-test.pcx') -Destination (Join-Path $run 'hx-test.pcx')
@@ -161,6 +165,8 @@ if ($Case -eq 'hex-icons') {
     $extra=[IO.File]::ReadAllText((Join-Path $fixture 'Probe.ini'))
     [IO.File]::WriteAllText((Join-Path $run 'Starfall.ini'),$extra)
     Copy-Item -LiteralPath (Join-Path $fixture 'OrderProbe.lua') -Destination $run
+} elseif ($Case -eq 'fortress-fusion') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'maps/SF_FortressFusion.lua') -Destination $run
 } elseif ($Case -eq 'example-starters') {
     $configs=foreach ($exampleName in 'Passive','Research','WeaponScript') {
         [IO.File]::ReadAllText((Join-Path $root "examples/$exampleName/Starfall.ini"))
@@ -212,7 +218,7 @@ if ($Case -eq 'hex-icons') {
 } else {
     Copy-Item -LiteralPath (Join-Path $fixture 'Starfall.ini') -Destination $run
 }
-if ($Case -in 'taunt','chrono-teleport','force-move','vehicle-jump','passenger-ejection','building-upgrade','spawn-building','building-transform','unit-mount','weapon-script','map-lua','reward-text-map','research-grant','research-unit-results','ground-pickups','passenger-consume') {
+if ($Case -in 'taunt','chrono-teleport','force-move','vehicle-jump','passenger-ejection','building-upgrade','building-interactions','spawn-building','building-transform','unit-mount','weapon-script','map-lua','reward-text-map','research-grant','research-unit-results','ground-pickups','passenger-consume') {
     $scripts=Get-Item -LiteralPath $run
     Get-ChildItem -LiteralPath $fixture -Filter '*.lua' | Copy-Item -Destination $scripts.FullName
 }
@@ -257,7 +263,8 @@ if ($Case -eq 'weapon-script') {
 if ($Case -eq 'before-fire') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[120mm]`r`nBurst=3`r`n")
 }
-if ($Case -in 'spawn-passives','cloakable','actsp','taunt-team','building-interactions') {
+if ($Case -in 'spawn-passives','cloakable','actsp','taunt-team','building-interactions','registered-type-actions','turret-arc') {
+    if($Case -eq 'registered-type-actions') {Copy-Item -LiteralPath (Join-Path $fixture 'Equip.lua') -Destination $run}
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n"+[IO.File]::ReadAllText((Join-Path $fixture 'SpawnRules.ini')))
 }
 New-Item -ItemType Directory (Join-Path $run 'Saved Games') | Out-Null
@@ -302,6 +309,9 @@ foreach ($phase in $phases) {
     $modules+=@($extensions | Where-Object { Test-Path -LiteralPath (Join-Path $run $_) -PathType Leaf })
     $imports=($modules | ForEach-Object { '-i='+$_ }) -join ' '
     $gameArgs=if ($StandaloneSpawner -or $SpawnerOverride) {'-SPAWN -LOG -CD'} else {'-SPAWN -LOG -CD -WIN'}
+    if ($Case -like 'hex-*' -and (Select-String -LiteralPath (Join-Path $run 'HexBrawl.rules.ini') -Pattern '^\s*\$Inherits\s*=' -Quiet)) {
+        $gameArgs+=' -Inheritance'
+    }
     $arguments='gamemd.exe '+$imports+' --args="'+$gameArgs+'" --nodetach'
     Write-Host "$Case/$phase module order: $($modules -join ' -> ')"
     & (Join-Path $PSScriptRoot 'check-hook-ranges.ps1') -Primary (Join-Path $run 'Starfall.dll') -Extensions @($modules | Select-Object -Skip 1 | ForEach-Object { Join-Path $run $_ })

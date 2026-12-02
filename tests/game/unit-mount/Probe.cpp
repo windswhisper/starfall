@@ -38,7 +38,7 @@ struct GroundFireCheck {
         check(Mount::create(parent,installer),"install test gun for native fire");
         gun=UnitMount::links.rbegin()->second.child;
         installer.mountSlot="rider";installer.mountOffset={-72,0,96};
-        installer.unitType=InfantryTypeClass::Find("INIT");
+        installer.unitType.fixed=InfantryTypeClass::Find("INIT");
         check(Mount::create(parent,installer),"install Initiate on Lasher");
         initiate=UnitMount::links.rbegin()->second.child;
         ground=MapClass::Instance.GetCellAt(CellStruct{76,74});
@@ -63,6 +63,42 @@ struct GroundFireCheck {
         if(frame>=450) check(false,"mounted gun fires before timeout");
     }
 };
+void checkTargetTypeActions(HouseClass* owner) {
+    auto parent=make("MTNK",owner,{50,73});
+    auto model=make("E1",owner,{54,74});
+    const auto modelId=model->UniqueID;
+    auto event=eventSnapshot("onkill",parent,model,parent,model,30);
+    check(consumeTarget(model),"remove the original type source");
+
+    Skill results{};
+    results.id="targettypeactions";results.trigger="onkill";
+    ScriptFields spawnFields{{"action","spawnunit"},{"action.unittype","Target"}};
+    ScriptFields attachFields{{"action","attachunit"},{"action.unittype","Target"},{"action.slot","Left"}};
+    check(readAction(results,results.id,&spawnFields) && readAction(results,results.id,&attachFields),
+        "target type actions parse");
+    const auto& spawn=results.actions[0];
+    const auto& attach=results.actions[1];
+    Objects objects{{parent->UniqueID,parent}};
+    auto invalid=event;
+    invalid.targetType=nullptr;
+    check(!apply(spawn,invalid,parent,objects,0) && !apply(attach,invalid,parent,objects,0),
+        "actions skip events without a target type");
+    invalid.targetType=BuildingTypeClass::Find("GAWEAP");
+    check(!apply(spawn,invalid,parent,objects,0) && !apply(attach,invalid,parent,objects,0),
+        "actions reject building target types");
+    check(apply(spawn,event,parent,objects,0) && event.spawned.size()==1,"spawn resolves the event type");
+    auto spawned=objects.at(event.spawned.front());
+    check(spawned->GetTechnoType()==event.targetType && spawned->UniqueID!=modelId,
+        "spawn copies the type of a removed target");
+    const auto before=UnitMount::links.size();
+    check(apply(attach,event,parent,objects,0,parent->UniqueID) && UnitMount::links.size()==before+1,
+        "attach resolves the event type independently of the parent");
+    auto& link=UnitMount::links.rbegin()->second;
+    check(link.parent==parent && link.child->GetTechnoType()==event.targetType && link.child->UniqueID!=modelId,
+        "attach creates a new child of the removed target type");
+    check(consumeTarget(spawned) && consumeTarget(parent),"retire target type fixtures");
+    Mount::tick();
+}
 void checkDismantling(HouseClass* owner,const PassiveAction& installer) {
     auto parent=make("MTNK",owner,{48,70});
     auto& links=UnitMount::links;
@@ -81,7 +117,7 @@ void checkDismantling(HouseClass* owner,const PassiveAction& installer) {
 
     auto loose=installer;loose.mountSlot.clear();
     check(Mount::create(parent,loose),"install free vehicle");
-    loose.unitType=InfantryTypeClass::Find("E1");
+    loose.unitType.fixed=InfantryTypeClass::Find("E1");
     check(Mount::create(parent,loose),"install first free infantry");
     auto older=links.rbegin()->first;
     check(Mount::create(parent,loose),"install second free infantry");
@@ -224,6 +260,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         check(child->Health<hp,"damage resumes when both immunities end");
         check(!HouseClass::CurrentPlayer->Defeated,"live owner");
         checkDismantling(owner,a);
+        checkTargetTypeActions(owner);
         auto plane=make("ORCA",owner,{60,62});
         for(int i=0;i<4;++i) check(Mount::create(plane,a),"aircraft slot");
         check(!Mount::create(plane,a),"four slots and full rejection");

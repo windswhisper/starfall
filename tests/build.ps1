@@ -49,7 +49,7 @@ try {
     Build-Part resources '' $assets @((Join-Path $shared 'research.res'))
     if(!$Unit -or 'ActionArgumentsTest' -in $names) {
         Build-Part modules '' ($commonSource+$headers) @((Join-Path $shared 'modules.lib'))
-        if(!$Unit -and $Case -eq 'hex-icons') {Build-Part core '' ($source+$headers+$lua) @((Join-Path $shared 'Starfall.obj'))}
+        if(!$Unit -and $Case -in 'hex-icons','mix-assets') {Build-Part core '' ($source+$headers+$lua) @((Join-Path $shared 'Starfall.obj'))}
         else {Build-Part ui '' ($commonSource+$headers+@((Join-Path $script:RepoRoot 'src/ResearchUI.cpp'))) @((Join-Path $shared 'ResearchUI.obj'))}
     }
     foreach($name in $names) {

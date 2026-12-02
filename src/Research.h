@@ -1,5 +1,6 @@
 #pragma once
 #include "HealthFormula.h"
+#include "TechnoIdentity.h"
 #include <algorithm>
 #include <array>
 #include <map>
@@ -18,7 +19,7 @@ inline bool isTargetCategory(std::string_view value) {
 }
 inline bool matchesTarget(const std::vector<std::string>& targets,std::string_view type,std::string_view kind,bool groundVehicle=false) {
     for(const auto& target:targets) {
-        if(target=="*" || target==type) return true;
+        if(target=="*" || TechnoIdentity::matches(type,target)) return true;
         if(target=="@groundvehicle" && kind=="vehicle" && groundVehicle) return true;
         if(isTargetCategory(target) && std::string_view(target).substr(1)==kind) return true;
     }

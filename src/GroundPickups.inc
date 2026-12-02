@@ -91,6 +91,8 @@ void collectPickups() {
             auto event=eventSnapshot("onpickup",collector,collector,collector,collector,0);
             event.snapshot={it->second.type};
             event.hasImpact=true;event.impact=cell->GetCoordsWithBridge();
+            if(type->second.pickupAnim) playSkillAnim(type->second.pickupAnim,nullptr,event.impact,collector->Owner);
+            if(!type->second.pickupSound.empty()) playActionSound(type->second.pickupSound,event.impact);
             pending.push_back(std::move(event));
         }
         if(cell) cell->MarkForRedraw();

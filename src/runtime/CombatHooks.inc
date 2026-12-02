@@ -36,7 +36,7 @@ DEFINE_HOOK(0x4235D3,SF_PassiveTintBuildingAnim,6) {
 DEFINE_HOOK(0x466507,SF_ProjectileLaunchScale,6) {
     auto bullet=R->ECX<BulletClass*>();
     if(auto owner=bullet->Owner) {
-        if(owner->Owner && (ActionSequence::warheadScripts.contains(bullet->WH) || ProjectileShield::configured || Piercing::enabled(bullet->Type) ||
+        if(owner->Owner && ((ActSp::Decoys::enabled() && bullet->IsHoming()) || ActionSequence::warheadScripts.contains(bullet->WH) || ProjectileShield::configured || Piercing::enabled(bullet->Type) ||
            (bullet->Type->Inviso?EntityWalls::hasInvisoBlockers():EntityWalls::hasProjectileBlockers())))
             passiveBulletOwners[bullet->UniqueID]=owner->Owner->ArrayIndex;
         auto fixed=projectileBase.find(owner->UniqueID);
@@ -177,7 +177,7 @@ DEFINE_HOOK(0x46A290,SF_ImpactLeave,5) {
     finishWarheadScript(frame);
     return 0;
 }
-DEFINE_HOOK(0x4665E9,SF_BulletDestroyed,10) {auto id=R->ESI<BulletClass*>()->UniqueID;Piercing::forget(id);ProjectileScript::forget(id);VisualScale::projectiles.erase(id);passiveBullets.erase(id);passiveBulletOwners.erase(id);return 0;}
+DEFINE_HOOK(0x4665E9,SF_BulletDestroyed,10) {auto id=R->ESI<BulletClass*>()->UniqueID;ActSp::Decoys::forgetBullet(R->ESI<BulletClass*>());Piercing::forget(id);ProjectileScript::forget(id);VisualScale::projectiles.erase(id);passiveBullets.erase(id);passiveBulletOwners.erase(id);return 0;}
 void queueDeath(TechnoClass* victim,TechnoClass* killer) {
     vector<string> deathSkills;
     if(victim && interested(victim,"ondeath",&deathSkills) && reportedDeaths.insert(victim->UniqueID).second) {
@@ -282,8 +282,15 @@ DEFINE_HOOK(0x4527BC,SF_BuildingMountEnd,7) {
 // For a conventional primary/secondary loadout, select the remaining weapon.
 // Native fire checks still enforce range, ammunition and targeting restrictions.
 DEFINE_HOOK(0x6F3330,SF_SelectEnabledSlot,5) {
-    if(weaponRules.empty()) return 0;
+    if(weaponRules.empty() && !ActSp::Decoys::enabled()) return 0;
     auto unit=R->ECX<TechnoClass*>();
+    if(ActSp::Decoys::enabled()) {
+        auto type=unit->GetTechnoType();
+        if(!type->Gunner && !type->IsGattling && type->WeaponCount<=2 && !type->HasMultipleTurrets()) {
+            auto mount=unit->GetWeapon(1);
+            if(mount && ActSp::Decoys::isLauncher(mount->WeaponType)) {R->EAX(0);return 0x6F3813;}
+        }
+    }
     auto it=weaponRules.find(unit->UniqueID);
     if(it==weaponRules.end() || it->second[0].disabled==it->second[1].disabled) return 0;
     auto type=unit->GetTechnoType();
@@ -294,6 +301,13 @@ DEFINE_HOOK(0x6F3330,SF_SelectEnabledSlot,5) {
     R->EAX(other);return 0x6F3813;
 }
 DEFINE_HOOK(0x6FC0B0,SF_DisabledSlotCheck,8) {
+    if(ActSp::Decoys::enabled() && R->Stack<int>(8)==1) {
+        auto mount=R->ECX<TechnoClass*>()->GetWeapon(1);
+        if(mount && ActSp::Decoys::isLauncher(mount->WeaponType)) {R->EAX(int(FireError::ILLEGAL));return 0x6FC876;}
+    }
+    if(ActSp::TurretArc::outside(R->ECX<TechnoClass*>(),R->Stack<AbstractClass*>(4))) {
+        R->EAX(static_cast<int>(FireError::REARM));return 0x6FC876;
+    }
     if((ForceMove::locked(R->ECX<TechnoClass*>()) || empLocked(R->ECX<TechnoClass*>()))) {R->EAX(static_cast<int>(FireError::BUSY));return 0x6FC876;}
     if(!weaponRules.empty()) {
         auto rule=slotRule(R->ECX<TechnoClass*>()->UniqueID,R->Stack<int>(8));
@@ -324,7 +338,8 @@ DEFINE_HOOK(0x6B75BC,SF_SpawnMissileFired,6) {
 DEFINE_HOOK(0x6FDD7D,SF_StartFiring,5) {
     auto u=R->ESI<TechnoClass*>(); auto key=R->EBP();shots.erase(key);
     int slot=R->Base<int>(12);
-    if(ForceMove::locked(u) || empLocked(u)) return 0x6FDE03;
+    if(ActSp::Decoys::isLauncher(R->EBX<WeaponTypeClass*>())) return 0x6FDE03;
+    if(ActSp::TurretArc::outside(u,R->Base<AbstractClass*>(8)) || ForceMove::locked(u) || empLocked(u)) return 0x6FDE03;
     if(!UnitMount::links.empty()) {
         auto it=UnitMount::links.find(u->UniqueID);
         if(it!=UnitMount::links.end() && (it->second.holdWhileMoving || it->second.interruptedFrame==Unsorted::CurrentFrame))

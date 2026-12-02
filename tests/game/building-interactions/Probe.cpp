@@ -30,6 +30,35 @@ BuildingClass* findReactor() {
     return nullptr;
 }
 
+void checkReplica(bool buy=false) {
+    auto original=UnitTypeClass::Find("HTNK");
+    int replicas=0;
+    for(auto unit:UnitClass::Array) if(!_strnicmp(unit->Type->ID,"SFRV",4)) {
+        ++replicas;
+        auto copy=unit->Type;
+        check(UnitTypeClass::Find(copy->ID)==copy && copy!=original && copy->Strength==50 && unit->Health==50 &&
+            copy->Weapon[0].WeaponType==WeaponTypeClass::Find("120mm") && copy->Cost==original->Cost &&
+            copy->Locomotor==original->Locomotor && original->Strength!=50 &&
+            original->Weapon[0].WeaponType==WeaponTypeClass::Find("105mm") && copy->EliteWeapon[0].WeaponType==copy->Weapon[0].WeaponType,"registered replica stats");
+        check(unit->Owner==HouseClass::CurrentPlayer && !Research::Detail::hasProductionLicense(unit->Owner,copy),"sample without license");
+        check(copy->MainVoxel.VXL && copy->MainVoxel.HVA && copy->GetCameo(),"replica model and sidebar icon");
+        check(unit->Owner->CanBuild(copy,false,false)!=CanBuildResult::Buildable,"replica gated before permit");
+        if(buy) {
+            auto grinder=BuildingTypeClass::Find("YAGRND");
+            for(auto b:BuildingClass::Array) if(b->Type==grinder && b->Owner==unit->Owner) {
+                Event event{};event.owner=unit->Owner->ArrayIndex;event.holder=b->UniqueID;event.registeredType=copy->ID;
+                PassiveAction grant;grant.action="grantproductionlicense";grant.target="self";grant.owner="self";
+                grant.unitType.source=ActionTypeRef::Source::Registered;
+                Objects objects;objects.emplace(b->UniqueID,b);
+                check(apply(grant,event,b,objects,0),"permit for the registered type");
+                break;
+            }
+            check(unit->Owner->CanBuild(copy,false,false)==CanBuildResult::Buildable,"registered replica accepted for factory production");
+        }
+        check(TypeRecipes::derive(original,{{"Strength","50"},{"Primary","120mm"}})==copy,"recipe reused");
+    }
+    check(replicas==1,"one registered replica");
+}
 std::array<unsigned,std::size(ids)> totals() {
     std::array<unsigned,std::size(ids)> result{};
     for(const auto& [unit,skills]:triggerTotals)
@@ -53,6 +82,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingInteractions,5) {
         auto power=place("GAPOWR",foe,89,65);
         auto target=place("NAHAND",foe,81,65);
         auto grinder=place("YAGRND",own,60,91);
+        place("GAWEAP",own,82,91);
+        check(own->CanBuild(TechnoTypeClass::Find("HTNK"),false,false)!=CanBuildResult::Buildable,
+            "recycled type locked before grinding");
         auto reactor=static_cast<BuildingClass*>(place("YAPOWR",own,73,91));
         reactor->BeginMode(BStateType::Idle);
         reactor->Place(false);
@@ -102,7 +134,37 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingInteractions,5) {
             for(auto u:InfantryClass::Array) if(u->Transporter && u->Type==InfantryTypeClass::Find("ENGINEER"))
                 healed=u->Health==26;
             check(healed,"entrant healed inside transport");
+            refreshOccupantGrants();tickStates();
+            for(const auto* type:{"FV","NABNKR","NATBNK","YAPOWR"}) {
+                bool provided=false;
+                for(auto host:BuildingClass::Array) if(!_stricmp(host->Type->ID,type))
+                    visitDirectOccupants(host,[&](TechnoClass* occupant) {
+                        provided|=linkedPassive(occupant->UniqueID,"interiorfirerate");
+                    });
+                for(auto host:UnitClass::Array) if(!_stricmp(host->Type->ID,type))
+                    visitDirectOccupants(host,[&](TechnoClass* occupant) {
+                        provided|=linkedPassive(occupant->UniqueID,"interiorfirerate");
+                    });
+                check(provided,type);
+            }
+            check(true,"interior grants reach transport garrison bunker and reactor");
+            UnitHealth::heal(reactor,1);refreshOccupantGrants();tickStates();
+            visitDirectOccupants(reactor,[&](TechnoClass* occupant) {
+                check(!occupantPassive(occupant->UniqueID,"interiorrelay") &&
+                    !fireRateState.contains(occupant->UniqueID),"inactive host withdraws interior grant");
+            });
+            UnitHealth::heal(reactor,UnitHealth::read(reactor).maximum);refreshOccupantGrants();tickStates();
+            checkReplica();
             check(true,"all interactions counted once");
+            auto foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
+            auto type=TechnoTypeClass::Find("HTNK");
+            check(Research::Detail::hasProductionLicense(owner,type) &&
+                !Research::Detail::hasProductionLicense(foe,type) &&
+                owner->CanBuild(type,false,false)==CanBuildResult::Buildable,
+                "recycled type licensed only for grinder owner");
+            auto purifier=TechnoTypeClass::Find("GAOREP");
+            check(Research::Detail::hasProductionLicense(foe,purifier) &&
+                !Research::Detail::hasProductionLicense(owner,purifier),"entry grants configured building license to player slot");
             check(ScenarioClass::SaveGame("Saved Games\\Interactions.sav",L"Building interactions"),"saved");
             TerminateProcess(GetCurrentProcess(),0);
         } else if(frame>=720) {
@@ -123,17 +185,36 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingInteractions,5) {
         }
     } else if(load) {
         static int first=frame;
+        static std::set<DWORD> loadedOccupants;
         if(frame==first+20) {
+            checkReplica(true);
             auto reactor=findReactor();
             check(reactor && reactor->Passengers.NumPassengers==3 && buildingPower.contains(reactor->UniqueID),
                 "occupied reactor and power restored");
             check(totals()==expected,"load preserves counts without replay");
+            refreshOccupantGrants();tickStates();
+            visitDirectOccupants(reactor,[&](TechnoClass* occupant) {
+                loadedOccupants.insert(occupant->UniqueID);
+                check(occupantPassive(occupant->UniqueID,"interiorrelay") &&
+                    fireRateState.contains(occupant->UniqueID),"interior grant rebuilt after load");
+            });
+            check(Research::Detail::hasProductionLicense(reactor->Owner,TechnoTypeClass::Find("HTNK")),
+                "recycled type license survives load");
+            auto foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
+            check(Research::Detail::hasProductionLicense(foe,TechnoTypeClass::Find("GAOREP")),
+                "configured building license survives load");
             reactor->ForceMission(Mission::Unload);
         }
         if(frame>first+20) {
             auto reactor=findReactor();
             if(reactor && reactor->Passengers.NumPassengers<3 && !buildingPower.contains(reactor->UniqueID)) {
                 check(totals()==expected,"unloading clears power bonus without entry rewards");
+                auto released=loadedOccupants;
+                visitDirectOccupants(reactor,[&](TechnoClass* occupant) {released.erase(occupant->UniqueID);});
+                refreshOccupantGrants();tickStates();
+                check(!released.empty() && std::none_of(released.begin(),released.end(),[](DWORD id){
+                    return occupantPassive(id,"interiorrelay") || fireRateState.contains(id);
+                }),"released occupants lose only the interior grant");
                 TerminateProcess(GetCurrentProcess(),0);
             }
             if(frame>=first+400) check(false,"reactor unload");

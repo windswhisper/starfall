@@ -2,6 +2,26 @@
 
 [Manual home](../manual.md)
 
+## Vehicle turret models
+
+Set these keys on a single-turret VXL vehicle in `rulesmd.ini` or the map. Each basename selects both its `.vxl` and its matching `.hva` from the game files or MIX archives. The body keeps its own art.
+
+```ini
+[HTNK]
+Turret=yes
+TurretModel=GTNKTUR
+BarrelModel=none
+```
+
+| Key | Meaning |
+| --- | --- |
+| `TurretModel` | Replacement turret basename without an extension. Omitted or empty uses the native turret. |
+| `BarrelModel` | Replacement barrel basename. Omitted or empty uses the native barrel. Use `none` when the turret includes the barrel or should have no separate barrel. |
+
+The vehicle supplies facing, turret placement, barrel elevation, recoil and the animation frame. A static single-frame HVA works for a rotating turret. Each HVA must match its VXL's sections. If either configured part fails to load, both parts revert to the vehicle's original art and `Starfall.log` names the failed resource. Gunner/IFV, gattling, charge turrets, multiple-turret and alternate no-spawn art use their native models. For muzzle alignment, adjust the existing weapon FLH in the vehicle's art.
+
+Lua recipes accept the same keys. For example, `ctx:registerType("HTNK", {TurretModel="GTNKTUR", BarrelModel="none"})` creates or reuses a Rhino variant with the Grizzly turret. Models are chosen per type and restored after loading a save.
+
 ## Unit labels
 
 Set `TipsLabel` on an infantry, vehicle, aircraft or building type in `rulesmd.ini`. A map can override the label in the same type section. Each visible instance displays the text above its health bar, even when unselected. The label has a blue-black background and light lettering. Leave it empty or omit it to hide the label.
