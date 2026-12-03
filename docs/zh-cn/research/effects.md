@@ -12,9 +12,9 @@ Effect=GrantPassive
 ; 向符合条件的现有及后续己方单位授予被动。
 ; 单位实际持有的科研被动随存档恢复。被动消耗后，再次获得同一科研可重新授予。
 
-Passive=(被动 ID)
-; 指定已注册的被动。
-; 必填。
+Passive=(一个或多个已注册的被动 ID)
+; 必填，用英文逗号分隔，例如 Passive=FieldRepair,ArmorBoost。
+; 所列被动共用 TargetTypes；同一 ID 在列表中只授予一次。
 
 TargetTypes=(类型 ID 或分类列表)
 ; 可填具体类型、*、@Infantry、@Vehicle、@GroundVehicle、@Aircraft、@Building。

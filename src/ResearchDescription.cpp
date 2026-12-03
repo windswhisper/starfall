@@ -113,6 +113,7 @@ static std::wstring formatDetail(const Research::Option& option,int house) {
     text.append(option.detail,pos);
     return text;
 }
+static std::wstring describePassive(const std::string& id,const std::wstring& custom,wchar_t (&conditions)[96]);
 static std::wstring describeResearchEffect(const Research::Option& o,const std::wstring& custom,wchar_t (&conditions)[96]) {
     using Research::Effect;
     if(o.effect!=Effect::Passive) {
@@ -135,7 +136,19 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
         replaceNumber(detail,L"{credits}",o.credits);
         return detail;
     }
-    const auto* existing=findSkill(o.passive);
+    if(o.passives.size()==1) return describePassive(o.passives.front(),custom,conditions);
+    swprintf_s(conditions,L"授予 %zu 项被动",o.passives.size());
+    if(!custom.empty()) return custom;
+    std::wstring result;
+    for(const auto& id:o.passives) {
+        wchar_t requirement[96]{};
+        if(!result.empty()) result+=L'\n';
+        result+=displayText(id)+L"："+describePassive(id,{},requirement)+L"（"+requirement+L"）";
+    }
+    return result;
+}
+static std::wstring describePassive(const std::string& id,const std::wstring& custom,wchar_t (&conditions)[96]) {
+    const auto* existing=findSkill(id);
     if(!existing) {
         swprintf_s(conditions,L"原被动配置不可用");
         return custom.empty()?L"已研究项目的被动配置不存在":custom;
@@ -219,7 +232,14 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
 
 std::wstring Research::bondRewardText(const StageEffect& e) {
     switch(e.effect) {
-        case Effect::Passive: return L"赋予被动 "+displayText(e.passive);
+        case Effect::Passive: {
+            std::wstring ids;
+            for(const auto& id:e.passives) {
+                if(!ids.empty()) ids+=L"、";
+                ids+=displayText(id);
+            }
+            return L"赋予被动 "+ids;
+        }
         case Effect::SuperWeapon: return L"获得一次超级武器 "+displayText(e.superWeapon);
         case Effect::Technology: return L"解锁 "+displayText(e.technology);
         case Effect::ConvertInfantry: case Effect::ConvertVehicle: return displayText(e.from)+L" 转换为 "+displayText(e.to);
@@ -241,7 +261,7 @@ std::wstring Research::describe(int option,int house) {
     if(!custom.empty()) return custom;
     std::wstring result;
     for(const auto& effect:o.effects) {
-        Option part;part.effect=effect.effect;part.passive=effect.passive;part.types=effect.types;
+        Option part;part.effect=effect.effect;part.passives=effect.passives;part.types=effect.types;
         part.superWeapon=effect.superWeapon;part.limitDelta=effect.limitDelta;
         part.cost=effect.cost;part.reward=effect.reward;part.credits=effect.credits;part.technology=effect.technology;part.from=effect.from;part.to=effect.to;
         wchar_t requirement[96]{};

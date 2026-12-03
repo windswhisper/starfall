@@ -51,7 +51,8 @@ struct ProjectReward {
 };
 struct EffectSpec {
     Effect effect=Effect::Invalid;
-    std::string passive,technology,from,to;
+    std::vector<std::string> passives;
+    std::string technology,from,to;
     std::vector<std::string> types;
     int credits=0;
     CostChange cost;
@@ -71,7 +72,9 @@ struct DetailFormula {
     HealthFormula expression;
 };
 struct Option {
-    std::string id, passive, icon;
+    std::string id;
+    std::vector<std::string> passives;
+    std::string icon;
     std::vector<std::string> types;
     std::wstring name, summary, detail;
     std::vector<std::string> countries, prerequisites, excludes, replaces;

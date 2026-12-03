@@ -50,6 +50,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchGrant,5) {
             !skills.contains("badrarity") && !skills.contains("badrarityfield"),"random research configuration validated");
         // Apply the boost to the actual target type supplied by the base map.
         auto& boost=Research::options[7];boost.types={lower(target->GetTechnoType()->ID)};
+        const auto detail=Research::describe(7,v);
+        check(!Research::available(13) && detail.find(L"rewardboost")!=std::wstring::npos &&
+            detail.find(L"basearmor")!=std::wstring::npos,"all listed passives validated and described");
         WritePrivateProfileStringA("EpicBoost","TargetTypes",target->GetTechnoType()->ID,configPath);
         Research::points[h]=100;
         auto board=Research::offers(h,house->Type->ID);
@@ -63,7 +66,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchGrant,5) {
         int notices=0;for(const auto& text:MessageListClass::Instance.MessageBuffers) if(notice==text) ++notices;
         check(notices==1,"random research announced once");
         grantToUnit(unit,PassiveGrant{{"epicreward","scriptreward","choicereward"},-1});killEvent(unit,target);
-        check(Research::owns(v,"epicboost") && ownsPassive(target,"rewardboost") &&
+        check(Research::owns(v,"epicboost") && ownsPassive(target,"rewardboost") && ownsPassive(target,"basearmor") &&
             std::abs(target->FirepowerMultiplier-1.25)<0.0001,"target owner receives live research passive");
         check(Research::owns(v,"insanea") && scriptTimers.state.at({unit->UniqueID,"scriptreward","checked"}).integer==1,
             "Lua exact rarity ignores ordinary zero weights and rejects duplicates");
@@ -108,7 +111,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchGrant,5) {
             !ownsPassive(unit,"basearmor") && ownsPassive(unit,"rewardboost") && Research::owns(v,"epicboost") &&
             Research::owns(v,"insanea") && Research::unlocked[h].size()==1 && Research::unlocked[v].size()==2 &&
             Research::completedRounds.empty() && Research::balance(h)==100 && Research::slotUsed(h,0),"free research and round zero survive load");
-        check(ownsPassive(target,"rewardboost") && std::abs(target->FirepowerMultiplier-1.25)<0.0001,"research passive survives load");
+        check(ownsPassive(target,"rewardboost") && ownsPassive(target,"basearmor") &&
+            std::abs(target->FirepowerMultiplier-1.25)<0.0001,"research passive survives load");
         auto tickets=Research::pendingFreeRewards(v);
         if(Research::freeOptions(tickets[0],v).size()!=1) std::swap(tickets[0],tickets[1]);
         auto scoped=Research::freeOptions(tickets[0],v),open=Research::freeOptions(tickets[1],v);

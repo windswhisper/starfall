@@ -15,7 +15,7 @@ extern std::array<std::optional<std::array<int,3>>,rarityCount> rarityColors;
 using ResearchWarning=std::function<void(const std::string&,const char*,const std::string&)>;
 using EffectWarning=std::function<void(const char*,const std::string&)>;
 inline EffectSpec singleEffect(const Option& o) {
-    return {o.effect,o.passive,o.technology,o.from,o.to,o.types,o.credits,o.cost,o.reward,o.superWeapon,o.limitDelta,o.actions};
+    return {o.effect,o.passives,o.technology,o.from,o.to,o.types,o.credits,o.cost,o.reward,o.superWeapon,o.limitDelta,o.actions};
 }
 inline bool hasUnitActions(const Option& o) {
     return o.effectList?std::any_of(o.effects.begin(),o.effects.end(),[](const auto& e){return e.effect==Effect::ExecuteActions;}):

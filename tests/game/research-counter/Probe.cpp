@@ -96,7 +96,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
         check(get("fieldlogistics") && get("fieldlogistics") && house->Available_Money()==originalMoney+120 &&
             heavy->GetActualCost(house)==static_cast<int>(std::round(originalPrice*.80)),"repeat grants pay twice and stack price");
         auto fresh=static_cast<FootClass*>(place("MTNK",house));tickStates();
-        check(unitStacks(fresh,"fieldlogisticsbonus")==2 && std::abs(fresh->SpeedMultiplier-1.2)<0.00001 &&
+        check(unitStacks(fresh,"fieldlogisticsbonus")==2 && unitStacks(fresh,"logisticsrepair")==2 &&
+            !ownsPassive(victim,"logisticsrepair") && std::abs(fresh->SpeedMultiplier-1.2)<0.00001 &&
             eventSnapshot("onkill",fresh,victim,fresh,victim,0).stackSnapshot["fieldlogisticsbonus"]==2 &&
             unitStacks(victim,"fieldlogisticsbonus")==0,"repeat passive stacks reach reinforcements and event snapshots");
         check(skills.contains("advancewave") && !skills.contains("missingwave") &&
@@ -140,7 +141,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
         check(apply(local.actions.front(),noOwner,nullptr,live,0) && Research::describe(14,f)==L"Personal 0" &&
             Research::describe(14,h)==L"Personal 1","zero assignment uses event house without a unit");
         check(Research::acquisitionCount(h,"fieldlogistics")==2 && unitStacks(tanks[0],"fieldlogisticsbonus")==2 &&
-            get("fieldlogistics") && unitStacks(tanks[0],"fieldlogisticsbonus")==3,"repeat stacks survive save and advance again");
+            unitStacks(tanks[0],"logisticsrepair")==2 && get("fieldlogistics") &&
+            unitStacks(tanks[0],"fieldlogisticsbonus")==3 && unitStacks(tanks[0],"logisticsrepair")==3,"repeat stacks survive save and advance again");
         check(Research::counter(h,key)==100 && Research::counter(f,reserve)==7 &&
             !Research::counter(h,reserve) && !Research::counter(f,key),"progress preserved per project variable and player");
         grantToUnit(tanks[0],PassiveGrant{{"spendcounter"},-1});

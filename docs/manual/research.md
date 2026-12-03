@@ -272,12 +272,13 @@ Each effect section below lists its fields, accepted values, and behavior.
 ```ini
 [ResearchProjectID or EffectSectionID]
 Effect=GrantPassive
-; Grants the registered passive to eligible current and future units.
+; Grants all listed passives to eligible current and future units.
 ; Each unit retains its grants across saves. Acquiring the project again grants a consumed passive again.
 
-Passive=(registered passive ID)
-; Selects the passive to grant.
-; Required
+Passive=(one or more registered passive IDs)
+; Required. Separate IDs with commas, e.g. Passive=FieldRepair,ArmorBoost.
+; Each distinct ID is granted once per acquisition to the same TargetTypes.
+; An unknown or disabled passive invalidates the effect.
 
 TargetTypes=(comma-separated type IDs or category selectors)
 ; Selects eligible units owned by the researcher.

@@ -83,9 +83,9 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     Research::clearPresentationCaches();
     using Research::Option;
     const Option defaults[]={
-        {"sf_repair","sf_researchrepair",{},{"mtnk"},L"战场维修",L"击杀时修复自身",L"击杀敌人时，额外恢复 {amount} 点生命"},
-        {"sf_drain","sf_lifesteal",{},{"mtnk"},L"伤害吸血",L"造成伤害时吸取生命",L"按造成的实际伤害恢复生命"},
-        {"sf_riposte","sf_counter",{},{"mtnk"},L"受击反击",L"受击时反击攻击者",L"对攻击者造成 {amount} 点基础伤害"}
+        {"sf_repair",{"sf_researchrepair"},{},{"mtnk"},L"战场维修",L"击杀时修复自身",L"击杀敌人时，额外恢复 {amount} 点生命"},
+        {"sf_drain",{"sf_lifesteal"},{},{"mtnk"},L"伤害吸血",L"造成伤害时吸取生命",L"按造成的实际伤害恢复生命"},
+        {"sf_riposte",{"sf_counter"},{},{"mtnk"},L"受击反击",L"受击时反击攻击者",L"对攻击者造成 {amount} 点基础伤害"}
     };
     // Preserve the original bytes/case of UI text; Windows profile API can mix code pages.
     std::ifstream file(configPath,std::ios::binary);
@@ -411,7 +411,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         StageEffect spec;spec.id=sectionId;
         spec.effect=parseEffect(lower(field(sectionId,"Effect")));
         costFields(spec,sectionId);
-        spec.passive=lower(field(sectionId,"Passive"));spec.types=researchTargets(spec.effect,field(sectionId,"TargetTypes"));
+        spec.passives=split(field(sectionId,"Passive"));spec.types=researchTargets(spec.effect,field(sectionId,"TargetTypes"));
         spec.credits=number(field(sectionId,"Credits","0"));
         spec.technology=lower(field(sectionId,"Technology"));
         spec.from=lower(field(sectionId,"FromType"));spec.to=lower(field(sectionId,"ToType"));
@@ -458,7 +458,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         o.credits=number(field(id,"Credits","0"));
         o.technology=lower(field(id,"Technology"));
         o.from=lower(field(id,"FromType")); o.to=lower(field(id,"ToType"));
-        o.passive=lower(field(id,"Passive",o.passive));
+        o.passives=split(field(id,"Passive",o.passives.empty()?"":o.passives.front()));
         o.icon=literalField(id,"Icon");
         o.countries=split(field(id,"Countries"));
         o.unlockWithTech=split(field(id,"UnlockWithTech"));
@@ -483,7 +483,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         static const std::set<string> projectKeys={"stages","counters","name","summary","detail","detail.decimals","targetlabel","icon","countries","unlockwithtech","prerequisites","excludes","replaces","grantonly","rarity","effects","effect",
             "repeatable","actions","buildlimitmodifier","costmodifier","category","credits","technology","superweapon","fromtype","totype","passive","targettypes","reward.rarity","reward.count","reward.researchoptions"};
         const auto stageIds=split(field(id,"Stages"));
-        o.stagesOnly=!stageIds.empty() && !hasList && field(id,"Effect").empty() && o.passive.empty();
+        o.stagesOnly=!stageIds.empty() && !hasList && field(id,"Effect").empty() && o.passives.empty();
         if((hasList || o.stagesOnly) && !Runtime::hasPassive(id) && !TechnoTypeClass::Find(id.c_str())) warnUnknown(id,projectKeys);
         auto auditEffect=[&](const string& sec,const Research::EffectSpec& spec) {
             if(!Runtime::hasPassive(sec) && !TechnoTypeClass::Find(sec.c_str())) warnUnknown(sec,projectKeys);

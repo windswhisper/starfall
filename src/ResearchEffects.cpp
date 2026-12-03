@@ -268,7 +268,11 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
     switch(o.effect) {
         case Effect::Passive: {
             bool valid=true;
-            if(!Runtime::hasPassive(o.passive)) valid=fail("Passive","被动 ID 未注册、未填写或该被动已停用");
+            if(o.passives.empty()) valid=fail("Passive","至少填写一个已注册的被动 ID");
+            for(const auto& id:o.passives) if(!Runtime::hasPassive(id)) {
+                valid=false;
+                if(warn) warn("Passive","被动 ["+id+"] 未注册或已停用");
+            }
             if(o.types.empty()) return fail("TargetTypes","至少填写一个受益类型或类别");
             for(const auto& type:o.types) if(type.starts_with('@') && !Research::isTargetCategory(type))
                 return fail("TargetTypes","未知的受益类别");

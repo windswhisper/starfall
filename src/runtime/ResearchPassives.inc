@@ -30,7 +30,7 @@ ResearchOffer researchOffer(TechnoClass* unit) {
     const int house=unit->Owner->ArrayIndex;
     auto add=[&](const string& source,const auto& effect,int count) {
         if(effect.effect==Research::Effect::Passive && Research::matchesTarget(effect.types,type,kind(unit),groundVehicle(unit)))
-            result[{source,effect.passive}]=count;
+            for(const auto& id:effect.passives) result[{source,id}]=count;
     };
     for(const auto& project:Research::options) {
         int count=Research::acquisitionCount(house,project.id);
