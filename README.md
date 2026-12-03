@@ -12,6 +12,12 @@ Starfall Lab（流火实验室，简称流火）是《红色警戒 2：尤里的
 
 项目名称已更新，现有的 `Starfall.dll`、`Starfall.ini` 和 INI 中的 `Starfall.*` 字段继续使用原名称，以兼容已有配置和存档。
 
+## 支持流火开发
+
+<a href="https://afdian.com/a/windwill"><img src="assets/brand/afdian-avatar.png" alt="斩断云天的爱发电主页" width="80" height="80"></a>
+
+如果流火帮你做出了好玩的红警模组，欢迎[在爱发电请我喝杯咖啡](https://afdian.com/a/windwill)，谢谢你的支持！
+
 ## 在 Windows 上编译
 
 **ActSp 特殊行为子模块**随 `Starfall.dll` 一起构建，提供飞行子机巡逻、建筑地面守卫、高级驻军和可建造高台。[配置与示例](modules/ActSp/README.md)
