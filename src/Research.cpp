@@ -224,6 +224,8 @@ void Detail::recordAcquisition(int house,int option) {
     }
     if(active.insert(project.id).second) {
         order.push_back(project.id);
+        if(!project.initialCounters.empty())
+            counterValues[house].insert(project.initialCounters.begin(),project.initialCounters.end());
     }
     else {
         auto [it,firstRepeat]=repeatCounts.try_emplace({house,project.id},2);

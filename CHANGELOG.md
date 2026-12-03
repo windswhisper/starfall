@@ -2,6 +2,8 @@
 
 ## 0.45（2026-12-03）
 
+- 科研项目可用 `Counter.Initial.<计数器名>` 设置每个计数器的初始值，默认 0。首次获得项目时赋值，可立即满足阶段条件；重复获得和读档保留当前进度。
+
 - 科研结果 `ReplaceProduction` 支持 `FromType=$Production(NALASR)`。多项升级可沿同一原始 ID 依次替换该玩家的侧栏生产型号。存档保留生效顺序，撤销最新升级会恢复仍然生效的上一级。
 - 临时注册步兵、载具、飞行器和建筑时，`Action.BaseType=$Production(ID)` 可继承当前生产型号。`Action.Set.<键>` 可用 `$Production(ID).Rule.<键>` 读取实际属性，或用 `$Production(ID).INI.<键>` 读取配置原文。Lua 新增 `ctx:productionType(ID)` 查询该玩家当前的型号。
 - 科研结果 `GrantPassive` 的 `Passive` 支持用英文逗号列出多个被动，一次授予同一批目标。

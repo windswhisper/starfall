@@ -11,6 +11,7 @@ using std::vector;
 using namespace ConfigText;
 using namespace Research::Detail;
 namespace {
+constexpr std::string_view counterInitialPrefix="counter.initial.";
 // A reference to an unknown ID leaves its project blocked. A topological walk
 // also detects loops and projects that depend on a broken chain without recursion.
 void validateResearchChains(const ResearchWarning& warn) {
@@ -165,17 +166,27 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         else if(!value.empty()) location="合并规则 ";
         configLog(location+"["+sec+"] "+key+"="+value+" - "+reason);
     };
+    auto forEachField=[&](const string& sec,auto visit) {
+        const auto local=fields.find(sec);
+        if(local!=fields.end()) for(const auto& entry:local->second) visit(entry.first);
+        if(auto ini=CCINIClass::INI_Rules;ini && ini->GetSection(rulesSection(sec))) {
+            for(int i=0;i<ini->GetKeyCount(rulesSection(sec));++i) {
+                string key=ini->GetKeyName(rulesSection(sec),i);
+                if(local==fields.end() || !local->second.contains(lower(key))) visit(key);
+            }
+        }
+    };
     std::set<string> checkedKeys;
     auto warnUnknown=[&](const string& sec,const std::set<string>& allowed) {
         if(!checkedKeys.insert(sec).second) return;
         std::map<string,string> unknown;
         auto check=[&](const string& key) {
             auto normalized=lower(key);
+            if(allowed.contains("counters") && normalized.starts_with(counterInitialPrefix) &&
+                counterProjects.contains(sec+"."+normalized.substr(counterInitialPrefix.size()))) return;
             if(!allowed.contains(normalized)) unknown.try_emplace(normalized,key);
         };
-        if(auto ini=CCINIClass::INI_Rules;ini && ini->GetSection(rulesSection(sec)))
-            for(int i=0;i<ini->GetKeyCount(rulesSection(sec));++i) check(ini->GetKeyName(rulesSection(sec),i));
-        if(auto it=fields.find(sec);it!=fields.end()) for(const auto& entry:it->second) check(entry.first);
+        forEachField(sec,check);
         for(const auto& entry:unknown) warn(sec,entry.second.c_str(),"科研配置不读取此字段，请核对拼写");
     };
     warnUnknown("starfall.research",{"enabled","allowcardrefresh","allowairesearch","showavailableanimation","sharedraritysequence","announceselection","title","initialpoints","periodicpoints","periodicintervalseconds",
@@ -452,6 +463,15 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         if(!hasSection(id)) configLog("["+list+"] "+id+" - 找不到同名科研项目段");
         Option o{}; o.id=id; o.name=displayText(id);
         for(const auto& d:defaults) if(id==d.id) o=d;
+        if(!field(id,"Counters").empty()) forEachField(id,[&](const string& key) {
+            const auto normalized=lower(key);
+            if(!normalized.starts_with(counterInitialPrefix)) return;
+            const auto counterKey=id+"."+normalized.substr(counterInitialPrefix.size());
+            if(!counterProjects.contains(counterKey)) return;
+            const int value=number(field(id,key.c_str()));
+            if(value<0) warn(id,key.c_str(),"计数器初始值须为 0–2147483647 的整数，按 0 处理");
+            if(value>0) o.initialCounters.emplace(counterKey,value);
+        });
         o.repeatable=readRepeatable(id,defaultRepeatable);
         o.effect=parseEffect(lower(field(id,"Effect","GrantPassive")));
         costFields(o,id);

@@ -38,6 +38,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
     check(house && foe && tanks.size()>=2 && victim,"fixture units");
     int h=house->ArrayIndex,f=foe->ArrayIndex;
     const string key="antiarmor.vehicle_kills",reserve="antiarmor.reserve";
+    const string stock="fieldlogistics.stock",level="fieldlogistics.level";
     auto grizzly=TechnoTypeClass::Find("MTNK"),sniper=TechnoTypeClass::Find("SNIPE");
     auto get=[&](const char* id){return Research::grantNamed(h,house->Type->ID,id)>=0;};
     auto licensed=[&]{return Research::Detail::hasProductionLicense(house,TechnoTypeClass::Find("CLEG"));};
@@ -93,7 +94,11 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
             "atomic replacement preserves one bond while dropping the other");
         auto heavy=TechnoTypeClass::Find("HTNK");
         int originalPrice=heavy->GetActualCost(house),originalMoney=house->Available_Money();
-        check(get("fieldlogistics") && get("fieldlogistics") && house->Available_Money()==originalMoney+120 &&
+        check(!Research::counter(h,stock) && get("fieldlogistics") && Research::counter(h,stock)==25 &&
+            Research::counter(h,level)==2 && !Research::counter(h,"fieldlogistics.invalid") &&
+            !Research::counter(f,stock) && house->Available_Money()==originalMoney+63,"initial counters set together before stages for first owner");
+        check(Research::changeCounter(h,stock,-25) && Research::changeCounter(h,level,1) && get("fieldlogistics") &&
+            !Research::counter(h,stock) && Research::counter(h,level)==3 && house->Available_Money()==originalMoney+123 &&
             heavy->GetActualCost(house)==static_cast<int>(std::round(originalPrice*.80)),"repeat grants pay twice and stack price");
         auto fresh=static_cast<FootClass*>(place("MTNK",house));tickStates();
         check(unitStacks(fresh,"fieldlogisticsbonus")==2 && unitStacks(fresh,"logisticsrepair")==2 &&
@@ -120,6 +125,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
         check(Research::writePlayerVariable(f,"wave",-7,true),"second player stores a separate negative value");
         check(ScenarioClass::SaveGame("Saved Games\\ResearchCounter.sav",L"Research counter"),"saved");
     } else {
+        check(!Research::counter(h,stock) && Research::counter(h,level)==3,"loading preserves spent and advanced initial counters");
         check(Research::describe(13,f)==L"Wave 4" && Research::counter(-1,"@reservestock")==-8,"shared global survives reload");
         Objects live;
         Event noOwner{};noOwner.owner=-1;

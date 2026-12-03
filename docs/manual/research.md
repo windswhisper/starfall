@@ -107,8 +107,12 @@ UnlockWithTech=(comma-separated type IDs)
 ; Default: empty
 
 Counters=(comma-separated counter names)
-; Each owner starts at zero and shares progress across their units. Names and the project ID may contain letters, digits and underscores (up to 127 characters each).
+; Each owner shares progress across their units. Names and the project ID may contain letters, digits and underscores (up to 127 characters each).
 ; Default: none
+
+Counter.Initial.<counter name>=(integer from 0 to 2147483647)
+; Set a declared counter when the house first acquires the project, before evaluating its stages.
+; Default: 0. For example, Counter.Initial.Level=3. Repeat acquisitions and loading a save preserve current values.
 
 Prerequisites=(comma-separated research IDs)
 ; Research project IDs, all owned by the purchasing house.

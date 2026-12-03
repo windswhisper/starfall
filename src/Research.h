@@ -98,6 +98,7 @@ struct Option {
     std::string superWeapon;
     int limitDelta=0;
     std::vector<std::string> actions;
+    std::map<std::string,int> initialCounters;
 };
 struct BondTier {
     std::string id;
