@@ -107,6 +107,15 @@ function renderMarkdown(markdown, file, id, skipFirstHeading = false) {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
+    const linkedImage = line.match(/^\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)$/);
+    if (linkedImage) {
+      closeLists();
+      const [, alt, src, href] = linkedImage;
+      html += '<p><a href="' + esc(linkTarget(href, file)) + '"><img width="80" src="' +
+        esc(linkTarget(src, file)) + '" alt="' + esc(alt) + '"></a></p>';
+      i++;
+      continue;
+    }
     let m = line.match(imageLine);
     if (m) {
       closeLists();

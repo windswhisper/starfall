@@ -2,6 +2,12 @@
 
 面向模组制作者的规则和接口参考。选择功能入口查看简介与参数，完整目录位于页面左侧。
 
+### 支持流火开发
+
+[![斩断云天的爱发电主页](../../assets/brand/afdian-avatar.png)](https://afdian.com/a/windwill)
+
+如果流火帮你做出了好玩的红警模组，欢迎[在爱发电请我喝杯奶茶](https://afdian.com/a/windwill)，谢谢你的支持！
+
 ## [被动能力](passives/overview.md)
 
 为单位配置事件触发或持续生效的能力，组合条件、结果、层数和公式。
