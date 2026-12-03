@@ -16,7 +16,7 @@ Starfall Lab（流火实验室，简称流火）是《红色警戒 2：尤里的
 
 <a href="https://afdian.com/a/windwill"><img src="assets/brand/afdian-avatar.png" alt="斩断云天的爱发电主页" width="80" height="80"></a>
 
-如果流火帮你做出了好玩的红警模组，欢迎[在爱发电请我喝杯咖啡](https://afdian.com/a/windwill)，谢谢你的支持！
+如果流火帮你做出了好玩的红警模组，欢迎[在爱发电请我喝杯奶茶](https://afdian.com/a/windwill)，谢谢你的支持！
 
 ## 在 Windows 上编译
 
