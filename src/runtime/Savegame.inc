@@ -32,6 +32,7 @@ constexpr DWORD infantryCastArtSaveTag=0x82504653;
 constexpr DWORD unitResearchSaveTag=0x86504653;
 constexpr DWORD recipeFieldsSaveTag=0x89504653;
 constexpr DWORD equipmentSaveTag=0x8A504653;
+constexpr DWORD productionOrderSaveTag=0x8B504653;
 constexpr DWORD registeredVehiclesSaveTag=0x88504653;
 constexpr DWORD productionLicensesSaveTag=0x87504653;
 constexpr DWORD playerVariablesSaveTag=0x85504653;
@@ -679,6 +680,16 @@ bool saveState(IStream* stream) {
         if(w.bytes.size()>64*1024*1024) return false;
         header[0]=EquipmentRecipes::designs.empty()?recipeFieldsSaveTag:equipmentSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
     }
+    if(!Research::Detail::productionOrder.empty()) {
+        w.word(static_cast<DWORD>(Research::Detail::productionOrder.size()));
+        for(const auto& [house,steps]:Research::Detail::productionOrder) {
+            w.word(house);w.word(static_cast<DWORD>(steps.size()));
+            for(const auto& [root,to]:steps) {w.str(root);w.str(to);}
+        }
+        w.word(header[0]);w.word(header[1]);
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=productionOrderSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -692,11 +703,35 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>equipmentSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>productionOrderSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
     if(FAILED(stream->Read(data.data(),header[1],&got)) || got!=header[1]) return fail("truncated payload");
+    Research::Detail::ProductionOrder restoredProductionOrder;
+    if(header[0]==productionOrderSaveTag) {
+        if(data.size()<8) return fail("missing production order footer");
+        const auto end=data.size()-8;
+        Reader footer{data,end};
+        header[0]=footer.word();header[1]=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>equipmentSaveTag ||
+           header[1]>end) return fail("invalid production order footer");
+        Reader order{data,header[1]};
+        for(auto n=order.word();n && order.ok;--n) {
+            auto house=order.word();
+            if(house>=static_cast<DWORD>(HouseClass::Array.Count) || restoredProductionOrder.contains(house))
+                return fail("invalid production order house");
+            auto& list=restoredProductionOrder[house];
+            std::set<std::pair<string,string>> seen;
+            for(auto m=order.word();m && order.ok;--m) {
+                auto root=order.str(),to=order.str();
+                if(root.empty() || to.empty() || root==to || !seen.emplace(root,to).second) return fail("invalid production upgrade");
+                list.emplace_back(std::move(root),std::move(to));
+            }
+        }
+        if(!order.ok || order.pos!=end) return fail("invalid production order");
+        data.resize(header[1]);
+    }
     decltype(RegisteredTypes::types) restoredDesigns;
     const bool hasEquipment=header[0]==equipmentSaveTag;
     const bool hasRecipeFields=hasEquipment || header[0]==recipeFieldsSaveTag;
@@ -1625,6 +1660,7 @@ bool loadState(IStream* stream) {
     Research::bondProgress.swap(restoredBonds);
     Research::repeatCounts.swap(repeats);
     Research::Detail::directProductionLicenses.swap(directLicenses);
+    Research::Detail::productionOrder.swap(restoredProductionOrder);
     if(!Research::Detail::directProductionLicenses.empty()) {
         Research::Detail::installProductionCheck();
         for(const auto& [house,types]:Research::Detail::directProductionLicenses)

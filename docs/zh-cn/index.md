@@ -136,6 +136,14 @@
   - [持续光束](artsp/beams.md)
   - [单位头顶注释](artsp/labels.md)
 
+### 物流
+
+- [物流玩法](logistics/overview.md)
+
+### 物流
+
+- [物流玩法](logistics/overview.md)
+
 ### 杂项
 
 - 独立规则

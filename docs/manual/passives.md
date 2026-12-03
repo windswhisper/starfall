@@ -799,12 +799,15 @@ Action=GrantResearch
 
 Action=RegisterVehicle
 ; Alternatives: RegisterBuilding, RegisterInfantry, RegisterAircraft. The base must match the action category.
-; Action.BaseType=<base type ID>, Self, Target or $Registered.TypeID. Self and Target also accept $Self.TypeID and $Target.TypeID.
+; Action.BaseType=<base type ID>, Self, Target, $Registered.TypeID or $Production(original type ID).
+; $Production(NALASR) uses the event house's current sentry gun model, falling back to NALASR if unchanged.
+; Self and Target also accept $Self.TypeID and $Target.TypeID.
 ; Action.Set.<rules key>=literal value (including lists and dotted keys).
 ; Or copy $Self.INI.<key> / $Target.INI.<key> as authored, or $Self.Rule.<key> / $Target.Rule.<key>
 ; for the engine value of Strength, Cost, Speed, Sight, Passengers, TechLevel, Image, UIName,
 ; Primary, ElitePrimary, Secondary or EliteSecondary. Speed is returned in rules units.
 ; Missing INI keys leave the base field intact; explicit empty values are preserved.
+; $Production(ID).INI.<key> and $Production(ID).Rule.<key> read the same fields from the house's current model.
 ; Primary also sets ElitePrimary unless supplied separately. Image and UIName can be overridden.
 ; Positive TechLevel still requires a separate production license. Extension keys depend on their own readers.
 ; Set at least one field. Identical designs reuse a native type. Pass $Registered.TypeID

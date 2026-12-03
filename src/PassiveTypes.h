@@ -61,7 +61,7 @@ struct TooltipSegment {
     ConfigFormula number;
 };
 struct ActionTypeRef {
-    enum class Source { Fixed, Self, Target, Registered };
+    enum class Source { Fixed, Self, Target, Registered, Production };
     Source source=Source::Fixed;
     TechnoTypeClass* fixed=nullptr;
     bool dynamic() const { return source!=Source::Fixed; }

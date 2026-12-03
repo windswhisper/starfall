@@ -856,6 +856,8 @@ DWORD resultTarget(const PassiveAction& s,const Event& e) {
 }
 TechnoTypeClass* resultUnitType(const ActionTypeRef& ref,const Event& e,TechnoClass* holder) {
     using Source=ActionTypeRef::Source;
+    if(ref.source==Source::Production)
+        return Research::Detail::productionType(HouseClass::Array.GetItemOrDefault(e.owner),ref.fixed);
     if(ref.source==Source::Registered) return e.registeredType.empty()?nullptr:TechnoTypeClass::Find(e.registeredType.c_str());
     if(ref.source==Source::Target) return e.consumedTarget?e.consumedType:e.targetType;
     if(ref.source==Source::Self) {

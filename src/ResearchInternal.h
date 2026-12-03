@@ -1,5 +1,6 @@
 #pragma once
 #include "Research.h"
+#include "ProductionRef.h"
 #include <functional>
 
 class TechnoClass;
@@ -32,6 +33,9 @@ void installBuildLimitChecks();
 void clearEffectCaches();
 bool applyResearchEffect(HouseClass* h,const EffectSpec& effect,int source);
 bool hasReplacement(const HouseClass* owner,const EffectSpec& spec);
+TechnoTypeClass* productionType(const HouseClass* house,TechnoTypeClass* root);
+using ProductionOrder=std::map<int,std::vector<std::pair<std::string,std::string>>>;
+extern ProductionOrder productionOrder;
 bool persistentEffect(Effect effect);
 bool activateStageEffect(HouseClass* owner,const StageEffect& effect);
 void checkBonds(int house,int acquired=-1);

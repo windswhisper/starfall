@@ -1,5 +1,9 @@
 local M = {}
 function M.assemble(ctx)
+    local model = assert(ctx:productionType("E1"))
+    assert(model == "SHK" and ctx:typeIni(model,"RecipePart") == "CurrentModelPart")
+    assert(ctx:typeRule(model,"Strength") == ctx:typeRule("SHK","Strength"))
+    assert(not ctx:productionType("MissingInfantry"))
     local base = ctx:weaponRule("120mm", "Warhead")
     assert(base and ctx:warheadIni(base, "Verses"))
     local wh = assert(ctx:registerWarhead(base, {

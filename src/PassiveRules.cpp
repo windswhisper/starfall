@@ -1,4 +1,5 @@
 #include "PassiveRules.h"
+#include "ProductionRef.h"
 #include "RegisteredTypes.h"
 #include "BuildingSpawn.h"
 #include "GlobalVariables.h"
@@ -1283,6 +1284,11 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
     } else if(registering!=AbstractType::None) {
         auto base=field("Action.BaseType");
         a.unitType=parseActionType(base);
+        if(ProductionRef::current(base)) {
+            auto root=TechnoTypeClass::Find(ProductionRef::root(base).c_str());
+            if(!root || root->WhatAmI()!=registering) return invalid("Action.BaseType="+base);
+            a.unitType={ActionTypeRef::Source::Production,root};
+        }
         if(!a.unitType.dynamic() && (!a.unitType.fixed || a.unitType.fixed->WhatAmI()!=registering)) return invalid("Action.BaseType="+base);
         auto values=recipeFields(section,fields);
         if(values.empty()) return invalid(a.action+" requires Action.Set.<key>");

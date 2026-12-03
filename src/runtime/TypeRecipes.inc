@@ -138,12 +138,24 @@ bool resolve(const PassiveAction& action,const Event& event,TechnoClass* holder,
     for(const auto& [key,value]:action.typeOverrides) {
         auto expr=lower(value);
         const bool self=expr.starts_with("$self.ini.") || expr.starts_with("$self.rule.");
-        if(!self && !expr.starts_with("$target.ini.") && !expr.starts_with("$target.rule.")) {
+        TechnoTypeClass* source=nullptr;
+        size_t dot;
+        if(expr.starts_with("$production(")) {
+            const auto end=expr.find(')');
+            const auto ref=expr.substr(0,end==string::npos?end:end+1);
+            if(!ProductionRef::current(ref) || (expr.compare(end+1,5,".ini.") && expr.compare(end+1,6,".rule."))) {
+                configLog("Type registration: invalid production reference "+value);return false;
+            }
+            auto root=TechnoTypeClass::Find(ProductionRef::root(ref).c_str());
+            source=Research::Detail::productionType(HouseClass::Array.GetItemOrDefault(event.owner),root);
+            dot=expr.find('.',end+2);
+        } else if(self || expr.starts_with("$target.ini.") || expr.starts_with("$target.rule.")) {
+            source=resultUnitType({self?ActionTypeRef::Source::Self:ActionTypeRef::Source::Target},event,holder);
+            dot=expr.find('.',expr.find('.')+1);
+        } else {
             result[key]=value;continue;
         }
-        auto source=resultUnitType({self?ActionTypeRef::Source::Self:ActionTypeRef::Source::Target},event,holder);
         if(!source) {configLog("Type registration: missing source for "+value);return false;}
-        const auto dot=expr.find('.',expr.find('.')+1);
         const auto field=expr.substr(dot+1);
         if(field.empty()) {configLog("Type registration: missing field in "+value);return false;}
         if(expr.substr(0,dot).ends_with(".ini")) {

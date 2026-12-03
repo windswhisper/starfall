@@ -172,6 +172,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestRegisteredTypes,5) {
         verify(victim->Health<before,"restored shell inflicted damage");
         verify(house->Available_Money()==money+7,"restored detonation callback ran once");
         verifyBatch(HouseClass::CurrentPlayer);
+        auto root=InfantryTypeClass::Find("E1");
+        verify(Research::Detail::productionType(house,root)==InfantryTypeClass::Find("FLAKT") &&
+            house->CanBuild(InfantryTypeClass::Find("SHK"),false,false)==CanBuildResult::Unbuildable,"current model restored in acquisition order");
+        verify(Research::grantNamed(house->ArrayIndex,house->Type->ID,"retirethird")>=0 &&
+            Research::Detail::productionType(house,root)==InfantryTypeClass::Find("SHK") &&
+            house->CanBuild(InfantryTypeClass::Find("SHK"),false,false)==CanBuildResult::Buildable,"retiring upgrade restores preceding model");
         verify(true,"registered types restored");
         TerminateProcess(GetCurrentProcess(),0);
         return 0;
@@ -212,8 +218,27 @@ DEFINE_HOOK(0x55B4EB,SF_TestRegisteredTypes,5) {
     }
     auto batch=std::find_if(specs.begin(),specs.end(),[](const auto& s){return s.id=="prototypebatch";});
     auto caster=spawnUnit(original,owner,MapClass::Instance.GetCellAt(CellStruct{73,85})->GetCoordsWithBridge());
+    auto root=InfantryTypeClass::Find("E1"),second=InfantryTypeClass::Find("SHK");
+    auto other=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
+    auto grant=[&](const char* id){return Research::grantNamed(owner->ArrayIndex,owner->Type->ID,id)>=0;};
+    verify(Research::Detail::productionType(owner,root)==root && grant("modelfirst") &&
+        Research::Detail::productionType(owner,root)==InfantryTypeClass::Find("E2") && grant("modelsecond") &&
+        Research::Detail::productionType(owner,root)==second && Research::Detail::productionType(other,root)==root,
+        "production query follows only the acting house");
+    verify(owner->CanBuild(root,false,false)==CanBuildResult::Unbuildable &&
+        owner->CanBuild(InfantryTypeClass::Find("E2"),false,false)==CanBuildResult::Unbuildable &&
+        owner->CanBuild(second,false,false)==CanBuildResult::Buildable,"only latest model passes native production check");
+    Skill copy;copy.id="copycurrent";copy.trigger="onfire";
+    auto event=eventSnapshot("onfire",caster,caster,caster,caster,0);
+    Objects live;
+    verify(readAction(copy,copy.id) && apply(copy.actions.front(),event,caster,live,1),"INI registers from current model");
+    auto derived=InfantryTypeClass::Find(event.registeredType.c_str());
+    verify(derived && RegisteredTypes::types.at(derived).base==second && derived->Cost==second->Strength &&
+        TypeRecipes::iniField(derived,"CopyPart")=="CurrentModelPart","recipe uses current model rules and map INI");
     verify(batch!=specs.end() && caster && ActiveSkills::execute(owner->ArrayIndex,static_cast<int>(batch-specs.begin()),caster->UniqueID,caster->UniqueID,caster->GetMapCoords()),"register all categories");
     verifyBatch(owner);
+    verify(grant("modelthird") && Research::Detail::productionType(owner,root)==InfantryTypeClass::Find("FLAKT"),
+        "third upgrade wins despite earlier registration");
     UnitClass* equipped=nullptr;
     for(auto u:UnitClass::Array) if(u && u->Type->Strength==99 && RegisteredTypes::contains(u->Type)) equipped=u;
     verify(equipped && EquipmentRecipes::designs.size()==2,"Lua assembled armed vehicle");

@@ -10,6 +10,7 @@
 
 | 方法 | 返回值与含义 |
 | --- | --- |
+| `ctx:productionType("NALASR")` | 返回事件所属玩家当前替代该原始类型的生产型号 ID；未经替换时返回原 ID。类型不存在或事件无所属玩家时返回 `nil`。可将返回值传给 `typeIni`、`typeRule` 或 `registerType`。此查询不检查建造权限。 |
 | `ctx:typeIni(source, key)` | 读取配置字段原文，返回字符串；包含地图覆盖及派生字段。类型或字段不存在返回 `nil`，显式空值返回空字符串。 |
 | `ctx:typeRule(source, key)` | 查询引擎实际采用的类型值；类型不存在或字段不受支持时返回 `nil`。 |
 | `ctx:registerType(base, fields)` | 使用基础类型和覆盖字段注册或复用派生类型；成功返回类型 ID，基础类型不可用或注册失败返回 `nil`。 |

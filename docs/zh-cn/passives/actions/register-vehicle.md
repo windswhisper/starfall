@@ -18,9 +18,10 @@
 Action=(RegisterVehicle、RegisterInfantry、RegisterAircraft 或 RegisterBuilding)
 ; 注册相应类别的派生类型，供本次结果链后续使用。
 
-Action.BaseType=(对应类别的类型 ID、Self、Target 或 $Registered.TypeID)
+Action.BaseType=(对应类别的类型 ID、Self、Target、$Registered.TypeID 或 $Production(原始类型 ID))
 ; 指定与注册结果同类的基础类型；Self 为持有者类型，Target 为事件对方类型。
 ; 必填；Self、Target 也可分别写作 $Self.TypeID、$Target.TypeID。
+; $Production(NALASR) 使用事件所属玩家当前的哨戒炮型号；未经替换时使用 NALASR。
 
 Action.Set.<规则键>=(字段值或来源引用)
 ; 至少填写一项。键名与 rulesmd.ini 中该类型段的写法相同，可包含点号。
@@ -31,6 +32,7 @@ Action.Set.<规则键>=(字段值或来源引用)
 
 | 值的写法 | 读取内容 |
 | --- | --- |
+| `$Production(ID).INI.键`、`$Production(ID).Rule.键` | 从事件所属玩家当前的生产型号取值。例如 `Action.Set.Primary=$Production(NALASR).Rule.Primary` 复制当前哨戒炮的主武器。两种读取方式分别遵循下列 INI、Rule 规则。 |
 | `$Self.INI.键`、`$Target.INI.键` | 持有者或事件对方类型段的原文，包括地图覆盖、自定义键和派生覆盖。来源缺少该键时跳过这一项；显式空值保留。 |
 | `$Self.Rule.键`、`$Target.Rule.键` | 引擎实际采用的类型值。支持 `Strength`、`Cost`、`Speed`、`Sight`、`Passengers`、`TechLevel`、`Image`、`UIName`、`Primary`、`ElitePrimary`、`Secondary`、`EliteSecondary`，以及普通 VXL 载具的 `TurretModel`、`BarrelModel`。速度按 INI 单位返回；模型限制见[载具炮塔模型](../../artsp/turret-models.md)。 |
 

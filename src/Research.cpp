@@ -18,6 +18,7 @@ std::string freeRewardSound="builtin:available";
 unsigned uiGeneration=0;
 std::set<int> Detail::changedPassiveHouses;
 std::map<int,std::set<string>> Detail::directProductionLicenses;
+Detail::ProductionOrder Detail::productionOrder;
 bool Detail::hasDirectProductionLicense(int house,const string& type) {
     auto licenses=directProductionLicenses.find(house);
     return licenses!=directProductionLicenses.end() && licenses->second.contains(type);
@@ -370,6 +371,7 @@ void reset() {
     freeTickets.clear();lastTicket=0;
     unlocked.clear(); retired.clear(); unlockOrder.clear(); completedRounds.clear(); points.clear(); producers.clear(); buildingRewards.clear(); rewardPanel=0; savedOffers.clear();
     Detail::directProductionLicenses.clear();
+    Detail::productionOrder.clear();
     clearOfferCache();
     seenOffers.clear(); refreshedSlots.clear(); options.clear(); Detail::indexStages(); expanded=false; pressed=pressedOption=-1; badgePageIndex=0;
 }

@@ -6,6 +6,13 @@ TechnoTypeClass* luaUnitType(lua_State* L,int index) {
     return unit?unit->GetTechnoType():nullptr;
 }
 
+int productionType(lua_State* L) {
+    charge(L,1);
+    auto root=TechnoTypeClass::Find(luaL_checkstring(L,2));
+    auto current=Research::Detail::productionType(HouseClass::Array.GetItemOrDefault(frame(L).event.owner),root);
+    if(current) lua_pushstring(L,current->ID);else lua_pushnil(L);
+    return 1;
+}
 int typeIni(lua_State* L) {
     charge(L,1);
     auto type=luaUnitType(L,2);
@@ -144,6 +151,7 @@ template<class T> int registerEquipment(lua_State* L) {
     return 1;
 }
 static constexpr luaL_Reg typeMethods[]={
+    {"productionType",productionType},
     {"typeIni",typeIni},{"typeRule",typeRule},{"registerType",registerType},
     {"weaponIni",equipmentIni<WeaponTypeClass>},{"warheadIni",equipmentIni<WarheadTypeClass>},
     {"weaponRule",weaponRule},{"warheadRule",warheadRule},

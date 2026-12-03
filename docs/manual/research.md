@@ -358,8 +358,8 @@ Reward.Count=(integer)
 Effect=ReplaceProduction
 ; Replaces a type in production for the acquiring house.
 
-FromType=(registered type ID)
-; Existing production type.
+FromType=(registered type ID or $Production(original type ID))
+; Use a literal ID for a fixed replacement. Use $Production(NALASR) to upgrade this house's current sentry gun model.
 ; Required
 
 ToType=(registered type ID)
@@ -496,7 +496,7 @@ GrantPassive `TargetTypes` accepts concrete IDs, `*`, `@Infantry`, `@Vehicle`, `
 
 Cost categories: `Building` means ordinary buildings; `Defense` means `BuildCat=Combat` buildings; `Infantry` means infantry; `Vehicle` includes ground vehicles, ships, and aircraft. After native country/factory modifiers, add all research percentage deltas, then fixed credit deltas, round to nearest integer, and clamp at zero. A native quote of 700 with `-20%` and `-100` becomes 460. Production orders lock their price when started; cancellation refunds the paid amount.
 
-Production replacements are derived from saved research ownership, with no extra save payload. Keep source and destination IDs unique across active replacements; replacement chains are not supported. Replacement effects affect production only and do not use building `Transform`, which still requires identical occupied foundations. Other research that lists concrete source types must also list the replacement types if both should benefit.
+For successive upgrades, keep the original ID in `FromType=$Production(ID)` and give each upgrade its own `ToType`. The latest active upgrade supplies the production model for that house. Removing it restores the previous active model. Savegames preserve the order. Production replacements leave existing units and buildings in place and allow buildings with different foundations. Other research that lists concrete source types must also list the replacement types if both should benefit.
 
 Art sections can set `Starfall.PlacementPreviewScale` (default 1.0, range 0.01–2.00) to scale the Phobos placement preview. The building foundation is defined separately.
 

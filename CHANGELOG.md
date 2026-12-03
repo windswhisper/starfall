@@ -1,5 +1,12 @@
 # 流火更新日志
 
+## 0.45（2026-12-03）
+
+- 科研结果 `ReplaceProduction` 支持 `FromType=$Production(NALASR)`。多项升级可沿同一原始 ID 依次替换该玩家的侧栏生产型号。存档保留生效顺序，撤销最新升级会恢复仍然生效的上一级。
+- 临时注册步兵、载具、飞行器和建筑时，`Action.BaseType=$Production(ID)` 可继承当前生产型号。`Action.Set.<键>` 可用 `$Production(ID).Rule.<键>` 读取实际属性，或用 `$Production(ID).INI.<键>` 读取配置原文。Lua 新增 `ctx:productionType(ID)` 查询该玩家当前的型号。
+- 科研结果 `GrantPassive` 的 `Passive` 支持用英文逗号列出多个被动，一次授予同一批目标。
+- 手册新增 Logistics 物流模块设计，介绍建筑请求物品、沿指定道路取货和返站交货。该模块目前处于设计阶段。
+
 ## 0.44（2026-12-03）
 
 - 支持在对局中继承步兵、载具、飞行器和建筑类型并覆盖 INI 字段。可用 `GrantProductionLicense` 单独授予生产许可。Lua 可查询类型参数，并注册派生单位、武器和弹头。

@@ -60,21 +60,43 @@ const ProductionReplacements& replacements(const HouseClass* house) {
     if(owned==Research::unlocked.end() || owned->second.empty()) return empty;
     auto [entry,fresh]=productionReplacements.try_emplace(house->ArrayIndex);
     if(fresh) {
+        std::set<std::pair<string,string>> activeUpgrades;
+        std::map<TechnoTypeClass*,vector<TechnoTypeClass*>> variants;
         auto collect=[&](const auto& effect) {
             if(effect.effect!=Research::Effect::ReplaceProduction) return;
+            if(ProductionRef::current(effect.from)) {
+                activeUpgrades.emplace(ProductionRef::root(effect.from),effect.to);return;
+            }
             auto from=TechnoTypeClass::Find(effect.from.c_str()),to=TechnoTypeClass::Find(effect.to.c_str());
-            if(from && to) {entry->second.from.emplace(from,to);entry->second.to.emplace(to,from);}
+            if(from && to) variants[from]={to};
         };
         for(const auto& option:Research::options) if(owned->second.contains(option.id)) {
             Research::forActiveEffects(house->ArrayIndex,option,collect);
         }
         Research::forBondEffects(house->ArrayIndex,collect);
+        auto order=productionOrder.find(house->ArrayIndex);
+        if(order!=productionOrder.end()) for(const auto& step:order->second) if(activeUpgrades.contains(step)) {
+            auto root=TechnoTypeClass::Find(step.first.c_str()),to=TechnoTypeClass::Find(step.second.c_str());
+            if(root && to) variants[root].push_back(to);
+        }
+        for(const auto& [root,models]:variants) {
+            auto last=models.back();
+            entry->second.from[root]=last;
+            for(auto model:models) if(model!=last) entry->second.from[model]=last;
+            entry->second.to[last]=root;
+        }
     }
     return entry->second;
 }
+TechnoTypeClass* productionType(const HouseClass* house,TechnoTypeClass* root) {
+    if(!house || !root) return nullptr;
+    const auto& active=replacements(house).from;
+    auto it=active.find(root);
+    return it==active.end()?root:it->second;
+}
 bool hasReplacement(const HouseClass* owner,const EffectSpec& spec) {
     const auto& mappings=replacements(owner).from;
-    auto it=mappings.find(TechnoTypeClass::Find(spec.from.c_str()));
+    auto it=mappings.find(TechnoTypeClass::Find(ProductionRef::root(spec.from).c_str()));
     return it!=mappings.end() && it->second==TechnoTypeClass::Find(spec.to.c_str());
 }
 bool hasProductionLicense(const HouseClass* house,TechnoTypeClass* type) {
@@ -319,7 +341,7 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
         case Effect::Technology: return (!o.technology.empty() && TechnoTypeClass::Find(o.technology.c_str())) ||
             fail("Technology","须填写已注册的单位或建筑类型 ID");
         case Effect::ReplaceProduction: {
-            auto from=TechnoTypeClass::Find(o.from.c_str()),to=TechnoTypeClass::Find(o.to.c_str());
+            auto from=TechnoTypeClass::Find(ProductionRef::root(o.from).c_str()),to=TechnoTypeClass::Find(o.to.c_str());
             if(!from) return fail("FromType","须填写已注册的生产类型 ID");
             if(!to || to==from || to->WhatAmI()!=from->WhatAmI())
                 return fail("ToType","须填写不同且同类别的生产类型 ID");
@@ -359,16 +381,17 @@ bool researchEffectCanApply(HouseClass* h,const Research::EffectSpec& o,int sour
     if(o.effect==Effect::Passive || o.effect==Effect::TypeCost || o.effect==Effect::CategoryCost) return true;
     if(source>=0 && Research::options[source].repeatable && Research::owns(h->ArrayIndex,Research::options[source].id) &&
         (o.effect==Effect::Technology || o.effect==Effect::ReplaceProduction)) return true;
-    if(source>=0 && !Research::options[source].replaces.empty() &&
-       (o.effect==Effect::Technology || o.effect==Effect::ReplaceProduction)) {
-        const auto& removed=Research::options[source].replaces;
+    if(o.effect==Effect::ReplaceProduction || (source>=0 && !Research::options[source].replaces.empty() && o.effect==Effect::Technology)) {
+        auto root=ProductionRef::root(o.from);
+        bool follow=ProductionRef::current(o.from);
         auto conflicts=[&](const auto& active) {
             if(active.effect!=o.effect) return false;
             if(o.effect==Effect::Technology) return active.technology==o.technology;
-            return active.from==o.from || active.from==o.to || active.to==o.from || active.to==o.to;
+            auto activeRoot=ProductionRef::root(active.from);
+            return (!follow && activeRoot==root) || activeRoot==o.to || active.to==root || active.to==o.to;
         };
         for(const auto& project:Research::options) {
-            if(!Research::owns(h->ArrayIndex,project.id) || includes(removed,project.id)) continue;
+            if(!Research::owns(h->ArrayIndex,project.id) || (source>=0 && includes(Research::options[source].replaces,project.id))) continue;
             bool conflict=false;
             Research::forActiveEffects(h->ArrayIndex,project,[&](const auto& effect){if(conflicts(effect)) conflict=true;});
             if(conflict) return false;
@@ -376,12 +399,6 @@ bool researchEffectCanApply(HouseClass* h,const Research::EffectSpec& o,int sour
         bool bondConflict=false;
         Research::forBondEffects(h->ArrayIndex,[&](const auto& effect){if(conflicts(effect)) bondConflict=true;},source);
         return !bondConflict;
-    }
-    if(o.effect==Effect::ReplaceProduction) {
-        auto from=TechnoTypeClass::Find(o.from.c_str()),to=TechnoTypeClass::Find(o.to.c_str());
-        const auto& replace=replacements(h);
-        return from && to && !replace.from.contains(from) && !replace.to.contains(from) &&
-            !replace.from.contains(to) && !replace.to.contains(to);
     }
     if(o.effect==Effect::Technology) {
         auto type=TechnoTypeClass::Find(o.technology.c_str());
@@ -400,7 +417,7 @@ static bool applyEffect(HouseClass* h,const Research::EffectSpec& o,int source,b
     if(committed && license) {
         // Ownership now exposes the new license. Its original conflicts were
         // checked before committing the purchase.
-        if(Research::acquisitionCount(h->ArrayIndex,Research::options[source].id)>1) return true;
+        if(o.effect==Effect::ReplaceProduction || Research::acquisitionCount(h->ArrayIndex,Research::options[source].id)>1) return true;
     } else {
         if(!researchEffectCanApply(h,o,source)) return false;
         if(source>=0 && license && Research::owns(h->ArrayIndex,Research::options[source].id)) return true;
@@ -423,7 +440,14 @@ static bool applyEffect(HouseClass* h,const Research::EffectSpec& o,int source,b
         h->RecheckTechTree=true;return true;
     }
     if(o.effect==Effect::ReplaceProduction) {
-        auto from=TechnoTypeClass::Find(o.from.c_str());
+        auto root=ProductionRef::root(o.from);
+        auto from=productionType(h,TechnoTypeClass::Find(root.c_str()));
+        if(ProductionRef::current(o.from)) {
+            auto& order=productionOrder[h->ArrayIndex];
+            auto step=std::make_pair(root,o.to);
+            std::erase(order,step);
+            order.push_back(std::move(step));
+        }
         for(auto factory:FactoryClass::Array) if(factory->Owner==h) {
             while(factory->RemoveOneFromQueue(from)) {}
             if(factory->Object && factory->Object->GetTechnoType()==from) factory->AbandonProduction();
@@ -455,7 +479,7 @@ bool Research::available(int option) {
     if(!o.effectList) return validateEffect(singleEffect(o));
     std::set<string> replacementTypes;
     for(const auto& effect:o.effects) if(effect.effect==Effect::ReplaceProduction) {
-        if(!replacementTypes.insert(effect.from).second || !replacementTypes.insert(effect.to).second) return false;
+        if(!replacementTypes.insert(ProductionRef::root(effect.from)).second || !replacementTypes.insert(effect.to).second) return false;
     }
     return !o.effects.empty() && std::all_of(o.effects.begin(),o.effects.end(),[](const auto& effect){ return validateEffect(effect); });
 }
@@ -474,7 +498,13 @@ bool Research::executeEffect(int house,int option) {
     if(!canApply(house,option)) return false;
     auto h=HouseClass::Array.Items[house];const auto& o=options[option];
     if(!o.replaces.empty()) h->RecheckTechTree=true;
-    if(o.stagesOnly || hasUnitActions(o)) return true;
+    if(o.stagesOnly) return true;
+    if(hasUnitActions(o)) {
+        // Capture the old production model before ownership changes. Unit actions
+        // run after commit and can immediately query the newly unlocked model.
+        for(const auto& e:o.effects) if(e.effect==Effect::ReplaceProduction) applyResearchEffect(h,e,option);
+        return true;
+    }
     if(!o.effectList) return applyResearchEffect(h,singleEffect(o),option);
     bool applied=false;
     for(const auto& effect:o.effects) if(applyResearchEffect(h,effect,option)) applied=true;

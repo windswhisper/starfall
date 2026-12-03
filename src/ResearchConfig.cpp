@@ -427,7 +427,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
                 warn(effectId,key,reason+"；阶段 ["+stageId+"] 已忽略");
             })) valid=false;
             if(spec.effect==E::ReplaceProduction &&
-               (!replacementTypes.insert(spec.from).second || !replacementTypes.insert(spec.to).second)) valid=false;
+               (!replacementTypes.insert(ProductionRef::root(spec.from)).second || !replacementTypes.insert(spec.to).second)) valid=false;
             effects.push_back(std::move(spec));
         }
         if(!valid) warn(stageId,"Effects","阶段效果列表无效，已忽略该阶段");
