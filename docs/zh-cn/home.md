@@ -2,15 +2,8 @@
 
 面向模组制作者的规则和接口参考。选择功能入口查看简介与参数，完整目录位于页面左侧。
 
-推荐与流火一同使用 **Ares 3.0p1** 和 **Phobos Build 48（b48）**。安装与兼容性说明见[项目 README](../../README.md)。
+推荐与流火一同使用 **Ares 3.0p1** 和 **Phobos Build 48**。安装与兼容性说明见[项目 README](../../README.md)。
 
-推荐与流火一同使用 **Ares 3.0p1** 和 **Phobos Build 48（b48）**。安装与兼容性说明见[项目 README](../../README.md)。
-
-### 支持流火开发
-
-[![斩断云天的爱发电主页](../../assets/brand/afdian-avatar.png)](https://afdian.com/a/windwill)
-
-如果流火帮你做出了好玩的红警模组，欢迎[在爱发电请我喝杯奶茶](https://afdian.com/a/windwill)，谢谢你的支持！
 
 ## [被动能力](passives/overview.md)
 
@@ -27,3 +20,10 @@
 ## [Lua 脚本](lua/overview.md)
 
 通过脚本查询游戏状态、执行结果、安排定时任务并扩展自定义行为。
+
+
+### 支持流火开发
+
+[![斩断云天的爱发电主页](../../assets/brand/afdian-avatar.png)](https://afdian.com/a/windwill)
+
+如果流火帮你做出了好玩的红警模组，欢迎[在爱发电请我喝杯奶茶](https://afdian.com/a/windwill)，谢谢你的支持！
