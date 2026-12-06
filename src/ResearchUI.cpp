@@ -1,5 +1,6 @@
 #include "../modules/ActSp/PlacementRotations.h"
 #include "ResearchInternal.h"
+#include "ResearchLab.h"
 #include "ConfigText.h"
 #include "ActiveSkills.h"
 #include "../modules/ActSp/CommandBarOrders.h"
@@ -32,6 +33,10 @@
 #include <cmath>
 #include <sstream>
 #include <tuple>
+#include <cwctype>
+#include <InfantryTypeClass.h>
+#include <UnitTypeClass.h>
+#include <AircraftTypeClass.h>
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "ole32.lib")
@@ -241,13 +246,8 @@ bool loadPng(const std::string& name,int resource,PngImage& out) {
         if(!packed.empty() && decodePngMemory(packed.data(),packed.size(),out)) return true;
     }
     if(!resource) return false;
-    HMODULE module=nullptr;
-    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&loadPng),&module)) return false;
-    HRSRC found=FindResourceW(module,MAKEINTRESOURCEW(resource),MAKEINTRESOURCEW(10));
-    if(!found) return false;
-    DWORD bytes=SizeofResource(module,found); HGLOBAL loaded=LoadResource(module,found);
-    const void* source=loaded?LockResource(loaded):nullptr;
-    return decodePngMemory(source,bytes,out);
+    auto bytes=Resources::builtinBytes(resource,128*1024*1024);
+    return decodePngMemory(bytes.data(),static_cast<DWORD>(bytes.size()),out);
 }
 bool drawPng(const PngImage& image,RectangleStruct rect,int crop,int opacity=255,const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite) {
     if(!surface || surface->GetBytesPerPixel()!=2 || rect.Width<=0 || rect.Height<=0) return false;
@@ -1338,8 +1338,11 @@ struct HUDMouseCapture {
     }
 } hudCapture;
 
+#include "ResearchLabUI.inc"
+
 bool windowMouse(HWND window,UINT msg,WPARAM key,LPARAM coordinates) {
     if(!window || window!=Game::hWnd) return false;
+    if(LabUI::handle(window,msg,key,coordinates)) return true;
     if(msg==WM_MOUSEWHEEL && Unsorted::TacticalActive && Game::IsActive && !Unsorted::UserInputLocked &&
        ScenarioClass::Instance && !ScenarioClass::Instance->UserInputLocked && DSurface::Composite) {
         POINT point{short(LOWORD(coordinates)),short(HIWORD(coordinates))};

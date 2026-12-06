@@ -481,10 +481,15 @@ Damage=8
 0=Neutral,ORCA,256,54,71,64,Guard,0F510002,0,-1,0,0
 
 [Units]
+2=Neutral,ZEP,256,55,71,64,Guard,0F510002,0,-1,0,-1,0,0
 1=Neutral,MTNK,256,53,71,64,Guard,0F510002,0,-1,0,-1,0,0
 0=Neutral,FV,256,67,55,64,Sticky,0F510004,0,-1,0,-1,0,0
 
 [ORCA]
+Secondary=SFDecoy
+EliteSecondary=SFDecoy
+
+[ZEP]
 Secondary=SFDecoy
 EliteSecondary=SFDecoy
 

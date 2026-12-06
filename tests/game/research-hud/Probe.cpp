@@ -265,13 +265,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
     static vector<int> initial;
     if(frame==20) {
         verify(Research::options.size()==9,"registered projects");
-        verify(Research::isEnabled(),"research enabled by default");
+        verify(Research::isEnabled(),"research explicitly enabled");
         Research::points[house]=100;
         const auto board=Research::offers(house,country);
         verify(!board.empty(),"funded board before disable");
         const auto savedBoard=Research::savedOffers.at(house);
-        verify(WritePrivateProfileStringA("Starfall.Research","Enabled","no",configPath),"write disabled research");
+        verify(WritePrivateProfileStringA("Starfall.Research","Enabled",nullptr,configPath),"remove research setting");
         Research::readConfiguration(configPath);
+        verify(!Research::isEnabled(),"research disabled by default");
         Research::award(house,50);
         verify(!Research::isEnabled() && Research::offers(house,country).empty() &&
             !Research::purchase(house,board[0],country) && !Research::refresh(house,country,0,board[0]) &&
@@ -282,7 +283,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
         SF_ResearchDraw(nullptr);
         verify(pixel(border.X,border.Y)==marker,"disabled HUD not drawn");
         verify(!WindowMouse::button(tab,1) && !WindowMouse::button(tab,4) && !Research::expanded,"disabled HUD passes input");
-        verify(WritePrivateProfileStringA("Starfall.Research","Enabled",nullptr,configPath),"restore research default");
+        verify(WritePrivateProfileStringA("Starfall.Research","Enabled","yes",configPath),"enable research");
         Research::readConfiguration(configPath);
         verify(Research::isEnabled() && Research::offers(house,country)==board,"reenabled board retained");
         char originalPath[MAX_PATH]{};
@@ -296,7 +297,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
         verify(Research::options.empty(),"unregistered projects empty");
         {
             std::ofstream ini(configPath);
-            ini<<"[Starfall.Research]\nAllowCardRefresh=yes\n[Starfall.ResearchTypes]\n";
+            ini<<"[Starfall.Research]\nEnabled=yes\nAllowCardRefresh=yes\n[Starfall.ResearchTypes]\n";
             for(int i=0;i<4;++i) ini<<i<<"=Red"<<i<<"\n";
             for(int i=0;i<4;++i) ini<<"[Red"<<i<<"]\nRarity=Insane\nEffect=GiveCredits\nCredits=10\n";
         }
@@ -313,7 +314,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
         verify(Research::offers(house,country).empty(),"zero excludes saved insane offers");
         {
             std::ofstream ini(configPath);
-            ini<<"[Starfall.Research]\nMixedRarityPool=yes\nSharedRaritySequence=yes\n"
+            ini<<"[Starfall.Research]\nEnabled=yes\nMixedRarityPool=yes\nSharedRaritySequence=yes\n"
                 "RarityColor.Common=0,224,32\nRarityColor.Rare=240,0,32\nRarityColor.Epic=256,0,0\n"
                 "[Starfall.ResearchTypes]\n0=MixCommon\n1=MixRare\n2=MixEpic\n3=MixInsane\n";
             for(const char* tier:{"Common","Rare","Epic","Insane"})

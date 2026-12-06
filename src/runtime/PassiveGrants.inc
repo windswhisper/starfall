@@ -38,7 +38,7 @@ void clearGrantProgress(TechnoClass* unit,const string& id) {
     eraseStacks(unit->UniqueID,id);
     TimerKey key{unit->UniqueID,id};
     if(auto found=counts.find(key.first);found!=counts.end()) found->second.erase(id);
-    periodic.erase(key);stateTimers.erase(key);nearbySamples.erase(key);activeAnimStates.erase(key);
+    periodic.erase(key);stateTimers.erase(key);nearbySamples.erase(key);activeAnimStates.erase(key);observedStateActive.erase(key);
 }
 // Compute reachability from independent sources. Multiple paths confer one ability.
 void refreshLinkedPassives(TechnoClass* unit) {
@@ -154,6 +154,8 @@ void refreshOccupantGrants() {
 }
 std::set<DWORD> auraTargets(TechnoClass* emitter,const AuraRule& rule) {
     std::set<DWORD> result;
+    if(!rule.targetResearch.empty() && std::none_of(Research::unlocked.begin(),Research::unlocked.end(),
+       [&](const auto& entry){return entry.second.contains(rule.targetResearch);})) return result;
     auto origin=emitter->GetCenterCoords();
     auto owner=emitter->Owner;
     auto visit=[&](TechnoClass* target) {
@@ -168,6 +170,7 @@ std::set<DWORD> auraTargets(TechnoClass* emitter,const AuraRule& rule) {
         const char* relation=target->Owner==owner?"self":owner->IsAlliedWith(target->Owner)?"allies":
             target->Owner->IsNeutral()?"neutral":"enemies";
         if((includes(rule.houses,"all") || includes(rule.houses,relation)) &&
+            (rule.targetResearch.empty() || Research::owns(target->Owner->ArrayIndex,rule.targetResearch)) &&
             Research::matchesTarget(rule.types,lower(target->GetTechnoType()->ID),kind(target),groundVehicle(target)))
             result.insert(target->UniqueID);
         return false;
@@ -251,6 +254,7 @@ void refreshAuras() {
         if(!held) {
             updateAuraCoverage(emitter,source,{},{});it=auraSources.erase(it);continue;
         }
+        if(unit->TemporalTargetingMe) {++it;continue;}
         const auto& rule=skill->second.aura;
         if(!stateActive(unit,skill->second,stateOf(unit),UnitHealth::read(unit),frame)) {
             if(!source.grants.empty()) updateAuraCoverage(emitter,source,{},{});

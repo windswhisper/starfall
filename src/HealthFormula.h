@@ -10,17 +10,19 @@
 
 // The INI reader already lowercases values. Compile once when rules are loaded.
 class HealthFormula {
-    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, DestinationDistance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter, NearbyCount };
+    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, DestinationDistance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter, SelfCargo, TargetCargo, NearbyCount };
     struct Instruction { Op op; double number; };
     static constexpr size_t limit=96;
     std::vector<Instruction> code;
     std::vector<std::string> counters;
+    std::vector<std::string> cargoItems;
     bool readsDestination=false;
 
     struct Parser {
         std::string_view input;
         std::vector<Instruction>& output;
         std::vector<std::string>& counters;
+        std::vector<std::string>& cargoItems;
         void spaces() { input.remove_prefix(std::min(input.size(),input.find_first_not_of(" \t"))); }
         bool take(char c) {
             spaces();
@@ -88,6 +90,13 @@ class HealthFormula {
             const auto len=input.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.");
             const auto name=input.substr(0,len);
             input.remove_prefix(name.size());
+            if(name.starts_with("self.cargo.") || name.starts_with("target.cargo.")) {
+                bool self=name.starts_with("self.");
+                auto item=name.substr(self?11:13);
+                if(item.empty() || item.size()>100) return false;
+                cargoItems.emplace_back(item);
+                return emit(self?Op::SelfCargo:Op::TargetCargo,static_cast<double>(cargoItems.size()-1));
+            }
             if(name.starts_with("global.") || name.starts_with("player.")) {
                 auto id=name.substr(7);
                 if(id.empty() || id.size()>127 || id.find('.')!=id.npos) return false;
@@ -158,7 +167,7 @@ public:
     bool usesDestinationDistance() const { return readsDestination; }
     bool usesDamage() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::Damage;}); }
     bool usesDistance() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::Distance;}); }
-    bool usesTargetValues() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::TargetHealth || i.op==Op::TargetMaxHealth || i.op==Op::TargetCost;}); }
+    bool usesTargetValues() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::TargetCargo || i.op==Op::TargetHealth || i.op==Op::TargetMaxHealth || i.op==Op::TargetCost;}); }
     bool usesSignal() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::SenderHealth || i.op==Op::SenderMaxHealth || i.op==Op::SenderCost || i.op==Op::SignalValue;}); }
     bool validForResearch() const {
         return !empty() && std::all_of(code.begin(),code.end(),[](const Instruction& i) {
@@ -172,15 +181,17 @@ public:
         });
     }
     const auto& counterNames() const {return counters;}
+    const auto& cargoNames() const {return cargoItems;}
+    using CargoReader=std::optional<int> (*)(int,const std::string&);
     using CounterReader=int (*)(int,const std::string&);
     std::optional<double> evaluateResearch(int house,CounterReader readCounter) const {
         return evaluate(0,0,0,std::nullopt,0,std::nullopt,nullptr,std::nullopt,std::nullopt,
             std::nullopt,std::nullopt,std::nullopt,std::nullopt,house,readCounter);
     }
     bool compile(std::string_view text) {
-        code.clear();counters.clear();readsDestination=false;
+        code.clear();counters.clear();cargoItems.clear();readsDestination=false;
         if(text.size()>512 || !text.starts_with("$(")) return false;
-        Parser parser{text.substr(2),code,counters};
+        Parser parser{text.substr(2),code,counters,cargoItems};
         if(parser.comparison(0) && parser.take(')')) {
             parser.spaces();
             if(parser.input.empty()) {
@@ -191,7 +202,7 @@ public:
         code.clear();
         return false;
     }
-    std::optional<double> evaluate(int hp,int maximum,int damage=0,std::optional<double> distance=std::nullopt,int stacks=0,std::optional<Values> target=std::nullopt,bool* missing=nullptr,std::optional<int> selfCost=std::nullopt,std::optional<int> selfAmmo=std::nullopt,std::optional<int> selfPassengers=std::nullopt,std::optional<Values> sender=std::nullopt,std::optional<double> signalValue=std::nullopt,std::optional<LiveState> live=std::nullopt,int house=-1,CounterReader readCounter=nullptr,std::optional<double> destinationDistance=std::nullopt) const {
+    std::optional<double> evaluate(int hp,int maximum,int damage=0,std::optional<double> distance=std::nullopt,int stacks=0,std::optional<Values> target=std::nullopt,bool* missing=nullptr,std::optional<int> selfCost=std::nullopt,std::optional<int> selfAmmo=std::nullopt,std::optional<int> selfPassengers=std::nullopt,std::optional<Values> sender=std::nullopt,std::optional<double> signalValue=std::nullopt,std::optional<LiveState> live=std::nullopt,int house=-1,CounterReader readCounter=nullptr,std::optional<double> destinationDistance=std::nullopt,int selfId=0,int targetId=0,CargoReader readCargo=nullptr) const {
         if(missing) *missing=false;
         if(empty()) return {};
         std::array<double,limit> stack;
@@ -199,6 +210,11 @@ public:
         for(size_t pc=0;pc<code.size();) {
             auto ins=code[pc++];
             switch(ins.op) {
+                case Op::SelfCargo: case Op::TargetCargo: {
+                    auto count=readCargo?readCargo(ins.op==Op::SelfCargo?selfId:targetId,cargoItems[static_cast<size_t>(ins.number)]):std::nullopt;
+                    if(!count) {if(missing) *missing=true;return {};}
+                    stack[used++]=*count;break;
+                }
                 case Op::ResearchCounter: {
                     const auto& key=counters[static_cast<size_t>(ins.number)];
                     if(!readCounter || (house<0 && !key.starts_with('@'))) {if(missing) *missing=true;return {};}

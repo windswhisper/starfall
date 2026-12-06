@@ -67,6 +67,24 @@ DEFINE_HOOK(0x55B4EB,SF_TestAura,5) {
         auto hostile=tank(foe,distant);
         auto gi=infantry("E1",owner,{short(anchor.X+1),short(anchor.Y-1)});
         auto conscript=infantry("E2",owner,{short(anchor.X+1),short(anchor.Y+1)});
+        check(auraTargets(conscript,skills.at("researchbeacon").aura).empty() &&
+            !has(conscript,"researchstackgift"),"aura recipient requires research");
+        check(Research::grantNamed(owner->ArrayIndex,owner->Type->ID,"auratestresearch")>=0,"grant aura research");
+        discoverAuras=true;settle();
+        check(unitStacks(conscript,"researchstackgift")==1 && conscript->FirepowerMultiplier==1.0,
+            "lone researched conscript has no bonus");
+        const auto ownerAllies=owner->Allies,foeAllies=foe->Allies;
+        owner->Allies.Add(foe);foe->Allies.Add(owner);
+        auto ally=infantry("E2",foe,rowCell(2));
+        discoverAuras=true;settle();
+        check(unitStacks(conscript,"researchstackgift")==2 && std::abs(conscript->FirepowerMultiplier-1.05)<0.00001 &&
+            std::abs(conscript->ArmorMultiplier-1.05)<0.00001 && !has(ally,"researchstackgift"),
+            "unresearched ally supplies a layer without receiving the bonus");
+        ally->UnInit();
+        owner->Allies=ownerAllies;foe->Allies=foeAllies;
+        settle();
+        check(unitStacks(conscript,"researchstackgift")==1 && conscript->FirepowerMultiplier==1.0,
+            "withdrawing the allied layer returns to zero bonus");
         grantToUnit(first,PassiveGrant{{"beacon","enemybeacon","selfbeacon","stackbeacon","duplicatestackbeacon"},-1});
         grantToUnit(second,PassiveGrant{{"beacon","stackbeacon"},-1});
         passiveStacks[first->UniqueID]["beacon"]=passiveStacks[second->UniqueID]["beacon"]=1;

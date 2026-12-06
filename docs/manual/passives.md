@@ -43,6 +43,8 @@ Start a match, build a Grizzly Tank and damage it. Destroy an enemy with that ta
 
 A passive section is registered in `[Starfall.PassiveTypes]` and named by its ID. Configure either an event action or a continuous `WhileState` result using the fields appropriate for that context. `Action.*` fields belong to an event action. `Modifier.*` fields belong to a continuous state.
 
+While a unit is held by a temporal beam, its `OnInterval` timer pauses and its `WhileState` updates pause with the last applied effects retained. Both resume when the beam releases the unit; missed interval triggers are not replayed.
+
 ```ini
 [Starfall.PassiveTypes]
 0=(passive ID)
@@ -240,7 +242,7 @@ Action.Amount=10
 
 Each action takes a fresh snapshot of direct members in engine order. A carried transport receives the action itself. Its own passengers are a separate group. An empty group contributes no success, and one successful member is enough for the action to succeed. Trigger chance, cooldown, filters and formula variables keep their ordinary event semantics. Actions that need a map position skip members in limbo. For `RunScript`, iterate `ctx.self:occupants()` in Lua. `Transform` with `LandFirst=yes` requires a single recipient.
 
-The positional actions are exactly `FireWeapon`, `DetonateWarhead`, `RevealArea`, `SpawnUnit`, `SpawnBuilding`, `SpawnTerrain`, `SpawnCrate`, `SpawnPickup`, `RemovePickup`, `PlayAnim`, `PlaySound`, `ShakeScreen`, and `SpawnParticleSystem`. They accept `VictimLocation`; Lua can supply a point table as their `Target`. A missing/dead unit does not become a valid heal or transformation target merely because its old position is known.
+The positional actions are exactly `LaunchSuperWeapon`, `FireWeapon`, `DetonateWarhead`, `RevealArea`, `SpawnUnit`, `SpawnBuilding`, `SpawnTerrain`, `SpawnCrate`, `SpawnPickup`, `RemovePickup`, `PlayAnim`, `PlaySound`, `ShakeScreen`, and `SpawnParticleSystem`. They accept `VictimLocation`; Lua can supply a point table as their `Target`. A missing/dead unit does not become a valid heal or transformation target merely because its old position is known.
 
 ### Event pipeline and snapshots
 
@@ -721,6 +723,10 @@ Modifier.Aura.Stack=(boolean)
 ; Each distinct emitter contributes one layer per granted passive ID.
 ; Default: no
 
+Modifier.Aura.TargetResearch=(research project ID)
+; The recipient's house must own the project when coverage is sampled.
+; Default: empty
+
 ```
 
 Aura coverage uses horizontal center distance, includes the boundary, and refreshes every 15 frames. Loss of the source or its condition withdraws that source. An aura cannot directly grant a passive that itself defines an aura. A transport-support passive cannot directly grant another transport-support passive.
@@ -818,7 +824,7 @@ Action=GrantProductionLicense
 ; Action.UnitType=<registered unit or building ID>, Self, Target, or $Registered.TypeID.
 ; Self uses the holder's type. Target uses the event's counterpart type, including recycled units already removed.
 ; Action.Owner=Self (default), Attacker, Victim, or Player1 through Player8.
-; The grant is permanent, survives save/load, and counts for UnlockWithTech. A matching factory and build limits still apply.
+; The grant persists across saves. UnlockWithTech also requires a matching factory. Build limits still apply to actual production.
 
 Action=GrantRandomResearch
 ; Optional Action.Rarity=All (All,Common,Rare,Epic,Insane); no amount field.
@@ -861,6 +867,9 @@ Action=ChangeProjectileScale
 ; Change future projectile/explosion/spread scale.
 
 Action=SpawnUnit
+; Action.Inside=yes places compatible infantry or vehicles inside Action.Target (default Self).
+; Supports transports, infantry garrisons and absorbing buildings. Full or incompatible hosts skip the unit.
+; Tank bunker parking slots are excluded. Spawned contains successful entries. Default no.
 ; Action.UnitType or Action.UnitTypes; optional Action.Weights, Action.RandomCount, and Action.Owner=Self.
 ; Action.UnitType=Self uses the recorded holder type, including in OnDeath. Target uses the recorded counterpart type.
 ; Action.Target sets placement. Action.Count=1..256 sets attempts for one type, independent of the random form.
@@ -886,9 +895,14 @@ Action=SpawnBuilding
 
 Action=Transform
 ; Action.UnitType=<destination ID>, Self, Target or $Registered.TypeID. The usual conversion restrictions apply.
-; INI event sequences: Action.LandFirst=yes lets a Jumpjet (including BalloonHover) land before converting to Drive.
+; Action.TransformAnim=<registered animation ID> stops a single vehicle, plays the animation once in place of its body, then converts it and continues the INI action list. Omit for immediate conversion.
+; Walk and Jumpjet infantry can switch in either direction on passable ground while stationary off bridges (e.g. E1 and JUMPJET).
+; Walk and Teleport infantry (e.g. E1 and CLEG) can also switch in either direction while stationary off bridges. Wait for the native teleport and phase-in to finish before converting back.
+; INI event and active skills: Action.LandFirst=yes lands a Jumpjet (including BalloonHover) before converting to Walk infantry or a Drive vehicle.
 ; Searches up to 3 cells, times out after 450 frames, and resumes remaining results only on success. Default no.
-; With the public Phobos conversion API, Drive and landable Jumpjet vehicles (BalloonHover=no) can switch in either direction while stationary on passable ground, off bridges.
+; Non-naval Drive and landable Jumpjet vehicles (BalloonHover=no) can switch in either direction while stationary on passable ground, off bridges. The built-in conversion supports Phobos Build 48.
+; A Drive vehicle that converts to a Jumpjet with BalloonHover=yes takes off immediately.
+; Drive and Hover, or Hover and Ship, can also switch in either direction while stopped off bridges on terrain passable by the destination. These surface pairs exclude underwater types.
 ; Convert a living object within its class. Buildings require exactly matching occupied foundation cells; see conversion restrictions.
 
 Action=ChangeOwner
@@ -967,10 +981,20 @@ Action=FireWeapon
 ; Action.Weapon. Emit the specified weapon toward a unit or position.
 ; Uses the unit's primary muzzle by default and plays the configured Report sound.
 
+Action.Amount=(integer or formula)
+; Optional base damage for this shot, including zero or negative values.
+; Omit to use the weapon Damage. Warhead modifiers still apply on impact.
+
 Action.FireWeapon.TriggerDamagePassives=(yes or no)
 ; Allow this shot's hit to trigger damage-related passives such as retaliation.
 ; OnFire only. Default: yes. Set no to suppress damage passives for this shot.
 ; FireWeapon on other triggers suppresses damage passives to prevent chains.
+
+Action=LaunchSuperWeapon
+; Action.SuperWeapon is a registered superweapon ID, e.g. IronCurtainSpecial.
+; Launch once at Action.Target (default Self) for Action.Owner (default Self;
+; also Attacker, Victim, Neutral, Player1..Player8). No sidebar grant or charge required.
+; Supplies one cell. Launch-site requirements and type-specific behavior still apply.
 
 Action=DetonateWarhead
 ; Action.Warhead; optional nonnegative integer Action.Amount=0.
@@ -1123,7 +1147,7 @@ The sample installs one child when the passive is first gained. To install two o
 
 Each node uses `AttachNode.<name>.FLH` and optionally `AttachNode.<name>.Anchor`. An entry in `AttachSlots` with no node fields defaults to the body origin. For a free turret-relative placement, omit `Action.Node` and `Action.Slot` and set `Action.Anchor=Turret`, `Action.FLH=100,0,64`.
 
-The child follows its parent's position, rotation and ownership. It aims independently and prioritizes a reachable, legal target from a player attack order to its parent (or the open-topped carrier). A force-fire order against terrain directs each child to fire at that cell if its weapon can reach it. Stop interrupts the current attack. A normal move interrupts fire until movement ends, then independent targeting resumes. The same orders apply through an open-topped carrier. A transported parent and its attachments use only the parent's normal seat cost. The child hides with its cloaked or disguised parent. Destroying one child frees its slot. Removing the parent removes its attachments.
+A mounted vehicle follows the configured anchor for both position and hull facing. Body follows the parent hull. Turret follows the parent turret and falls back to Body on a parent without a turret. The mounted vehicle can aim its own turret independently. Ownership follows the parent. It aims independently and prioritizes a reachable, legal target from a player attack order to its parent (or the open-topped carrier). A force-fire order against terrain directs each child to fire at that cell if its weapon can reach it. Stop interrupts the current attack. A move interrupts the old attack and allows native threat-based acquisition during travel. Automatic fire skips zero-threat buildings. An explicit attack may still target them. The same orders apply through an open-topped carrier. A transported parent and its attachments use only the parent's normal seat cost. The child hides with its cloaked or disguised parent. Destroying one child frees its slot. Removing the parent removes its attachments.
 
 The child keeps its native type passives. Only its direct parent can grant, remove or change its passives and stacks. Parent state inheritance shares eligible firepower, armor, fire rate, range, multishot, visual and projectile scale, tint, weapon-slot disabling, EMP and berserk effects. Conditions and formulas use the parent as the source. The same passive ID is evaluated once. Movement speed, power output, weapon replacement, attached animations and passive distribution stay with their original holder. Every attachment resists mind control. Damage immunity applies while either the parent or the child is immune, regardless of the exclusion list.
 
@@ -1243,20 +1267,20 @@ Construction/selling, active production, passengers, garrison occupants, upgrade
 
 ### Land before vehicle transformation
 
-Use `Action.LandFirst=yes` on an INI `Transform` action to land an eligible jumpjet vehicle before converting it to a compatible ground vehicle. This option requires the public Phobos conversion interface. The action searches for a suitable landing cell within three cells and waits for the native landing to complete. If no cell is available, the destination becomes blocked, the order changes, or the 450-frame limit expires, the conversion fails.
+Use `Action.LandFirst=yes` on an INI `Transform` action to land eligible Jumpjet infantry or a Jumpjet vehicle before converting it to its ground counterpart. This option works with the built-in converter on Phobos Build 48. The action searches for a suitable landing cell within three cells and waits for the native landing to complete. If no cell is available, the destination becomes blocked, the order changes, or the 450-frame limit expires, the conversion fails.
 
 ```ini
 [ActionSectionID]
 Action=Transform
-Action.UnitType=(destination vehicle ID, Self, Target or $Registered.TypeID)
-; Selects the ground vehicle type.
+Action.UnitType=(destination infantry or vehicle ID, Self, Target or $Registered.TypeID)
+; Selects the ground type in the same object class.
 
 Action.LandFirst=(boolean)
-; Lands an eligible jumpjet vehicle before converting it.
+; Lands eligible Jumpjet infantry or a Jumpjet vehicle before converting it.
 ; Default: no
 ```
 
-The destination must be a compatible Drive locomotor vehicle. A pending landing can defer subsequent results in the INI action list. Lua action calls are synchronous and reject `LandFirst`; use the INI result list for this behavior.
+The destination uses Walk for infantry or Drive for vehicles. A pending landing can defer subsequent results in the INI action list. Lua action calls are synchronous and reject `LandFirst`; use the INI result list for this behavior.
 
 ### Multiple actions
 An ordered `Actions` list may pause before a subsequent step. For example, use `Actions=WindUp,HealSelf` with `Action=Delay` and `Action.Frames=15` in `[WindUp]`. Frames must be a positive integer. Each delay counts from the time that step is reached. Queuing the continuation counts as success for cooldown and cast feedback. No trigger checks or earlier steps are repeated.

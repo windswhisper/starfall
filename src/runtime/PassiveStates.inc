@@ -305,7 +305,7 @@ std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass
         if(sample!=nearbySamples.end() && sample->second.count>=0) live.nearbyCount=sample->second.count;
     }
     auto result=formula.expression.evaluate(hp.current,hp.maximum,0,distance,heldUnitStacks(unit,skillId),
-        values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter,moveDistance(formula,unit));
+        values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter,moveDistance(formula,unit),unit->UniqueID,target?target->UniqueID:0,Logistics::cargoCount);
     if(!result && !missing) formula.report();
     return result;
 }
@@ -317,13 +317,21 @@ bool matchesHolderState(TechnoClass* unit,const Skill& s,int bits,UnitHealth::Va
     }
     return s.deployPosture==DeployPosture::None || deploymentOf(unit)==s.deployPosture;
 }
+std::map<TimerKey,bool> observedStateActive;
 bool stateActive(TechnoClass* unit,const Skill& s,int bits,UnitHealth::Values hp,unsigned frame) {
-    if(!matchesHolderState(unit,s,bits,hp,false)) return false;
-    if(!nearbyState(unit,s,frame)) return false;
-    if(!s.stateDelayFrames) return true;
-    auto& timer=stateTimers.try_emplace({unit->UniqueID,s.id},StateTimer{frame,true}).first->second;
-    timer.observed=true;
-    return frame-timer.start>=s.stateDelayFrames;
+    TimerKey key{unit->UniqueID,s.id};
+    if(unit->TemporalTargetingMe) {
+        auto cached=observedStateActive.find(key);
+        return cached!=observedStateActive.end() && cached->second;
+    }
+    bool active=matchesHolderState(unit,s,bits,hp,false) && nearbyState(unit,s,frame);
+    if(active && s.stateDelayFrames) {
+        auto& timer=stateTimers.try_emplace(key,StateTimer{frame,true}).first->second;
+        timer.observed=true;
+        active=frame-timer.start>=s.stateDelayFrames;
+    }
+    observedStateActive[key]=active;
+    return active;
 }
 std::set<DWORD> mirageUnits,immuneUnits,mindImmuneUnits,empUnits,cloakableUnits;
 bool empLocked(const AbstractClass* unit) {return unit && empUnits.contains(unit->UniqueID);}
@@ -460,19 +468,38 @@ size_t appendMountStates(TechnoClass* child,vector<string>& ids,TechnoClass*& pa
     return ownCount;
 }
 void tickStates() {
+    auto previousShields=ProjectileShield::active;
     ProjectileShield::clear();
     if(UnitMount::links.empty() && buildingPower.empty() && !anyStateSkills && !anyPassiveVisuals && attachedAnims.empty() && activeAnimStates.empty() && applied.empty() && stateTimers.empty() && mirageUnits.empty() && immuneUnits.empty() && mindImmuneUnits.empty() && empUnits.empty() && cloakableUnits.empty()) return;
-    for(auto& entry:activeTooltips) entry.second.clear();
+    auto previousTooltips=std::move(activeTooltips);
+    activeTooltips.clear();
     AnimFrame animFrame;
     for(auto& [key,anim]:attachedAnims) anim.seen=false;
     std::set<TimerKey> nextAnimStates;
     std::set<DWORD> nextMirage,nextImmune,nextMindImmune,nextEmp,nextCloakable;
+    std::map<DWORD,ShotBonus> nextRandomShot;
     vector<TargetClass> empCrashes;
     const unsigned frame=static_cast<unsigned>(Unsorted::CurrentFrame);
     for(auto& [key,sample]:nearbySamples) sample.seen=false;
     for(auto& [key,timer]:stateTimers) if(!transportStateKeys.contains(key)) timer.observed=false;
     for(auto* unit:TechnoClass::Array) {
         if(!unit) continue;
+        if(alive(unit) && unit->IsOnMap && !unit->InLimbo && unit->TemporalTargetingMe) {
+            const auto id=unit->UniqueID;
+            for(auto& [key,timer]:stateTimers) if(key.first==id) {timer.observed=true;++timer.start;}
+            for(auto& [key,sample]:nearbySamples) if(key.first==id) {sample.seen=true;++sample.next;}
+            for(auto& [key,anim]:attachedAnims) if(key.first==id) anim.seen=true;
+            for(const auto& key:activeAnimStates) if(key.first==id) nextAnimStates.insert(key);
+            for(const auto& shield:previousShields) if(shield.unit==unit) ProjectileShield::active.push_back(shield);
+            if(auto it=previousTooltips.find(id);it!=previousTooltips.end()) activeTooltips.emplace(id,std::move(it->second));
+            if(auto it=randomShotState.find(id);it!=randomShotState.end()) nextRandomShot.emplace(id,it->second);
+            if(mirageUnits.contains(id)) nextMirage.insert(id);
+            if(immuneUnits.contains(id)) nextImmune.insert(id);
+            if(mindImmuneUnits.contains(id)) nextMindImmune.insert(id);
+            if(empUnits.contains(id)) nextEmp.insert(id);
+            if(cloakableUnits.contains(id)) nextCloakable.insert(id);
+            continue;
+        }
         reconcileUnitStacks(unit);
         auto old=applied.find(unit->UniqueID);
         Factors desired=identity;
@@ -551,6 +578,12 @@ void tickStates() {
                 if(riding) continue;
                 if(onMap && !inherited && s.shield.radius>0)
                     ProjectileShield::active.push_back({unit,s.shield});
+                if(onMap && !inherited && s.randomShot.active()) {
+                    auto& bonus=nextRandomShot[unit->UniqueID];
+                    bonus.damage=std::max(bonus.damage,s.randomShot.damage);
+                    bonus.projectileScale=std::max(bonus.projectileScale,s.randomShot.projectileScale);
+                    bonus.rearm=std::max(bonus.rearm,s.randomShot.rearm);
+                }
                 scaleFactor*=multipliers[visualScaleMultiplierIndex];
                 projectileFactor*=multipliers[projectileScaleMultiplierIndex];
                 if(!inherited) powerFactor=std::min(10000.0,powerFactor*multipliers[powerMultiplierIndex]);
@@ -636,6 +669,7 @@ void tickStates() {
     mindImmuneUnits.swap(nextMindImmune);
     cloakableUnits.swap(nextCloakable);
     activeAnimStates.swap(nextAnimStates);
+    randomShotState.swap(nextRandomShot);
     std::erase_if(nearbySamples,[](const auto& p){return !p.second.seen;});
     std::erase_if(stateTimers,[](const auto& item){return !item.second.observed;});
 }

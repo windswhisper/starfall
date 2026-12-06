@@ -271,6 +271,24 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
               "scheduled unit results recheck ownership and exclude infantry");
         for(auto u:UnitClass::Array) if(u->UniqueID==id) victim=u;
         std::ofstream("sequence.log",std::ios::app)<<"delayed victim hp "<<(victim?victim->Health:-1)<<"\n";
+        Objects units{{captured->UniqueID,captured}};
+        Event event{};event.owner=h->ArrayIndex;event.holder=captured->UniqueID;
+        auto launch=[&](const char* id){
+            Skill skill{};skill.trigger="onfire";
+            ScriptFields fields{{"action","launchsuperweapon"},{"action.superweapon",id}};
+            return readAction(skill,"bonus-launch",&fields) && apply(skill.actions.front(),event,captured,units,0);
+        };
+        auto iron=SuperWeaponTypeClass::Find("IronCurtainSpecial");
+        auto instance=iron?h->Supers.GetItemOrDefault(iron->ArrayIndex):nullptr;
+        check(instance && !instance->IsPresent && !captured->IsIronCurtained(),"native bonus launch starts unowned");
+        check(launch("IronCurtainSpecial") && captured->IsIronCurtained() && !instance->IsPresent,
+              "bonus launch invokes native iron curtain without granting it");
+        auto originalCast=ActionSequence::lastCast;
+        auto custom=h->Supers.Items[a->ArrayIndex];
+        const bool ready=custom->IsReady;
+        auto timeLeft=custom->RechargeTimer.GetTimeLeft();
+        check(launch(a->ID) && ActionSequence::lastCast==originalCast+1 && custom->IsReady==ready &&
+              custom->RechargeTimer.GetTimeLeft()==timeLeft,"bonus launch runs custom sequence without consuming charge");
         check(victim && victim->Health==1970,"delayed damage");
         check(ActionSequence::casts.empty() && ActionSequence::timers.queue.empty(),"retired cast");
         if(!load) testNearby(h);

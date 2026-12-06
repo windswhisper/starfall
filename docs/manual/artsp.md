@@ -22,6 +22,21 @@ The vehicle supplies facing, turret placement, barrel elevation, recoil and the 
 
 Lua recipes accept the same keys. For example, `ctx:registerType("HTNK", {TurretModel="GTNKTUR", BarrelModel="none"})` creates or reuses a Rhino variant with the Grizzly turret. Models are chosen per type and restored after loading a save.
 
+## Cloaked silhouettes
+
+Fully cloaked, undetected enemy infantry and vehicles can show a faint silhouette in the current player's visible terrain. Native selection, targeting, detection, and allied visibility still apply. Set these keys in rulesmd.ini or the map.
+
+```ini
+[AudioVisual]
+Cloak.Visible=no
+Cloak.Opacity=60%
+
+[MTNK]
+Cloak.Visible=yes
+```
+
+`Cloak.Visible` on a unit type overrides the global default in either direction. Omission inherits the default. Opacity is global, from 0% (hidden) to 100% (full native cloak silhouette).
+
 ## Unit labels
 
 Set `TipsLabel` on an infantry, vehicle, aircraft or building type in `rulesmd.ini`. A map can override the label in the same type section. Each visible instance displays the text above its health bar, even when unselected. The label has a blue-black background and light lettering. Leave it empty or omit it to hide the label.

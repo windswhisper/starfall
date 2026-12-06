@@ -88,11 +88,35 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCost,5) {
         check(factory->DemandProduction(types[0],house,false) && factory->Balance==types[0]->GetActualCost(house),"factory matches quoted price");
         check(factory->AbandonProduction(),"cancel discounted order");
         delete factory;
+        Research::Option nativeGate;
+        nativeGate.unlockWithTech={"e1"};
+        auto qualifies=[&] {return Research::meetsCountryOrTech(h,nativeGate,"test");};
+        check(!qualifies(),"missing factory prevents sidebar unlock");
+        auto& gate=Research::options.back();
+        auto savedGate=gate.unlockWithTech;
+        gate.unlockWithTech={"e1"};
+        Research::freeTickets.emplace(123,Research::FreeResearchTicket{h,{"licensedupgrade"},{}});
+        check(Research::ticketOptions(123,h,house->Type->ID).empty(),"no ticket offer before factory");
         auto barracksType=BuildingTypeClass::Find("GAPILE");
         auto barracks=static_cast<BuildingClass*>(barracksType->CreateObject(house));
         CellStruct site{50,65};auto cell=MapClass::Instance.TryGetCellAt(site);
         check(barracks && cell && barracks->Unlimbo(cell->GetCoordsWithBridge(),DirType::North),"license factory placed");
         barracks->QueueMission(Mission::Guard,false);
+        check(!Research::Detail::hasProductionLicense(house,types[3]) && qualifies(),
+              "native sidebar tech qualifies without a license");
+        reinterpret_cast<void(__thiscall*)(HouseClass*)>(0x50AF10)(house);
+        check(!Research::ticketOptions(123,h,house->Type->ID).empty(),"tech tree refresh updates cached offers");
+        Research::freeTickets.erase(123);
+        gate.unlockWithTech=savedGate;
+        Research::clearOfferCache();
+        auto giLimit=types[3]->BuildLimit;
+        types[3]->BuildLimit=0;
+        check(qualifies() && types[3]->BuildLimit==0 && house->CanBuild(types[3],false,false)!=CanBuildResult::Buildable,
+              "sidebar condition ignores quota without changing production");
+        types[3]->BuildLimit=giLimit;
+        check(Research::Detail::grantProductionLicense(other->ArrayIndex,types[3]) &&
+              !Research::meetsCountryOrTech(other->ArrayIndex,nativeGate,"test"),
+              "license alone cannot replace a factory");
         check(house->CanBuild(licensed,false,false)!=CanBuildResult::Buildable,"no access before research");
         Research::award(h,100);
         check(!Research::canOfferFree(h,house->Type->ID,{"licensedupgrade"},{},-1) &&
@@ -103,6 +127,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCost,5) {
         auto limit=licensed->BuildLimit;
         licensed->BuildLimit=0;
         check(house->CanBuild(licensed,false,false)!=CanBuildResult::Buildable,"license respects build limit");
+        check(Research::canOfferFree(h,house->Type->ID,{"licensedupgrade"},{},-1) && licensed->BuildLimit==0,
+              "licensed sidebar gate ignores build limit");
         licensed->BuildLimit=limit;
         checkResearchRoundSave(h);
         std::ofstream("research-seed.txt")<<Research::raritySequenceSeed.value();

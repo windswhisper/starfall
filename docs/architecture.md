@@ -18,8 +18,7 @@
 | `src/BuildingTransform.h` / `BuildingTransform.cpp` | 完整占地一致性、建筑转换资格、原生对象创建与身份衔接；运行时回调重绑定缓存，已有按 ID 保存的被动和 Lua 状态继续使用 |
 | `src/CarrierConversion.h` / `CarrierConversion.cpp` | 移动母体内置变形时调整子机槽位。游戏的子机管理器持有母子关联和补充计时，并负责存读档 |
 | `modules/ActSp/` | 飞行子机、地面守卫、高级驻军、可建造高台，与主运行时共用游戏循环和存读档入口 |
-| [`modules/Logistics/`](../modules/Logistics/README.md) | 物流子模块（设计阶段）。负责物品占位、库存、道路运输、泊位和派单 |
-| [`modules/Logistics/`](../modules/Logistics/README.md) | 物流子模块（设计阶段）。负责物品占位、库存、道路运输、泊位和派单 |
+| [`modules/Logistics/`](../modules/Logistics/README.md) | 地面货运、建筑库存、泊位与任务分配 |
 | `modules/ArtSp/` | 视觉效果子模块。`TracerRules.cpp` 读取武器与美术配置、按单位和武器计数，`TracerDraw.cpp` 管理短时曳光并在战术视图绘制 |
 | `modules/ArtSp/ContinuousBeam.cpp` | 按武器规则维护主目标光束，更新枪口、瞄准点及可见线段，在场景重置与单位销毁时清理锁定 |
 | `src/Starfall.cpp` | 场景初始化与重置、每帧调用顺序、被动事件队列与分发、跨模块协调 |

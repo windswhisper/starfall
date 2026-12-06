@@ -25,6 +25,7 @@ Place `Starfall.dll` in the game directory and load it with a compatible Syringe
 
 ```ini
 [Starfall.Research]
+Enabled=yes
 InitialPoints=100
 
 [Starfall.ResearchTypes]
@@ -103,7 +104,7 @@ Countries=(list)
 ; Default: unrestricted when both filters are omitted
 
 UnlockWithTech=(comma-separated type IDs)
-; Alternative to a country match. A player with a production license for any listed type qualifies; licenses can come from UnlockTech or GrantProductionLicense. With only this field, a license is required. Countries=* admits every country. Other project conditions still apply. Example: Countries=British and UnlockWithTech=SNIPE. Building rewards keep their existing country-filter exemption.
+; Alternative to a country match. Any listed type unlocked in that player’s production sidebar qualifies, including native unlocks and production licenses. A matching factory is required. Reaching a build limit does not remove eligibility. Replaced types follow their current production model. If Countries is omitted, this check is required. Countries=* admits every country. Other project conditions still apply. Example: Countries=British and UnlockWithTech=SNIPE. Building rewards keep their existing country-filter exemption.
 ; Default: empty
 
 Counters=(comma-separated counter names)
@@ -287,6 +288,10 @@ Passive=(one or more registered passive IDs)
 TargetTypes=(comma-separated type IDs or category selectors)
 ; Selects eligible units owned by the researcher.
 ; Required
+
+ExcludeSpawned=(boolean)
+; Excludes types marked Spawned=yes, even when TargetTypes lists their IDs explicitly.
+; Default: yes
 ```
 
 #### GiveCredits
@@ -377,6 +382,7 @@ ToType=(registered type ID)
 [ResearchProjectID or EffectSectionID]
 Effect=ConvertInfantry
 ; Converts eligible existing infantry owned by the acquiring house.
+; Walk infantry can switch to and from Jumpjet or Teleport infantry while stationary on passable ground off bridges. Airborne and phasing units are skipped.
 
 FromType=(infantry type ID)
 ; Existing infantry type.
@@ -462,6 +468,7 @@ Both fields are required. Specify concrete production type IDs and a nonzero sig
 [FieldReinforcements]
 Effect=ExecuteActions
 TargetTypes=GAPILE
+MaxTargets=2
 Actions=DeliverTank,TrainTank
 
 [DeliverTank]
@@ -474,7 +481,7 @@ Action.Target=Spawned
 Action.Levels=1
 ```
 
-Both fields are required. TargetTypes accepts concrete IDs and the same category selectors as GrantPassive. Each matching live, on-map unit belonging to the researcher runs the ordered list once. Self and Target refer to that recipient. Spawned belongs to that recipient's list. Spawned or subsequently built units do not join the original selection. A RunScript step uses the ordinary unit script context with the recipient as ctx.self.
+TargetTypes and Actions are required. Optional MaxTargets caps the number of recipients per execution. Omit it or set it to 0 for unlimited recipients. Eligible units are processed in ascending instance ID order. Each recipient consumes one slot for its whole action list. TargetTypes accepts concrete IDs and the same category selectors as GrantPassive. Each selected live, on-map unit belonging to the researcher runs the ordered list once. Self and Target refer to that recipient. Spawned belongs to that recipient's list. Spawned or subsequently built units do not join the original selection. A RunScript step uses the ordinary unit script context with the recipient as ctx.self.
 
 An ordinary purchase runs its action reward after ownership and payment are committed. A project whose sole effect has no recipients cannot be purchased. A repeat acquisition selects again. Loading a save does not rerun the award. Delay, landing-first conversion, damage interception and pre-fire replacement require other contexts.
 
@@ -527,7 +534,7 @@ Fields in `[Starfall.Research]`:
 [Starfall.Research]
 Enabled=(boolean)
 ; yes,true,1 enable; no,false,0 disable research UI, point awards, purchases, and free research rewards. Stored ownership/points are retained.
-; Default: yes
+; Default: no
 
 ShowAvailableAnimation=(boolean)
 ; Five blue trails converge on the research button when an ordinary purchase becomes available or the player receives a free choice. Each free entitlement triggers one local notification.

@@ -1,6 +1,7 @@
 #include "VisualScale.h"
 #include "ForceMove.h"
 #include "../modules/ActSp/HighPlatforms.h"
+#include "../modules/ActSp/EntityWalls.h"
 #include <FootClass.h>
 #include <UnitClass.h>
 #include <AnimClass.h>
@@ -261,6 +262,7 @@ void clearSprites() { sprites.clear();cacheBytes=0;placementScales.clear();build
 DEFINE_HOOK(0x6D5284,SF_PlacementScaleBegin,6) {
     VisualScale::placementScale=100;
     if(R->EBX<int>()>=R->ECX<int>()) {
+        EntityWalls::drawPreview(R->Stack<bool>(0x58));
         auto object=DisplayClass::Instance.CurrentBuilding;
         if(object && object->WhatAmI()==AbstractType::Building)
             VisualScale::placementScale=VisualScale::placementPercent(static_cast<BuildingClass*>(object)->Type);

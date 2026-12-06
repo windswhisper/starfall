@@ -56,6 +56,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
         check(Research::describe(2,h)==L"Missing —, unit —, zero —, valid 5, open —" && Research::available(2),
             "bad detail formulas affect only their own text");
         check(Research::grantNamed(h,house->Type->ID,"antiarmor")>=0 && Research::grantNamed(f,foe->Type->ID,"antiarmor")>=0,"both houses acquire research");
+        check(BuildingSpawn::createAt(BuildingTypeClass::Find("GAPILE"),house,{50,65}),"stage reward has a barracks");
         auto truck=place("TRUCKA",house),soldier=place("E1",house);
         const int infantryCost=soldier->GetTechnoType()->GetActualCost(house);
         const int cash=house->Available_Money(),price=grizzly->GetActualCost(house);

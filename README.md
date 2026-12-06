@@ -4,7 +4,7 @@
 
 Starfall Lab（流火实验室，简称流火）是《红色警戒 2：尤里的复仇》的 32 位 DLL 扩展。通过 INI 配置单位被动、科研选项、国家限制和前置项目。玩家可通过地图触发器或建筑获取科研点，每 100 点购买一项研究。
 
-当前版本：**0.45**。支持事件触发与持续状态、可叠加被动、信号联动，以及可配置的科研三选一。自定义点选超武可用 `Type=ActionSequence` 执行 INI 结果和 Lua 脚本。[超武配置说明](docs/manual.html#super-action-sequence) · [0.45 中文规则手册](https://windswhisper.github.io/starfall/docs/zh-cn/starfall.html)
+当前版本：**0.46**。支持事件触发与持续状态、可叠加被动、信号联动，以及可配置的科研三选一。自定义点选超武可用 `Type=ActionSequence` 执行 INI 结果和 Lua 脚本。[超武配置说明](docs/manual.html#super-action-sequence) · [0.46 中文规则手册](https://windswhisper.github.io/starfall/docs/zh-cn/starfall.html)
 
 ![科研三选一界面示意图](docs/zh-cn/research/media/research-three-choices.png)
 
@@ -24,7 +24,7 @@ Starfall Lab（流火实验室，简称流火）是《红色警戒 2：尤里的
 
 **ArtSp 视觉效果子模块**随同一 DLL 提供武器曳光。在 `rulesmd.ini` 的武器段引用样式，在 `artmd.ini` 定义颜色、长度、宽度与速度。[曳光配置](docs/manual/artsp.md)
 
-**Logistics 物流子模块**处于设计阶段，规划建筑按需派车、沿路取货和返站交货。[模块设计](modules/Logistics/README.md)
+**Logistics 物流子模块**支持需求建筑派出地面货车，前往供货站取货并返站交货。[物流配置](docs/zh-cn/logistics/overview.md)
 
 安装 Git 和 Visual Studio 2022（Community 或 Build Tools）。勾选“使用 C++ 的桌面开发”，包含 MSVC v143 x86/x64 工具和 Windows SDK。编译本身无需安装游戏。
 
@@ -34,7 +34,7 @@ cd starfall
 .\build.cmd
 ```
 
-产物为 `build\Starfall.dll`。如果已普通克隆仓库，可直接运行脚本补齐 YRpp。更新源码后用 `git submodule update --init` 同步依赖到项目记录的提交。GitHub 的 Download ZIP 不含子模块，请使用 Git 克隆。
+运行包为 `build\Starfall-runtime.zip`，内含 `Starfall.dll` 和 `Starfall.mix`。如果已普通克隆仓库，可直接运行脚本补齐 YRpp。更新源码后用 `git submodule update --init` 同步依赖到项目记录的提交。GitHub 的 Download ZIP 不含子模块，请使用 Git 克隆。
 
 源码职责、状态所有权和模块构建清单见 [模块边界说明](docs/architecture.md)。
 
@@ -44,11 +44,15 @@ cd starfall
 
 ### Ares 与 Phobos 兼容性
 
+推荐与流火一同使用 **Ares 3.0p1** 和 **Phobos Build 48（b48）**。
+
+流火以官方 [Phobos Build 48](https://github.com/Phobos-developers/Phobos/releases/tag/build-48) 作为开发参考与兼容测试基线。编译流火时使用本仓库固定的 YRpp 子模块。
+
 - **Ares**：可与公版 Ares 配合使用，流火的单位转换不依赖 Ares。永久心控免疫针对 Ares 3.0p1 适配；其他版本或构建的兼容性需要验证，不匹配时会在 `Starfall.log` 记录。
 - **Phobos**：可与公版 Phobos 配合使用。步兵、载具和飞行器转换优先调用 `ConvertToType_Phobos`。未加载 Phobos、版本缺少该接口，或接口明确返回未实现时，自动使用流火内置转换，并执行其类型、载员和单位状态检查。内置转换支持携带 Ares 自定义子机和导弹的移动母体。不同版本和其他扩展组合的兼容性需要分别验证。
 
-1. 把编译出的 `Starfall.dll` 放在游戏根目录，与 `gamemd.exe` 同级。可在游戏实际加载的 `rulesmd.ini` 中配置流火，也可自行创建 `Starfall.ini`。默认科研面板、图标和示例音效已打包在 DLL 中，无需另行复制。自定义 PNG 图标和 WAV 音效需按配置放置。
-2. 使用与所选扩展版本匹配的 Syringe 或 SyringeEx 启动游戏。与 Phobos 同时使用时，应让 Starfall 先于 Phobos 加载，以保持心控免疫生效。战场右上角的图标打开科研面板。
+1. 解压运行包，把 `Starfall.dll` 和 `Starfall.mix` 一起放在游戏根目录，与 `gamemd.exe` 同级。可在游戏实际加载的 `rulesmd.ini` 中配置流火，也可自行创建 `Starfall.ini`。默认界面贴图和科研音效由流火从 `Starfall.mix` 读取，请保留此文件名。自定义 PNG 图标和 WAV 音效需按配置放置。
+2. 使用与所选扩展版本匹配的 Syringe 或 SyringeEx 启动游戏。与 Phobos 同时使用时，应让 Starfall 先于 Phobos 加载，以保持心控免疫生效。科研默认关闭。需要时在 `[Starfall.Research]` 下设置 `Enabled=yes`，再点击战场右上角的图标打开科研面板。
 3. 可选：将 [tests/maps](tests/maps) 中的地图放入客户端的 `Maps/Custom/`。在 `Starfall - Research Points Test` 选择 1 号出生位，地图触发器先给 90 点，在 `[CAHOSP]` 配置 `Starfall.ResearchPoints=10` 和 `Starfall.ResearchInterval=150` 后，科技医院运行 150 帧即可补齐到 100 点。
 
 从双 DLL 版本升级时，将旧 `ActSp.dll` 移出游戏目录，并删除启动配置中的 `-i=ActSp.dll`。原有特殊行为配置可直接使用。

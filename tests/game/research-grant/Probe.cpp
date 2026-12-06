@@ -48,6 +48,21 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchGrant,5) {
             checkExternalList(h,"\0",2),"external DLL distinguishes missing house and empty ownership");
         check(skills.contains("rarereward") && skills.contains("epicreward") && skills.contains("scriptreward") &&
             !skills.contains("badrarity") && !skills.contains("badrarityfield"),"random research configuration validated");
+        auto hornet=AircraftTypeClass::Find("HORNET");
+        auto orca=AircraftTypeClass::Find("ORCA");
+        check(hornet && hornet->Spawned && orca && !orca->Spawned,"native aircraft flags");
+        auto drone=static_cast<AircraftClass*>(hornet->CreateObject(house));
+        auto plane=static_cast<AircraftClass*>(orca->CreateObject(house));
+        check(drone && plane && Research::available(14) && Research::available(15),"aircraft fixtures and grants");
+        Research::unlocked[h].insert("aircraftgrant");
+        check(researchOffer(drone).empty() && researchOffer(plane).size()==1,"default excludes spawned aircraft only");
+        Research::unlocked[h].erase("aircraftgrant");
+        Research::unlocked[h].insert("carriergrant");
+        auto grants=researchOffer(drone);
+        check(grants.size()==1 && grants.begin()->first.second=="basearmor" && researchOffer(plane).size()==1,
+            "nested grants independently opt in by ID and exclude by wildcard");
+        Research::unlocked[h].erase("carriergrant");
+        drone->UnInit();plane->UnInit();
         // Apply the boost to the actual target type supplied by the base map.
         auto& boost=Research::options[7];boost.types={lower(target->GetTechnoType()->ID)};
         const auto detail=Research::describe(7,v);

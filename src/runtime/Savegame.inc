@@ -33,6 +33,7 @@ constexpr DWORD unitResearchSaveTag=0x86504653;
 constexpr DWORD recipeFieldsSaveTag=0x89504653;
 constexpr DWORD equipmentSaveTag=0x8A504653;
 constexpr DWORD productionOrderSaveTag=0x8B504653;
+constexpr DWORD transformAnimationSaveTag=0x8C504653;
 constexpr DWORD registeredVehiclesSaveTag=0x88504653;
 constexpr DWORD productionLicensesSaveTag=0x87504653;
 constexpr DWORD playerVariablesSaveTag=0x85504653;
@@ -112,9 +113,11 @@ struct Reader {
 };
 #include "../../modules/ActSp/UnitOrderSave.inc"
 #include "../../modules/ActSp/DecoySave.inc"
+#include "../../modules/Logistics/Save.inc"
 constexpr wchar_t flightStreamName[]=L"Starfall.ProjectileScript";
 bool saveFlightState(IStorage* storage) {
     Writer w;
+
     w.word(1);w.word(static_cast<DWORD>(ProjectileScript::mapSpeeds.size()));
     for(const auto& [key,speed]:ProjectileScript::mapSpeeds) {w.str(key);w.word(speed);}
     w.word(static_cast<DWORD>(ProjectileScript::flights.size()));
@@ -177,7 +180,7 @@ bool saveState(IStream* stream) {
     const bool saveDelays=saveCastArt || !delayedResults.empty();
     const bool saveMountOrders=saveDelays || std::any_of(UnitMount::links.begin(),UnitMount::links.end(),[](const auto& entry){
         const auto& link=entry.second;
-        return link.groundOrder.X>=0 || link.holdWhileMoving || link.interruptedFrame==Unsorted::CurrentFrame;
+        return link.groundOrder.X>=0 || link.interruptedFrame==Unsorted::CurrentFrame;
     });
     const bool saveTargetTypes=saveMountOrders || std::any_of(pending.begin(),pending.end(),[](const Event& e){
         return e.holderType || e.targetType || e.senderType || e.consumedType;
@@ -206,6 +209,9 @@ bool saveState(IStream* stream) {
     w.word(static_cast<DWORD>(pending.size()+delayedResults.size()));
     const bool saveRegistered=!EquipmentRecipes::designs.empty() || !RegisteredTypes::types.empty() || !TypeRecipes::mapOverrides.empty() || std::any_of(pending.begin(),pending.end(),[](const Event& e){return !e.registeredType.empty();}) ||
         std::any_of(delayedResults.begin(),delayedResults.end(),[](const auto& entry){return !entry.second.registeredType.empty();});
+    const bool saveTransformAnimations=std::any_of(pending.begin(),pending.end(),[](const Event& e){
+        return e.landing && (!e.landing->animation.empty() || e.trigger=="oncast");
+    });
     auto writeEvent=[&](const Event& e) {
         if(saveRegistered) w.str(e.registeredType);
         if(saveDelays) {
@@ -221,6 +227,10 @@ bool saveState(IStream* stream) {
                 const auto& l=*e.landing;
                 w.word(l.unit);w.word(l.house);w.word(l.started);w.word(l.cell.X);w.word(l.cell.Y);
                 w.str(l.from);w.str(l.to);w.str(l.skill);w.word(l.nextDraw);
+                if(saveTransformAnimations) {
+                    w.str(l.animation);w.word(static_cast<unsigned>(l.phase));w.word(l.animationId);w.word(l.landFirst);
+                    w.word(e.castAim.X);w.word(e.castAim.Y);w.word(e.castOrigin.X);w.word(e.castOrigin.Y);
+                }
             }
             if(e.landing || e.delay) {
                 if(saveSpawned) {
@@ -512,7 +522,8 @@ bool saveState(IStream* stream) {
             w.word(l.turret);w.word(l.transportFire);w.word(l.carrierId);w.word(l.orderId);
             if(saveMountOrders) {
                 w.word(l.groundOrder.X);w.word(l.groundOrder.Y);
-                w.word(l.holdWhileMoving);w.word(l.interruptedFrame==Unsorted::CurrentFrame);
+                w.word(0); // Former movement fire lock.
+                w.word(l.interruptedFrame==Unsorted::CurrentFrame);
             }
             w.word(static_cast<DWORD>(l.excluded.size()));
             for(const auto& value:l.excluded) w.str(value);
@@ -690,6 +701,11 @@ bool saveState(IStream* stream) {
         if(w.bytes.size()>64*1024*1024) return false;
         header[0]=productionOrderSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
     }
+    if(saveTransformAnimations) {
+        w.word(header[0]);w.word(header[1]);
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=transformAnimationSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -703,11 +719,20 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>productionOrderSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>transformAnimationSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
     if(FAILED(stream->Read(data.data(),header[1],&got)) || got!=header[1]) return fail("truncated payload");
+    const bool restoreTransformAnimations=header[0]==transformAnimationSaveTag;
+    if(restoreTransformAnimations) {
+        if(data.size()<8) return fail("missing transform animation footer");
+        Reader footer{data,data.size()-8};
+        header[0]=footer.word();header[1]=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<landingSaveTag ||
+           header[0]>productionOrderSaveTag || header[1]!=data.size()-8) return fail("invalid transform animation footer");
+        data.resize(header[1]);
+    }
     Research::Detail::ProductionOrder restoredProductionOrder;
     if(header[0]==productionOrderSaveTag) {
         if(data.size()<8) return fail("missing production order footer");
@@ -856,10 +881,18 @@ bool loadState(IStream* stream) {
         if(header[0]>=landingSaveTag && r.word()) {
             auto unit=r.word(),house=r.word(),started=r.word(),x=r.word(),y=r.word();
             LandingOrder order{unit,house,started,{short(x),short(y)},r.str(),r.str(),r.str(),static_cast<int>(r.word())};
+            if(restoreTransformAnimations) {
+                order.animation=r.str();order.phase=static_cast<LandingOrder::Phase>(r.word());
+                order.animationId=r.word();order.landFirst=r.word()!=0;
+                castAim={short(r.word()),short(r.word())};castOrigin={short(r.word()),short(r.word())};
+                if(order.phase>LandingOrder::Phase::Playing || (order.phase!=LandingOrder::Phase::Landing && order.animation.empty()) ||
+                    (order.phase==LandingOrder::Phase::Playing && !order.animationId)) r.ok=false;
+            }
             if(delay || !unit || house>=128 || x>=512 || y>=512 || order.nextDraw<1 || order.skill.empty() || order.from.empty() || order.to.empty()) r.ok=false;
             landing=std::move(order);
         }
         if(landing || delay) {
+
             if(header[0]>=spawnedTargetsSaveTag) {
                 for(auto count=r.word();count && r.ok;--count) {
                     auto id=r.word();
@@ -940,6 +973,7 @@ bool loadState(IStream* stream) {
             }
         }
         if(landing || delay) {
+            e.castAim=castAim;e.castOrigin=castOrigin;
             e.spawned=std::move(spawned);
             e.landing=std::move(landing);e.consumedTarget=consumed;e.consumedKind=std::move(kind);
             e.consumedOwner=owner;e.consumedPosition=position;
@@ -1447,7 +1481,7 @@ bool loadState(IStream* stream) {
             if((x!=-1 || y!=-1) && (x<0 || x>=512 || y<0 || y>=512 || l.orderId || moving)) r.ok=false;
             if(moving>1 || interrupted>1) r.ok=false;
             l.groundOrder={static_cast<short>(x),static_cast<short>(y)};
-            l.holdWhileMoving=moving!=0;l.interruptedFrame=interrupted?static_cast<int>(Unsorted::CurrentFrame):-1;
+            l.interruptedFrame=interrupted?static_cast<int>(Unsorted::CurrentFrame):-1;
         }
         for(DWORD k=r.word();r.ok && k--;) l.excluded.push_back(r.str());
         if(!l.parentId || (!l.slot.empty() && !usedMountSlots.emplace(l.parentId,l.slot).second) ||
@@ -1647,9 +1681,10 @@ bool loadState(IStream* stream) {
         EquipmentRecipes::byRecipe.emplace(TypeRecipes::identity(design.base,design.overrides),id);
     TypeRecipes::rebuildIndex();
     if(hasRecipeFields) TypeRecipes::mapOverrides.swap(restoredMapOverrides);
-    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindPlacementRules();}
+    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindPlacementRules();TypeRecipes::bindCloakRules();}
     if(!RegisteredTypes::types.empty()) Research::Detail::installProductionCheck();
     mapRules.swap(restoredMapRules);
+    if(mapRules.contains("starfall.droppodteams")) installReinforcementPodProcess();
     GlobalVariables::values.swap(restoredGlobals);
     PlayerVariables::variables.swap(restoredPlayers);
     InfantryCastArt::playing.swap(castArt);
@@ -1689,7 +1724,7 @@ bool loadState(IStream* stream) {
     linkedGrants.swap(restoredLinks);
     nextSignalChain=restoredNextSignalChain;
     sequenceState.commit();
-    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();}
+    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();}
     LuaAnim::entries.swap(restoredLuaAnimations);
     if(r.ok && r.pos==data.size()) {hitSequences.swap(restoredHitSequences);observedHits.swap(restoredObservedHits);Research::seenOffers.swap(seen);}
     if(r.ok && r.pos==data.size()) {
@@ -1714,6 +1749,12 @@ bool loadState(IStream* stream) {
     if(r.ok && r.pos==data.size()) { spawnGrants.swap(restoredSpawns);VisualScale::explosions.swap(explosions);Research::clearOfferCache();gainSeen.swap(acquired);UnitHealth::pools.swap(healthPools);Research::globalIncome.initialized=incomeInitialized!=0;Research::globalIncome.lastFrame=incomeLast; Research::refreshedSlots.swap(refreshes); immuneUnits.swap(immunes);fireRateBase.swap(fireRates);rangeBase.swap(weaponRanges);projectileBase.swap(launchSizes);VisualScale::projectiles.swap(shotSizes);warheadGrants.swap(grants); rebindGrants=!warheadGrants.empty(); mirageUnits.swap(mirages); VisualScale::base.swap(sizes); Research::buildingRewards.swap(rewards); attachedAnims.swap(attachments); activeAnimStates.swap(animStates); Research::unlockOrder.swap(order); nearbySamples.swap(samples); periodic.swap(clocks); previousState.swap(statesBefore);reportedDeaths.swap(deaths);removedPassives.swap(removed);passiveBullets.swap(bullets);stateTimers.swap(timers); applied.swap(states); Research::points.swap(points); Research::producers.swap(producers); Research::savedOffers.swap(offers); counts.swap(restored); pending.swap(events); Research::unlocked.swap(upgrades); }
     if(r.ok && r.pos==data.size()) {
         delayedResults.swap(delays);
+        transformingBodies.clear();
+        landingSites.clear();
+        for(const auto& e:pending) if(e.landing) {
+            landingSites.emplace(e.landing->unit,e.landing->cell);
+            if(e.landing->phase==LandingOrder::Phase::Playing) transformingBodies.insert(e.landing->unit);
+        }
         VisualScale::attachedAnims.clear();
         for(const auto& [key,anim]:attachedAnims) VisualScale::attachedAnims[anim.id]=key.first;
     }
@@ -1728,7 +1769,7 @@ DEFINE_HOOK(0x67D074, SF_SaveStorage, 6) {
         return 0x67D08F;
     const bool ok=saveState(stream) && SUCCEEDED(stream->Commit(STGC_DEFAULT));
     stream->Release();
-    return ok && saveUnitOrders(storage) && saveFlightState(storage) && saveDecoys(storage) && ActSp::save(storage) ? 0 : 0x67D08F;
+    return ok && saveLogistics(storage) && saveUnitOrders(storage) && saveFlightState(storage) && saveDecoys(storage) && ActSp::save(storage) ? 0 : 0x67D08F;
 }
 
 // Object load and scenario resets have finished; the source IStorage is still open.
@@ -1751,7 +1792,7 @@ DEFINE_HOOK(0x67E67B, SF_LoadStorage, 5) {
         std::ofstream("Starfall.log",std::ios::app)<<"Starfall: cannot open saved state, HRESULT "<<std::hex<<opened<<"\n";
         valid=false;
     }
-    if(!valid || !ActSp::load(storage) || !loadFlightState(storage) || !loadUnitOrders(storage) || !loadDecoys(storage)) {
+    if(!valid || !loadLogistics(storage) || !ActSp::load(storage) || !loadFlightState(storage) || !loadUnitOrders(storage) || !loadDecoys(storage)) {
         // Native objects have already been loaded. Continuing or returning to the
         // old scenario here would leave engine and extension state inconsistent.
         MessageBoxW(nullptr,L"流火或特殊行为子模块的存档数据损坏或版本不受支持，无法继续载入。\n游戏将关闭；请使用匹配的版本或其他存档。",

@@ -17,6 +17,30 @@ void checkVolley(bool ok,const char* label) {
     std::ofstream("weapon-script.log",std::ios::app)<<(ok?"PASS ":"FAIL ")<<label<<"\n";
     if(!ok) TerminateProcess(GetCurrentProcess(),2);
 }
+void testSpawnInside(HouseClass* house) {
+    Skill rules{};rules.trigger="onfire";
+    ScriptFields fields{{"action","spawnunit"},{"action.inside","yes"},{"action.unittype","E1"},{"action.count","32"}};
+    checkVolley(readAction(rules,"inside-test",&fields),"parse inside spawn");
+    std::ofstream snapshot("inside-seats.txt");
+    for(const char* id:{"FV","NABNKR","YAPOWR"}) {
+        auto type=TechnoTypeClass::Find(id);
+        auto host=type?static_cast<TechnoClass*>(type->CreateObject(house)):nullptr;
+        CellStruct at{short(id[0]=='F'?55:id[0]=='N'?60:67),73};
+        checkVolley(host && host->Unlimbo(MapClass::Instance.GetCellAt(at)->GetCoords(),DirType::North),"interior host placed");
+        host->ForceMission(Mission::Guard);
+        Event event{};event.holder=host->UniqueID;event.owner=house->ArrayIndex;
+        Objects live{{host->UniqueID,host}};
+        checkVolley(apply(rules.actions.front(),event,host,live,0) && !event.spawned.empty(),id);
+        size_t count=0;
+        visitDirectOccupants(host,[&](TechnoClass* child){
+            checkVolley(child->InLimbo && live.contains(child->UniqueID),"spawned occupant is inside");
+            ++count;
+        });
+        for(auto child:event.spawned) snapshot<<host->UniqueID<<" "<<child<<"\n";
+        checkVolley(count==event.spawned.size(),"only successful entries recorded");
+        checkVolley(!apply(rules.actions.front(),event,host,live,0) && event.spawned.empty(),"full host rejects extra spawn");
+    }
+}
 int state(DWORD id,const char* key) {
     auto it=scriptTimers.state.find({id,"@weapon:105mm",key});
     return it==scriptTimers.state.end()?-1:static_cast<int>(it->second.integer);
@@ -76,11 +100,11 @@ DEFINE_HOOK(0x55B4EB,SF_TestWeaponScriptFrame,5) {
 
         bool direct=false,preset=false,self=false;
         for(auto shot:BulletClass::Array) if(shot->Owner==tank && shot->WeaponType==weapon) {
-            if(shot->Target==dummy && shot->SourceCoords==sourceAt(point,64,-64,1152)) direct=true;
-            if(shot->Target==dummy && shot->SourceCoords==tank->GetCoords()) preset=true;
-            if(shot->Target==tank && shot->SourceCoords==sourceAt(point,0,0,512)) self=true;
+            if(shot->Target==dummy && shot->SourceCoords==sourceAt(point,64,-64,1152)) direct=shot->Health==0;
+            if(shot->Target==dummy && shot->SourceCoords==tank->GetCoords()) preset=shot->Health==37;
+            if(shot->Target==tank && shot->SourceCoords==sourceAt(point,0,0,512)) self=shot->Health==weapon->Damage;
         }
-        checkVolley(direct && preset && self,"Lua origin overrides weapon rules per shot for direct list and preset calls");
+        checkVolley(direct && preset && self,"per-shot origins and damage: explicit zero, INI formula and weapon default");
         tank->RearmTimer.Stop();tank->Ammo=0;
         tank->Fire(dummy,0);dispatch();
         checkVolley(state(shooterId,"count")==1 && !tank->RearmTimer.GetTimeLeft(),"empty ammo skips volley");
@@ -92,10 +116,19 @@ DEFINE_HOOK(0x55B4EB,SF_TestWeaponScriptFrame,5) {
         checkVolley(state(shooterId,"count")==3 && state(shooterId,"target")==0 &&
             state(shooterId,"x")==cell.X && state(shooterId,"y")==cell.Y,"ground and lost targets");
         tank->RearmTimer.Stop();tank->Fire(ground,0);
+        testSpawnInside(player);
         checkVolley(state(shooterId,"count")==3 && ScenarioClass::SaveGame("Saved Games\\WeaponScript.sav",L"WeaponScript"),
             "saved pending volley");
     }
     if(f==32) {
+        std::ifstream seats("inside-seats.txt");DWORD container=0,passenger=0;int verified=0;
+        while(seats>>container>>passenger) {
+            bool inside=false;
+            for(auto host:TechnoClass::Array) if(host->UniqueID==container)
+                visitDirectOccupants(host,[&](TechnoClass* child){if(child->UniqueID==passenger && child->InLimbo) inside=true;});
+            checkVolley(inside,"interior spawn retained");++verified;
+        }
+        checkVolley(verified>=3,"all interior hosts verified");
         checkVolley(state(shooterId,"count")==4 && state(shooterId,"finished")==4 &&
             state(shooterId,"followUp")==1 && state(shooterId,"lastX")==cell.X && state(shooterId,"lastY")==cell.Y,"restored callbacks and positions");
     }

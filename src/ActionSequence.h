@@ -34,6 +34,7 @@ bool bindWarheadScript(WarheadTypeClass* wh,const ScriptFields& fields);
 void reset();
 const Skill* stepFor(const Cast& cast,const string& section);
 void retire(DWORD id);
+bool launchBonus(HouseClass* owner,SuperWeaponTypeClass* weapon,CellStruct point);
 bool consumeCommand(int sender,int index,CellStruct point);
 bool allowsUnit(DWORD castId,TechnoClass* target);
 bool allowsUnit(DWORD castId,TechnoClass* target);

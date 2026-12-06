@@ -110,4 +110,4 @@ Action=CancelUnitOrder
 
 这些 `Action` 是互斥选项。`StartUnitOrder` 必须指定已注册的 `Action.Order`，`CancelUnitOrder` 可选填 `Action.Order` 限制取消的指令。跳跃和弹射的范围通过 `Active.Range` 配置；其他可用参数见[载具跳跃](../passives/actions/jump.md)和[弹射乘客与单位](../passives/actions/ejection.md)。
 
-这四种指令直接写在技能节中。普通结果可与 `RunScript` 在同一 `Actions` 列表中使用。主动释放不提供开火或伤害拦截上下文，因而不能使用 `ReplaceWeapon`、`SetDamage`、`BlockDamage`。主动技能也不接受 `RandomActions` 或等待降落的 `Action.LandFirst=yes`。
+这四种指令直接写在技能节中。普通结果可与 `RunScript` 在同一 `Actions` 列表中使用。主动释放不提供开火或伤害拦截上下文，因而不能使用 `ReplaceWeapon`、`SetDamage`、`BlockDamage`。主动变形可用 `Action.LandFirst=yes` 等待降落，变形成功后继续执行后续结果。主动技能不接受 `RandomActions`。

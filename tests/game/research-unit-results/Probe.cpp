@@ -25,7 +25,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchUnitResults,5) {
     auto infantry=InfantryTypeClass::Find("E1");
     const int player=house->ArrayIndex;
     if(frame==25) {
-        barracks(house,59);barracks(house,71);barracks(other,79);
+        barracks(house,59);barracks(house,71);barracks(house,65);barracks(other,79);
         check(!Research::available(2) && !Research::available(3),"invalid definitions excluded");
         check(!Research::canApply(player,1),"empty recipient set rejected");
         int before=veterans(house),enemy=veterans(other),cash=house->Available_Money();

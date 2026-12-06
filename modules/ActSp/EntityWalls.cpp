@@ -36,6 +36,7 @@ void loadTypes() {
         }
         if(!ini->ReadBool(type->ID,"EntityWall.Enabled",false) || !BuildingSpawn::supported(type) ||
            type->Wall || type->GetFoundationWidth()!=1 || type->GetFoundationHeight(true)!=1) continue;
+        type->CanBeHidden=false;
         char id[64]{}, group[64]{};
         ini->ReadString(type->ID,"EntityWall.SegmentType",type->ID,id);
         ini->ReadString(type->ID,"EntityWall.Group",id,group);
@@ -146,6 +147,26 @@ void redrawNeighbors(BuildingClass* wall) {
     }
 }
 
+static bool noSellRefund(BuildingClass* building) {
+    auto ini=CCINIClass::INI_Rules;
+    return ini && rules(building->Type) && ini->ReadBool(building->Type->ID,"EntityWall.NoSellRefund",false);
+}
+
+// Stock wall art has no buildup. Skip just the HasBuildUp check, after
+// Unsellable and before the native construction and selling mission checks.
+DEFINE_HOOK(0x4494DC,ActSp_EntityWallSellWithoutBuildup,6) {
+    auto building=R->ESI<BuildingClass*>();
+    return !building->HasBuildUp && noSellRefund(building) ? 0x4494E6 : 0;
+}
+
+// BuildingClass::Mi_Selling, after GetRefund and before HouseClass::GiveMoney.
+// Soylent=0 falls back to Cost. Override only the sale of an opted-in wall.
+DEFINE_HOOK(0x44A21B,ActSp_EntityWallSellRefund,6) {
+    if(noSellRefund(R->EBP<BuildingClass*>()))
+        R->EAX(0);
+    return 0;
+}
+
 DEFINE_HOOK(0x445D8D,ActSp_EntityWallRemoved,6) {
     redrawNeighbors(R->ESI<BuildingClass*>());
     return 0;
@@ -158,7 +179,7 @@ DEFINE_HOOK(0x44919D,ActSp_EntityWallCaptured,5) {
     return 0;
 }
 
-void drawPreview() {
+void drawPreview(bool complete) {
     auto& display=DisplayClass::Instance;
     if(!display.CurrentBuilding || !DSurface::Temp) return;
     auto type=abstract_cast<BuildingTypeClass*>(display.CurrentBuildingType);
@@ -171,12 +192,22 @@ void drawPreview() {
         auto position=at;
         for(int n=1;n<run.distance;++n) {
             position+=run.direction;
-            auto [p,visible]=TacticalClass::Instance->CoordsToClient(tile(position)->GetCoords());
+            auto segment=tile(position);
+            // Match TacticalClass::DrawPlacement (0x6D5144). The cell routine
+            // adds half a tile in X and applies terrain height itself.
+            auto [point,visible]=TacticalClass::Instance->CoordsToClient({position.X*256,position.Y*256,0});
             if(!visible) continue;
-            const int w=Unsorted::CellWidthInPixels/2-1,h=Unsorted::CellHeightInPixels/2-1;
-            Point2D corner[]={{p.X,p.Y-h},{p.X+w,p.Y},{p.X,p.Y+h},{p.X-w,p.Y}};
-            for(int i=0;i<4;++i) DSurface::Temp->DrawLineEx(&DSurface::ViewBounds,&corner[i],&corner[(i+1)%4],RGBClass(80,240,140).ToInt());
-            TacticalClass::Instance->RegisterDirtyArea({p.X-w,p.Y-h,2*w+1,2*h+1},false);
+            point.X-=Unsorted::CellWidthInPixels/2;
+            // Mark only this draw as part of the cursor foundation. Never extend
+            // the paid building's foundation, occupation mask or placement check.
+            const auto flags=segment->AltFlags;
+            segment->AltFlags=flags|AltCellFlags::ContainsBuilding;
+            using DrawGrid=bool(__thiscall*)(CellClass*,const Point2D*,const RectangleStruct*,bool);
+            reinterpret_cast<DrawGrid>(0x47EC90)(segment,&point,&DSurface::ViewBounds,complete);
+            segment->AltFlags=flags;
+            const int height=Unsorted::CellHeightInPixels;
+            TacticalClass::Instance->RegisterDirtyArea({point.X,point.Y-segment->Level*height/2-1,
+                Unsorted::CellWidthInPixels,height+2},false);
         }
     }
 }
@@ -211,13 +242,17 @@ DEFINE_HOOK(0x43EF94,ActSp_EntityWallShapeFrame,6) {
 
 // This function checks proximity only. Ordinary foundation, occupation and
 // terrain checks still run for the paid endpoint.
-DEFINE_HOOK(0x4A8F1F,ActSp_EntityWallProximity,6) {
+// After B48 records its placement context, EBX and EBP are already saved.
+DEFINE_HOOK(0x4A8F35,ActSp_EntityWallProximity,7) {
     auto type=R->ESI<BuildingTypeClass*>();
     auto spec=rules(type);
     if(!spec) return 0;
-    auto owner=HouseClass::Array.GetItemOrDefault(R->Stack<int>(0x30));
+    auto owner=HouseClass::Array.GetItemOrDefault(R->Stack<int>(0x38));
     auto at=*R->EDI<CellStruct*>();
-    if(owner && !connections(at,owner,*spec,true).empty()) return 0x4A905C;
+    if(owner && !connections(at,owner,*spec,true).empty()) {
+        R->AL(1);
+        return 0x4A9052;
+    }
     return 0;
 }
 }

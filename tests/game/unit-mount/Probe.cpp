@@ -31,6 +31,8 @@ struct GroundFireCheck {
     FootClass* gun=nullptr;
     CellClass* ground=nullptr;
     int movingSince=-1;
+    FootClass* movingTarget=nullptr;
+    CoordStruct moveStart{};
     void start() {
         parent=make("LTNK",HouseClass::CurrentPlayer,{74,74});
         auto installer=skills.at("install").actions.front();
@@ -52,13 +54,18 @@ struct GroundFireCheck {
                 check(true,"mounted Initiate fires at Lasher ground target");
                 issue(parent,Mission::Move,MapClass::Instance.GetCellAt(CellStruct{85,74}));
                 check(!gun->Target && !initiate->Target,"move clears ground fire immediately");
+                moveStart=parent->Location;
+                movingTarget=make("MTNK",HouseClass::FindByPlayerAt(HouseClass::PlayerAtB),{78,74});
+                movingTarget->ForceMission(Mission::Sleep);
+                gun->RearmTimer.Stop();
                 movingSince=frame;
                 break;
             }
         } else {
-            if(gun->Target || initiate->Target || !UnitMount::links.at(gun->UniqueID).holdWhileMoving)
-                check(false,"mounted gun holds fire during move");
-            if(frame-movingSince>=8) {check(true,"mounted gun holds fire during move");TerminateProcess(GetCurrentProcess(),0);}
+            for(auto shot:BulletClass::Array) if(shot->Owner==gun && shot->Target==movingTarget &&
+                parent->Location!=moveStart && parent->CurrentMission==Mission::Move) {
+                check(true,"mounted gun fires during move");TerminateProcess(GetCurrentProcess(),0);
+            }
         }
         if(frame>=450) check(false,"mounted gun fires before timeout");
     }
@@ -164,9 +171,14 @@ void installBuildingMount(HouseClass* owner,HouseClass* enemy,const PassiveActio
     tower->PrimaryFacing.SetCurrent(DirStruct(DirType::North));Mount::tick();
     const auto north=turret.child->Location;
     tower->PrimaryFacing.SetCurrent(DirStruct(DirType::East));Mount::tick();
-    check(turret.child->Location==north+CoordStruct{96,96,0},"turret rotates relative to fixed foundation");
-    auto target=make("MTNK",enemy,{62,65});Mount::order(tower,target);Mount::tick();
-    check(turret.child->Target==target,"building attack order reaches mounted gun");
+    check(turret.child->PrimaryFacing.Current()==tower->TurretFacing() && turret.child->Location==north+CoordStruct{96,96,0},"turret rotates relative to fixed foundation");
+    auto target=buildingAt("GAPILL",enemy,{62,65});
+    const auto threat=target->Type->ThreatPosed;
+    target->Type->ThreatPosed=0;
+    check(!Mount::automaticCandidate(turret.child,target),"skip zero-threat building");
+    Mount::order(tower,target);Mount::tick();
+    check(turret.child->Target==target,"manual attack reaches zero-threat building");
+    target->Type->ThreatPosed=threat;
     auto gunID=turret.child->UniqueID;
     int lethal=tower->Health*10;
     tower->ReceiveDamage(&lethal,0,RulesClass::Instance->C4Warhead,target,true,false,enemy);
@@ -231,7 +243,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         check(!child->Target && l.groundOrder.X<0 && !l.ordered,"stop interrupts ground attack immediately");
         issue(parent,Mission::Attack,dummy);Mount::tick();
         issue(parent,Mission::Move,ground);Mount::tick();
-        check(!child->Target && l.holdWhileMoving && !l.ordered,"move interrupts unit attack immediately");
+        check(!child->Target && !l.ordered,"move interrupts unit attack immediately");
         Mount::order(parent,nullptr);
         check(!l.ordered && Mount::acquire(child),"child finds enemy independently");
         ForceMove::Spec launch;
@@ -246,7 +258,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         check(controller->CaptureManager && !controller->CaptureManager->CanCapture(child) &&
             !controller->CaptureManager->CaptureUnit(child),"mounted unit rejects mind control");
         parent->PrimaryFacing.SetCurrent(DirStruct(DirType::East));Mount::tick();
-        check(child->Location==Mount::position(l) && !child->Destination,"turn tracks physical coordinates");
+        check(child->PrimaryFacing.Current()==parent->PrimaryFacing.Current() && child->Location==Mount::position(l) && !child->Destination,"turn tracks physical coordinates");
         check(!grantToUnit(child,PassiveGrant{{"localshield"},-1}) && grantToUnit(child,PassiveGrant{{"localshield"},-1},true,parent),"parent-only grants");
         grantToUnit(parent,PassiveGrant{{"parentbuff","skipme","shield"},-1});tickStates();
         check(std::abs(child->FirepowerMultiplier-1.5)<0.01 && std::abs(child->ArmorMultiplier-1.0)<0.01 &&

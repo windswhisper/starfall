@@ -24,14 +24,20 @@ void checkResearchRoundSave(int house) {
     // Corrupt fields in the legacy base payload independently of the unit table.
     auto base=saved;
     DWORD outerTag=0;memcpy(&outerTag,base.data(),4);
-    if(outerTag==unitResearchSaveTag) {
+    // Optional outer sections all append the preceding stream header.
+    while(outerTag>=unitResearchSaveTag && outerTag<=transformAnimationSaveTag) {
+        check(base.size()>=16,"valid extension footer");
         DWORD length=0;memcpy(&length,base.data()+base.size()-4,4);
         check(length<=base.size()-16,"base save length");
         memcpy(base.data(),base.data()+base.size()-8,8);
         base.resize(length+8);
+        memcpy(&outerTag,base.data(),4);
+    }
+    if(base.size()!=saved.size()) {
         auto brokenTable=saved;brokenTable.pop_back();
         check(rejected(brokenTable),"truncated unit research save rejected atomically");
     }
+    std::ofstream("prices.log",std::ios::app)<<"inner tag "<<std::hex<<outerTag<<" bytes "<<std::dec<<base.size()<<"\n";
     auto bad=base;word(bad,bad.size()-4,5);
     check(rejected(bad),"excess research rounds rejected atomically");
     bad=base;word(bad,bad.size()-8,128);

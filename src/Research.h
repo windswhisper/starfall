@@ -60,6 +60,8 @@ struct EffectSpec {
     std::string superWeapon;
     int limitDelta=0;
     std::vector<std::string> actions;
+    int maxTargets=0;
+    bool excludeSpawned=true;
 };
 struct StageEffect : EffectSpec {std::string id;};
 struct Stage {
@@ -89,7 +91,7 @@ struct Option {
     ProjectReward reward;
     std::wstring targetLabel;
     bool grantOnly=false;
-    std::vector<std::string> unlockWithTech,techProviders;
+    std::vector<std::string> unlockWithTech;
     std::vector<DetailFormula> detailFormulas;
     int detailDecimals=-1;
     bool stagesOnly=false;
@@ -98,7 +100,9 @@ struct Option {
     std::string superWeapon;
     int limitDelta=0;
     std::vector<std::string> actions;
+    int maxTargets=0;
     std::map<std::string,int> initialCounters;
+    bool excludeSpawned=true;
 };
 struct BondTier {
     std::string id;
@@ -262,6 +266,7 @@ int purchaseForAI(int house,const char* country,unsigned frame);
 // Free, uniform draw over eligible projects; nullopt includes every rarity.
 // Returns the acquired option index, or -1. Does not advance ordinary rounds.
 int grantNamed(int house,const char* country,const std::string& id);
+int grantForTest(int house,const char* country,const std::string& id);
 int grantRandom(int house,const char* country,std::optional<Rarity> rarity=std::nullopt);
 // Called only after ownership and purchase/building bookkeeping have committed.
 void grantProjectRewards(int house,int option,const char* country);

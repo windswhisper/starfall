@@ -1,6 +1,6 @@
 # Starfall Lab Manual
 
-English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.45. Configuration and Lua references describe the repository implementation.
+English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.46. Configuration and Lua references describe the repository implementation.
 
 ## Find a task
 
@@ -38,8 +38,7 @@ Engine-loaded rules and `Starfall.ini` can both supply configuration, with looku
 - [ActSp guide](manual/actsp.md) covers [continuous unit orders](manual/actsp.md#continuous-unit-orders), drone behavior, advanced garrisons, raised platforms, [entity walls](manual/actsp.md#entity-walls), [projectile interception by buildings](manual/actsp.md#projectile-interception-by-buildings), and [piercing projectiles](manual/actsp.md#piercing-projectiles).
 - [Resources guide](manual/resources.md) covers icons, text, audio, and animations.
 - [ArtSp visual effects](manual/artsp.md) covers unit labels, tracer styles, per-weapon tracer intervals and continuous beams.
-- [Logistics](manual/logistics.md) outlines the planned road transport and building supply system.
-- [Logistics](manual/logistics.md) outlines the planned road transport and building supply system.
+- [Logistics](manual/logistics.md) covers ground carriers, docking, inventory and replenishment.
 - [Compatibility guide](manual/compatibility.md) covers saves, multiplayer, and conversions.
 - [Manual writing guide](manual/style.md) records the structure and INI formatting conventions for maintainers.
 - [Configuration reference](manual/reference.md) provides links for earlier section bookmarks.

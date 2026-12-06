@@ -46,7 +46,9 @@ try {
         Save-BuildCache $stamp $fingerprint $Outputs
     }
     Build-Part lua '' $lua @((Join-Path $shared 'lua/lua.lib'))
-    Build-Part resources '' $assets @((Join-Path $shared 'research.res'))
+    $packSources=@('tools/build-resources.cmd','tools/pack-resources.cpp','src/BuiltinAssets.h','references/lua/LICENSE.txt') | ForEach-Object { Join-Path $script:RepoRoot $_ }
+    $buttonArt=@('AreaAttack.shp','AutoBoard.shp') | ForEach-Object { Join-Path $script:RepoRoot "examples/ActSp/$_" }
+    Build-Part resources '' ($assets+$packSources+$buttonArt) @((Join-Path $shared 'research.res'),(Join-Path $shared 'Starfall.mix'))
     if(!$Unit -or 'ActionArgumentsTest' -in $names) {
         Build-Part modules '' ($commonSource+$headers) @((Join-Path $shared 'modules.lib'))
         if(!$Unit -and $Case -in 'hex-icons','mix-assets') {Build-Part core '' ($source+$headers+$lua) @((Join-Path $shared 'Starfall.obj'))}

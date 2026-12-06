@@ -267,7 +267,7 @@ void detect(BulletClass* b) {
     auto weapon=mount?mount->WeaponType:nullptr;
     auto spec=weapons.find(weapon);
     if(spec!=weapons.end() && b->Location.DistanceFrom(unit->GetCoords())<=weapon->Range && !unit->Deactivated && !unit->IsCrashing &&
-       !unit->IsImmobilized && !unit->IsUnderEMP() && !empLocked(unit) && !ForceMove::locked(unit)) {
+       !unit->IsImmobilized && !unit->IsUnderEMP() && !actionLocked(unit) && !ForceMove::locked(unit)) {
         auto rule=slotRule(unit->UniqueID,1);
         if(!rule || !rule->disabled) {
             auto& state=launchers[unit->UniqueID];
@@ -310,14 +310,19 @@ DWORD move(BulletClass* b) {
         }
         // A cell loses the altitude of an expired flare. Preserve its exact final point.
         auto aim=it->second.last,pos=b->Location;
-        double distance=pos.DistanceFrom(aim);
-        double speed=std::max(1.,std::hypot(b->Velocity.X,b->Velocity.Y,b->Velocity.Z));
-        if(speed<=1) speed=std::max(1,b->Speed);
+        const double distance=pos.DistanceFrom(aim);
+        const double limit=std::max(1,b->Speed);
+        const double current=b->Velocity.Magnitude();
+        // This path skips native homing, including its per-frame acceleration.
+        const double speed=b->Type->Acceleration>0
+            ? std::clamp(current+b->Type->Acceleration,1.,limit)
+            : (current<=1. ? limit : current);
         auto next=aim;
         if(distance>speed) {
             const double k=speed/distance;
-            auto step=[&](int a,int z){return a+int(std::round((z-a)*k));};
-            next={step(pos.X,aim.X),step(pos.Y,aim.Y),step(pos.Z,aim.Z)};
+            b->Velocity={(aim.X-pos.X)*k,(aim.Y-pos.Y)*k,(aim.Z-pos.Z)*k};
+            next={pos.X+int(std::round(b->Velocity.X)),pos.Y+int(std::round(b->Velocity.Y)),
+                  pos.Z+int(std::round(b->Velocity.Z))};
         }
         auto hit=EntityWalls::scriptedImpact(b,next);
         if(hit.id && EntityWalls::applyScriptedImpact(b,hit)) return 0x467FAF;

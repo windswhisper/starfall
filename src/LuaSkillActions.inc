@@ -69,6 +69,7 @@ int unitProperty(lua_State* L) {
     else if(prop=="position") {
         if(unit->IsOnMap && !unit->InLimbo) pushPoint(L,unit->GetMapCoords());else lua_pushnil(L);
     }
+    else if(prop=="stunFrames") lua_pushinteger(L,Stun::remaining(unit));
     else if(prop=="health") lua_pushinteger(L,UnitHealth::read(unit).current);
     else if(prop=="maxHealth") lua_pushinteger(L,UnitHealth::read(unit).maximum);
     else if(prop=="ammo") lua_pushinteger(L,unit->GetTechnoType()->Ammo<0?-1:unit->Ammo);
@@ -95,6 +96,13 @@ void charge(lua_State* L,unsigned cost) {
     if(cost>4096-count) luaL_error(L,"native action/query budget exceeded");
     count+=cost;
 }
+int canTransform(lua_State* L) {
+    charge(L,1);
+    auto unit=live(L,handle(L,2));
+    auto type=TechnoTypeClass::Find(luaL_checkstring(L,3));
+    lua_pushboolean(L,canTransformUnit(unit,type));
+    return 1;
+}
 int occupants(lua_State* L) {
     auto container=live(L,handle(L,1));
     lua_newtable(L);
@@ -114,10 +122,12 @@ void units(lua_State* L) {
     if(!luaL_newmetatable(L,"Starfall.Unit")) {lua_pop(L,1);return;}
     lua_pushcfunction(L,sameUnit);lua_setfield(L,-2,"__eq");
     lua_newtable(L);
-    for(auto name:{"id","alive","position","health","maxHealth","cost","ammo","passengers","rank","type","kind","owner","trainable","hasPassive","stack"}) {
+    for(auto name:{"id","alive","position","health","maxHealth","cost","ammo","passengers","rank","type","kind","owner","trainable","stunFrames","hasPassive","stack"}) {
         lua_pushstring(L,name);lua_pushcclosure(L,unitProperty,1);lua_setfield(L,-2,name);
     }
     static constexpr luaL_Reg orders[]={{"occupants",occupants},{"moveTo",moveOrder},{"attack",attackOrder},{"deploy",deployOrder},
+        {"setVoxelRotation",setVoxelRotation},{"voxelRotation",voxelRotation},
+        {"playInfantrySequence",playInfantrySequence},{"setStun",setStun},
         {"startOrder",startUnitOrder},{"cancelOrder",cancelUnitOrder},{"currentOrder",currentUnitOrder},
         {"setDroneGuardCell",setDroneGuardCell},{nullptr,nullptr}};
     luaL_setfuncs(L,orders,0);
@@ -347,6 +357,7 @@ bool action(lua_State* L,ScriptFields& fields,const string& label,const ActionPo
         return luaL_error(L,"action %s requires a valid superweapon target",name.c_str());
     if(!readAction(parsed,label,&fields)) luaL_error(L,"invalid action %s in %s",name.c_str(),label.c_str());
     const auto& a=parsed.actions.front();
+    if(a.transformAnim) return luaL_error(L,"TransformAnim requires an INI result sequence");
     if(a.landFirst) return luaL_error(L,"LandFirst requires an INI passive result list; Lua calls are synchronous");
     if((name=="grantpassive" || name=="changepassivestack") && !skills.contains(a.passive))
         luaL_error(L,"unknown passive %s",a.passive.c_str());
@@ -634,7 +645,7 @@ int invoke(lua_State* L) {
     lua_setmetatable(L,-2);lua_setfield(L,-2,"state");
     lua_pushinteger(L,Unsorted::CurrentFrame);lua_setfield(L,-2,"frame");
     if(f.taskId) {lua_pushinteger(L,f.taskId);lua_setfield(L,-2,"taskId");}
-    static const luaL_Reg methods[]={{"schedule",schedule},{"cancel",cancel},{"randomInt",randomInt},{"randomPoint",randomPoint},{"nearbyUnits",nearby},{"house",houseInfo},{"action",direct},{"actions",sequence},{"runAction",fromIni},{"spawnDeathCopy",spawnDeathCopy},{"spawnAnim",spawnAnim},{"moveAnim",moveAnim},{"removeAnim",removeAnim},{nullptr,nullptr}};
+    static const luaL_Reg methods[]={{"schedule",schedule},{"cancel",cancel},{"randomInt",randomInt},{"randomPoint",randomPoint},{"nearbyUnits",nearby},{"house",houseInfo},{"action",direct},{"actions",sequence},{"runAction",fromIni},{"spawnDeathCopy",spawnDeathCopy},{"canTransform",canTransform},{"spawnAnim",spawnAnim},{"moveAnim",moveAnim},{"removeAnim",removeAnim},{nullptr,nullptr}};
     luaL_setfuncs(L,methods,0);
     luaL_setfuncs(L,typeMethods,0);
     if(f.taskData) LuaTaskData::push(L,*f.taskData);

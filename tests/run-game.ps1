@@ -61,6 +61,7 @@ if ($PhobosPackageDirectory) {
     if (Test-Path -LiteralPath $symbols -PathType Leaf) { Copy-Item -LiteralPath $symbols -Destination $run }
 }
 Copy-Item -LiteralPath (Join-Path $root "build/tests/$Case/Starfall.dll") -Destination $run
+Copy-Item -LiteralPath (Join-Path $root 'build/tests/shared/Starfall.mix') -Destination $run
 if ($Case -eq 'multi-shot') {
     foreach ($kind in 'rules','art') {
         Copy-Item -LiteralPath (Join-Path $fixture "Tracer.$kind.ini") -Destination $run
@@ -79,7 +80,7 @@ if ($Case -eq 'projectile-script') {
     [IO.File]::WriteAllLines((Join-Path $run 'art_include.ini'),@('[#include]','1=art_triumph.ini','2=Trail.ini'))
 }
 if ($Case -eq 'entity-walls') {
-    Copy-Item -LiteralPath (Join-Path $root 'examples/EntityWalls/EntityWalls.rules.ini') -Destination $run
+    Copy-Item -LiteralPath (Join-Path $fixture 'EntityWalls.rules.ini') -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'WallProbe.rules.ini') -Destination $run
     [IO.File]::WriteAllText((Join-Path $run 'rules_include.ini'),"[#include]`r`n1=rules_triumph.ini`r`n2=EntityWalls.rules.ini`r`n3=WallProbe.rules.ini`r`n")
 }
@@ -115,7 +116,10 @@ if (!$loaderText.Contains('-i=') -or !$loaderText.Contains('--nodetach') -or !$l
     throw 'These tests require SyringeEx with explicit DLL imports, --args and --nodetach. Supply a compatible loader in GameDirectory or PhobosPackageDirectory.'
 }
 if ($Case -like 'hex-*') {
-    Copy-Item -LiteralPath $hexConfig -Destination (Join-Path $run 'Starfall.ini')
+    $hexRules=[IO.File]::ReadAllText($hexConfig)
+    # Older external packs relied on research being enabled implicitly.
+    $testDefaults="[Starfall.Research]"+[Environment]::NewLine+"Enabled=yes"+[Environment]::NewLine
+    [IO.File]::WriteAllText((Join-Path $run 'Starfall.ini'),$testDefaults+$hexRules)
     foreach ($name in 'HexBrawl.lua','HexBrawl.rules.ini','HexBrawl.art.ini') {
         Copy-Item -LiteralPath (Join-Path $hexRoot $name) -Destination $run
     }
@@ -139,7 +143,7 @@ if ($Case -eq 'mix-assets') {
 if ($Case -eq 'hex-icons') {
     Get-ChildItem -LiteralPath (Join-Path $hexRoot 'HexBrawlIconsPCX') -Filter '*.pcx' | Copy-Item -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'hx-test.pcx') -Destination (Join-Path $run 'hx-test.pcx')
-} elseif ($Case -in 'hex-gameplay','hex-fortress','hex-helicopter','hex-defense','hex-economy','hex-ordnance','hex-support','hex-tactics') {
+} elseif ($Case -in 'hex-gameplay','hex-fortress','hex-helicopter','hex-defense','hex-economy','hex-ordnance','hex-support','hex-tactics','hex-promotions','hex-combat-projects','hex-flying-grizzly','hex-test-lab') {
     if($Case -eq 'hex-economy') {
         $path=Join-Path $run 'Starfall.ini'
         $text=[IO.File]::ReadAllText($path).Replace('[Starfall.PassiveTypes]',"[Starfall.PassiveTypes]`r`n9998=InvalidLiveEvent`r`n9999=InvalidLiveAction")
@@ -154,13 +158,12 @@ if ($Case -eq 'hex-icons') {
     }
 } elseif ($Case -eq 'unit-orders') {
     Copy-Item -LiteralPath (Join-Path $fixture 'uimd.ini') -Destination (Join-Path $run 'uimd.ini') -Force
-    Copy-Item -LiteralPath (Join-Path $root 'examples/AreaAttack/AreaAttack.shp') -Destination (Join-Path $run 'AreaAttack.shp')
-    Copy-Item -LiteralPath (Join-Path $root 'examples/AutoEnter/AutoBoard.shp') -Destination (Join-Path $run 'TestBoard.shp')
+    Copy-Item -LiteralPath (Join-Path $root 'examples/ActSp/AreaAttack.shp') -Destination (Join-Path $run 'ref-areaattack.shp')
+    Copy-Item -LiteralPath (Join-Path $root 'examples/ActSp/AutoBoard.shp') -Destination (Join-Path $run 'ref-testboard.shp')
     foreach($buttonFile in 'IconProbe.shp','MissingProbe.shp') {
         Copy-Item -LiteralPath (Join-Path $fixture 'TestButton.shp') -Destination (Join-Path $run $buttonFile)
     }
-    $example=[IO.File]::ReadAllText((Join-Path $root 'examples/AreaAttack/Starfall.ini'))
-    [IO.File]::WriteAllText((Join-Path $run 'AreaAttack.rules.ini'),$example)
+    Copy-Item -LiteralPath (Join-Path $fixture 'AreaAttack.rules.ini') -Destination $run
     [IO.File]::WriteAllText((Join-Path $run 'rules_include.ini'),"[#include]`r`n1=rules_triumph.ini`r`n2=AreaAttack.rules.ini`r`n")
     $extra=[IO.File]::ReadAllText((Join-Path $fixture 'Probe.ini'))
     [IO.File]::WriteAllText((Join-Path $run 'Starfall.ini'),$extra)
@@ -226,6 +229,9 @@ if ($Case -eq 'research-hud') {
     Copy-Item -LiteralPath (Join-Path $fixture 'ui-test.wav') -Destination $run
 }
 Copy-Item -LiteralPath $map -Destination (Join-Path $run 'spawnmap.ini')
+if ($Case -eq 'hex-test-lab') {
+    Copy-Item -LiteralPath (Join-Path $hexRoot 'HexDemo/Starfall_HexResearchLab.map') -Destination (Join-Path $run 'spawnmap.ini') -Force
+}
 if ($Case -eq 'research-counter') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[Starfall.GlobalVariables]`r`nWave=-2`r`n[Starfall.PlayerVariables]`r`nWave=-5`r`n")
 }
@@ -263,9 +269,18 @@ if ($Case -eq 'weapon-script') {
 if ($Case -eq 'before-fire') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[120mm]`r`nBurst=3`r`n")
 }
-if ($Case -in 'spawn-passives','cloakable','actsp','taunt-team','building-interactions','registered-type-actions','turret-arc') {
+if ($Case -in 'spawn-passives','cloakable','visible-cloak','actsp','taunt-team','building-interactions','registered-type-actions','turret-arc','map-drop-pods') {
     if($Case -eq 'registered-type-actions') {Copy-Item -LiteralPath (Join-Path $fixture 'Equip.lua') -Destination $run}
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n"+[IO.File]::ReadAllText((Join-Path $fixture 'SpawnRules.ini')))
+}
+if ($Case -eq 'map-drop-pods') {
+    $scenarioFile=Join-Path $run 'spawnmap.ini'
+    $scenarioText=[IO.File]::ReadAllText($scenarioFile).Replace('[Waypoints]',"[Waypoints]`r`n20=73056`r`n21=76058")
+    $scenarioText=$scenarioText.Replace('[Triggers]',"[Triggers]`r`n0F510010=Neutral,<none>,Pods A,0,1,1,1,0`r`n0F510012=Neutral,<none>,Ground A,0,1,1,1,0`r`n0F510014=Neutral,<none>,Pods B,0,1,1,1,0")
+    $scenarioText=$scenarioText.Replace('[Events]',"[Events]`r`n0F510010=1,13,0,99999`r`n0F510012=1,13,0,99999`r`n0F510014=1,13,0,99999")
+    $scenarioText=$scenarioText.Replace('[Actions]',"[Actions]`r`n0F510010=1,80,1,SFTestPodTeam,0,0,0,0,U`r`n0F510012=1,80,1,SFTestGroundTeam,0,0,0,0,V`r`n0F510014=1,7,1,SFTestPodTeam,0,0,0,0,A")
+    $scenarioText=$scenarioText.Replace('[Tags]',"[Tags]`r`n0F510011=0,Pods A,0F510010`r`n0F510013=0,Ground A,0F510012`r`n0F510015=0,Pods B,0F510014")
+    [IO.File]::WriteAllText($scenarioFile,$scenarioText)
 }
 New-Item -ItemType Directory (Join-Path $run 'Saved Games') | Out-Null
 $spawn = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'game/spawn.ini'))
@@ -281,6 +296,16 @@ $freshSpawn=$spawn
 $phases=if($PhobosPackageDirectory -and $definition.PSObject.Properties['PhobosPhases']) {@($definition.PhobosPhases)} else {@($definition.Phases)}
 foreach ($phase in $phases) {
     $phaseWatch=[Diagnostics.Stopwatch]::StartNew()
+    if ($Case -eq 'hex-test-lab') {
+        $section="`r`n[Starfall.TestLab]`r`nEnabled=yes`r`n"
+        if ($phase -eq 'disabled') {
+            [IO.File]::AppendAllText((Join-Path $run 'HexBrawl.rules.ini'),$section)
+            New-Item -ItemType File (Join-Path $run 'lab-disabled.flag') | Out-Null
+        } else {
+            Remove-Item -LiteralPath (Join-Path $run 'lab-disabled.flag')
+            [IO.File]::AppendAllText((Join-Path $run 'Starfall.ini'),$section)
+        }
+    }
     if ($Case -in 'hex-defense','hex-economy','hex-ordnance','hex-support','hex-tactics') {
         if ($phase -eq 'art') { New-Item -ItemType File (Join-Path $run 'art-export.flag') | Out-Null }
         else { Remove-Item -LiteralPath (Join-Path $run 'art-export.flag') -ErrorAction SilentlyContinue }

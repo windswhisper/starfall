@@ -16,21 +16,20 @@ std::vector<int> held(TechnoClass* unit) {
     }
     return result;
 }
+int deploySkill(TechnoClass* unit) {
+    for(int index:held(unit)) if(specs[index].useDeploy) return index;
+    return -1;
+}
 bool readyCaster(TechnoClass* unit,HouseClass* house) {
     return alive(unit) && unit->Owner==house && unit->IsOnMap && !unit->InLimbo && !unit->Transporter &&
-           !ForceMove::locked(unit) && !empLocked(unit) && !Taunt::targetOf(unit) && !unit->Deactivated && !unit->IsUnderEMP() && !unit->IsSinking && !unit->IsBeingWarpedOut();
+           !ForceMove::locked(unit) && !actionLocked(unit) && !Taunt::targetOf(unit) && !unit->Deactivated && !unit->IsUnderEMP() && !unit->IsSinking && !unit->IsBeingWarpedOut();
 }
 // The same availability check serves the button preview and the synchronized cast.
 bool casterAnimation(TechnoClass* unit,const Spec& spec,bool play) {
     if(!alive(unit) || unit->InLimbo || !unit->IsOnMap || unit->Transporter) return false;
     if(auto infantry=abstract_cast<InfantryClass*>(unit)) {
         const auto sequence=spec.infantrySequence;
-        if(!InfantryCastArt::frameCount(infantry,sequence)) return false;
-        if(play) {
-            InfantryCastArt::playing[infantry->UniqueID]={sequence,static_cast<DWORD>(Unsorted::CurrentFrame)};
-            infantry->MarkForRedraw();
-        }
-        return true;
+        return play?InfantryCastArt::play(infantry,sequence,false):InfantryCastArt::frameCount(infantry,sequence)>0;
     }
     if(auto vehicle=abstract_cast<UnitClass*>(unit)) {
         if(!spec.vehicleFire) return false;
@@ -210,6 +209,7 @@ bool execute(int sender,int index,unsigned long casterId,unsigned long targetId,
     auto prev=activeObjects;activeObjects=&live;
     bool success=applyResults(skill,e,caster,live);
     activeObjects=prev;
+    if(e.scriptedHeading) heading.reset();
     return success && finish();
 }
 }

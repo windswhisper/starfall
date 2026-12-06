@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <vector>
 
+class TerrainTypeClass;
+
 namespace SpawnSite {
+bool terrain(TerrainTypeClass* type,const CoordStruct& destination,int radius);
 template<class Place>
 bool find(const CoordStruct& location,int radius,Place place) {
     auto& map=MapClass::Instance;

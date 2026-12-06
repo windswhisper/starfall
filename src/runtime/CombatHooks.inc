@@ -230,6 +230,21 @@ DEFINE_HOOK(0x6F72E3,SF_WeaponRangeCheck,6) {
     R->EDI(adjustedWeaponRange(R->ESI<TechnoClass*>(),R->EDI<int>()));
     return 0;
 }
+// Legacy garrisons fire using the building as the engine shooter. Apply the
+// current occupant's passive firepower after the native occupy damage bonus.
+DEFINE_HOOK(0x6FE40B,SF_NativeGarrisonFirepower,6) {
+    if(const auto occupant=nativeSupportedGarrisonShooter(R->ESI<TechnoClass*>())) {
+        const auto stat=applied.find(occupant->UniqueID);
+        const int damage=R->Stack<int>(0x2C);
+        if(stat!=applied.end() && stat->second.active[1] && damage>0) {
+            const double factor=stat->second.state[1]*(stat->second.percent[1]/100.0);
+            const int scaled=static_cast<int>(std::clamp(damage*factor,0.0,double(INT_MAX)));
+            R->EDI(scaled);
+            R->Stack(0x2C,scaled);
+        }
+    }
+    return 0;
+}
 // Aircraft attack missions also compare distance directly. Use the range of
 // the resolved mount (including alternate aircraft weapons selected by Phobos).
 DEFINE_HOOK(0x4180FF,SF_AircraftAttackRange,6) {
@@ -308,7 +323,7 @@ DEFINE_HOOK(0x6FC0B0,SF_DisabledSlotCheck,8) {
     if(ActSp::TurretArc::outside(R->ECX<TechnoClass*>(),R->Stack<AbstractClass*>(4))) {
         R->EAX(static_cast<int>(FireError::REARM));return 0x6FC876;
     }
-    if((ForceMove::locked(R->ECX<TechnoClass*>()) || empLocked(R->ECX<TechnoClass*>()))) {R->EAX(static_cast<int>(FireError::BUSY));return 0x6FC876;}
+    if((ForceMove::locked(R->ECX<TechnoClass*>()) || actionLocked(R->ECX<TechnoClass*>()))) {R->EAX(static_cast<int>(FireError::BUSY));return 0x6FC876;}
     if(!weaponRules.empty()) {
         auto rule=slotRule(R->ECX<TechnoClass*>()->UniqueID,R->Stack<int>(8));
         if(rule && rule->disabled) { R->EAX(5); return 0x6FC876; }
@@ -337,16 +352,17 @@ DEFINE_HOOK(0x6B75BC,SF_SpawnMissileFired,6) {
 }
 DEFINE_HOOK(0x6FDD7D,SF_StartFiring,5) {
     auto u=R->ESI<TechnoClass*>(); auto key=R->EBP();shots.erase(key);
+    pendingShotRearm.erase(key);
     int slot=R->Base<int>(12);
     if(ActSp::Decoys::isLauncher(R->EBX<WeaponTypeClass*>())) return 0x6FDE03;
-    if(ActSp::TurretArc::outside(u,R->Base<AbstractClass*>(8)) || ForceMove::locked(u) || empLocked(u)) return 0x6FDE03;
+    if(ActSp::TurretArc::outside(u,R->Base<AbstractClass*>(8)) || ForceMove::locked(u) || actionLocked(u)) return 0x6FDE03;
     if(!UnitMount::links.empty()) {
         auto it=UnitMount::links.find(u->UniqueID);
-        if(it!=UnitMount::links.end() && (it->second.holdWhileMoving || it->second.interruptedFrame==Unsorted::CurrentFrame))
+        if(it!=UnitMount::links.end() && it->second.interruptedFrame==Unsorted::CurrentFrame)
             return 0x6FDE03;
     }
     if(auto it=UnitOrders::orders.find(u->UniqueID);it!=UnitOrders::orders.end() && !Taunt::targetOf(u) &&
-       (!it->second.target || it->second.target!=R->Base<AbstractClass*>(8) || !UnitOrders::fixedPosition(u))) return 0x6FDE03;
+       (!it->second.target || it->second.target!=R->Base<AbstractClass*>(8) || UnitOrders::isAutoEnter(it->second.id))) return 0x6FDE03;
     if(auto lock=Taunt::targetOf(u)) {
         auto aim=R->Base<AbstractClass*>(8);
         if(!aim || aim->UniqueID!=lock) return 0x6FDE03;
@@ -437,10 +453,29 @@ DEFINE_HOOK(0x6FDE0E,SF_ScriptedVolley,6) {
     if(weapon->FireOnce) unit->SetTarget(nullptr);
     return 0x6FDE03;
 }
+int adjustedShotValue(int base,int bonusPerMillion) {
+    const double factor=1.0+bonusPerMillion/1000000.0;
+    return static_cast<int>(std::lround(std::clamp(base*factor,double(INT_MIN),double(INT_MAX))));
+}
+void applyRandomShot(DWORD shot,TechnoClass* unit,BulletClass* bullet) {
+    if(randomShotState.empty() || applyingDamage || !passiveDetonations.empty()) return;
+    const auto it=randomShotState.find(unit->UniqueID);
+    if(it==randomShotState.end() || !ScenarioClass::Instance) return;
+    const auto& bonus=it->second;
+    const int roll=ScenarioClass::Instance->Random.RandomRanged(0,10000);
+    bullet->Health=adjustedShotValue(bullet->Health,bonus.damage*roll);
+    auto size=VisualScale::projectiles.find(bullet->UniqueID);
+    const int base=size==VisualScale::projectiles.end()?100:size->second;
+    const int scale=adjustedShotValue(base,bonus.projectileScale*roll);
+    if(scale!=base) VisualScale::projectiles[bullet->UniqueID]=scale;
+    if(bonus.rearm && roll) pendingShotRearm[shot]=bonus.rearm*roll;
+}
+
 // TechnoClass::Fire reaches this branch only after the original bullet's MoveTo succeeds.
 DEFINE_HOOK(0x6FF031,SF_MultiShotLaunch,10) {
     auto unit=R->ESI<TechnoClass*>();
     auto bullet=R->EBX<BulletClass*>();
+    applyRandomShot(R->EBP(),unit,bullet);
     auto origin=R->Stack<CoordStruct>(0x44);
     auto tracer=ArtSp::Tracers::onShot(unit->UniqueID,bullet,origin,Unsorted::CurrentFrame);
     ArtSp::ContinuousBeam::takeExtras(R->EBP());
@@ -457,6 +492,7 @@ DEFINE_HOOK(0x6FF4D2,SF_ContinuousBeam,8) {
     auto extras=ArtSp::ContinuousBeam::takeExtras(R->EBP());
     auto firer=R->ESI<TechnoClass*>();
     auto weapon=R->EBX<WeaponTypeClass*>();
+    ActSp::RockerPitch::onShot(firer,weapon,R->EDI<AbstractClass*>());
     int slot=R->Base<int>(12);
     auto origin=R->Stack<CoordStruct>(0x44);
     const bool relative=FireOrigin::enabled(weapon);
@@ -473,6 +509,14 @@ DEFINE_HOOK(0x6FF4D2,SF_ContinuousBeam,8) {
 }
 DEFINE_HOOK(0x6FF660,SF_ShotCommitted,6) {
     auto firer=R->ESI<TechnoClass*>();
+    if(auto roll=pendingShotRearm.extract(R->EBP());!roll.empty()) {
+        const int original=firer->RearmTimer.GetTimeLeft();
+        if(original>0) {
+            const int delay=adjustedShotValue(original,roll.mapped());
+            if(firer->ChargeTurretDelay==original) firer->ChargeTurretDelay=delay;
+            firer->RearmTimer.Start(delay);
+        }
+    }
     if(UnitOrders::controlled(firer)) {
         auto mount=firer->GetWeapon(R->Base<int>(12));
         if(mount && mount->WeaponType && !(mount->WeaponType->Spawner && firer->SpawnManager &&
@@ -701,6 +745,7 @@ DEFINE_HOOK(0x70C5A0, SF_CloakableFlag, 6) {
 // Run the native mirage update for affected vehicles without changing their shared type.
 DEFINE_HOOK(0x736486, SF_MirageUpdate, 6) {
     auto unit=R->ESI<UnitClass*>();
+    FixedWing::update(unit);
     return unit && mirageUnits.contains(unit->UniqueID)?0x73649A:0;
 }
 // The native update still checks movement, nearby detectors, firing and its own timers.

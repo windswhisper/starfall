@@ -13,6 +13,7 @@ using ConfigText::includes;
 
 namespace Research {
 std::vector<Option> options;
+bool Detail::hasSidebarConditions=false;
 std::array<std::string,5> soundFiles;
 std::string freeRewardSound="builtin:available";
 unsigned uiGeneration=0;
@@ -34,7 +35,7 @@ const wchar_t* rarityName(Rarity rarity) {
     return name.empty()?defaults[index]:name.c_str();
 }
 std::wstring title;
-bool enabled=true;
+bool enabled=false;
 bool allowCardRefresh=true;
 bool allowAIResearch=false;
 bool showAvailableAnimation=true;
@@ -151,43 +152,8 @@ bool ownershipAllows(int house,const Option& project) {
 bool meetsCountryOrTech(int house,const Option& option,const string& country,int source) {
     if(option.countries.empty() && option.unlockWithTech.empty()) return true;
     if(includes(option.countries,"*") || includes(option.countries,country)) return true;
-    if(std::any_of(option.unlockWithTech.begin(),option.unlockWithTech.end(),
-        [house](const auto& type){return Detail::hasDirectProductionLicense(house,type);})) return true;
-    if(!option.unlockWithTech.empty() && source>=0) {
-        auto affected=memberBonds.find(options[source].id);
-        if(affected!=memberBonds.end()) for(int index:affected->second) {
-            const auto& bond=bonds[index];
-            const int count=bondCount(house,bond,source);
-            for(const auto& tier:bond.tiers) if(count>=tier.required)
-                for(const auto& e:tier.effects) if(e.effect==Effect::Technology &&
-                    includes(option.unlockWithTech,e.technology)) return true;
-        }
-    }
-    if(!option.unlockWithTech.empty() && !bondProgress.empty()) {
-        bool licensed=false;
-        forBondEffects(house,[&](const auto& effect){if(effect.effect==Effect::Technology &&
-            includes(option.unlockWithTech,effect.technology)) licensed=true;},source);
-        if(licensed) return true;
-    }
-    if(!option.unlockWithTech.empty() && !stageProgress.empty()) {
-        for(const auto& active:options) {
-            if(!owns(house,active.id) || (source>=0 && includes(options[source].replaces,active.id))) continue;
-            bool unlockedByStage=false;
-            forStageEffects(house,active,[&](const auto& e){
-                if(e.effect==Effect::Technology && includes(option.unlockWithTech,e.technology)) unlockedByStage=true;
-            });
-            if(unlockedByStage) return true;
-        }
-    }
-    for(const auto& provider:option.techProviders) {
-        if(source>=0) {
-            const auto& grant=options[source];
-            if(grant.id==provider) return true;
-            if(includes(grant.replaces,provider)) continue;
-        }
-        if(owns(house,provider)) return true;
-    }
-    return false;
+    return std::any_of(option.unlockWithTech.begin(),option.unlockWithTech.end(),
+        [&](const string& id){return Detail::sidebarTech(house,id,source);});
 }
 static bool eligibleAfterSource(int house,const Option& candidate,int source) {
     if(!candidate.validChain || (source<0 && excludedByOwnership(house,candidate))) return false;
@@ -254,6 +220,7 @@ std::vector<int> completedProjects(int house) {
 }
 bool purchase(int house,int option,const char* country) {
     if(balance(house)<price || !available(option) || !meetsPrerequisites(house,option) || !ownershipAllows(house,options[option])) return false;
+    if(!meetsCountryOrTech(house,options[option],lower(country?country:""))) return false;
     const auto& eligible=offers(house,country);
     if(std::find(eligible.begin(),eligible.end(),option)==eligible.end()) return false;
     if(!executeEffect(house,option)) return false;
@@ -283,6 +250,15 @@ static int grantSelected(int house,const char* country,int option) {
     return option;
 }
 static std::set<std::pair<int,int>> rewardChain;
+int grantForTest(int house,const char* country,const string& id) {
+    if(house<0 || !isEnabled()) return -1;
+    for(int i=0;i<static_cast<int>(options.size());++i) {
+        const auto& option=options[i];
+        if(option.id==id && available(i) && ownershipAllows(house,option) && canApply(house,i) &&
+           !rewardChain.contains({house,i})) return grantSelected(house,country,i);
+    }
+    return -1;
+}
 int grantNamed(int house,const char* country,const std::string& id) {
     if(house<0 || !isEnabled()) return -1;
     const auto countryId=lower(country?country:"");
@@ -365,7 +341,7 @@ void reset() {
     mixedRarityPool=false;
     repeatCounts.clear();
     freeRewardSound="builtin:available";
-    ++uiGeneration;soundFiles={};enabled=true;announceSelection=true;showAvailableAnimation=true;allowAIResearch=false;sharedRaritySequence=false;
+    ++uiGeneration;soundFiles={};enabled=false;announceSelection=true;showAvailableAnimation=true;allowAIResearch=false;sharedRaritySequence=false;
     GlobalVariables::values.clear();PlayerVariables::variables.clear();
     counterValues.clear();counterProjects.clear();stageProgress.clear();bondProgress.clear();bonds.clear();bondIndex.clear();memberBonds.clear();
     globalIncome={};
@@ -375,7 +351,7 @@ void reset() {
     Detail::directProductionLicenses.clear();
     Detail::productionOrder.clear();
     clearOfferCache();
-    seenOffers.clear(); refreshedSlots.clear(); options.clear(); Detail::indexStages(); expanded=false; pressed=pressedOption=-1; badgePageIndex=0;
+    seenOffers.clear(); refreshedSlots.clear(); options.clear(); Detail::hasSidebarConditions=false; Detail::indexStages(); expanded=false; pressed=pressedOption=-1; badgePageIndex=0;
 }
 }
 
@@ -456,6 +432,15 @@ vector<int> ticketCandidates(int house,const string& country,const vector<string
     }
     return rows;
 }
+}
+void Research::Detail::techTreeChanged(int house) {
+    if(!hasSidebarConditions) return;
+    // Retain the synchronized round, already seen IDs and used refresh buttons.
+    offerCache.erase(house);
+    std::erase_if(ticketBoards,[&](const auto& item){
+        auto ticket=freeTickets.find(item.first);
+        return ticket==freeTickets.end() || ticket->second.house==house;
+    });
 }
 void Research::clearOfferCache() { offerCache.clear(); buildingBoards.clear(); ticketBoards.clear(); Detail::clearEffectCaches(); }
 const vector<int>& Research::Detail::buildingOfferRows(unsigned long id,int house,const vector<string>& configured) {

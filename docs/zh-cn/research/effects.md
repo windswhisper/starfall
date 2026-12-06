@@ -19,6 +19,10 @@ Passive=(一个或多个已注册的被动 ID)
 TargetTypes=(类型 ID 或分类列表)
 ; 可填具体类型、*、@Infantry、@Vehicle、@GroundVehicle、@Aircraft、@Building。
 ; 必填；允许混合填写。
+
+ExcludeSpawned=(布尔值)
+; 排除 Spawned=yes 的子机类型，即使 TargetTypes 明确指定其 ID。
+; 默认值：yes。
 ```
 
 `@GroundVehicle` 包含符合地面载具条件的矿车、运输车和基地车；不包含舰船及按配置归类为空中单位的载具。
@@ -134,6 +138,8 @@ ToType=(步兵类型 ID)
 ; 必填。
 ```
 
+Walk 步兵可与 Jumpjet 飞行兵或 Teleport 超时空步兵双向转换。科研只转换已在桥外可通行地面停稳的步兵，飞行中或传送显形中的单位会跳过。
+
 ## 载具转换
 
 ```ini
@@ -150,7 +156,7 @@ ToType=(载具类型 ID)
 ; 必填。
 ```
 
-Drive 和可降落的 Jumpjet 载具可通过 Phobos 的转换接口相互转换；载具须静止，位于可通行地面且不在桥上。
+Drive 和可降落的 Jumpjet 非海军载具可以相互转换，支持 Phobos B48。载具须静止在可通行的地面上，桥上无法转换。Drive 与 Hover、Hover 与 Ship 也可双向转换，要求目标型号可通行当前格，且两端均非水下型号。
 
 ## 修改指定类型价格
 
@@ -203,13 +209,34 @@ BuildLimitModifier=+1
 
 ## 对现有单位执行动作
 
+获得科研时，对当前地图上符合条件的己方单位执行指定动作。可限制每次选取的单位数量。
+
+```ini
+[科研项目 ID 或科研结果节 ID]
+Effect=ExecuteActions
+; 对符合条件的现有己方单位执行动作列表。
+
+TargetTypes=(单位或建筑类型 ID、科研分类列表)
+; 指定接收动作的类型；支持 *、@Infantry、@Vehicle、@GroundVehicle、@Aircraft、@Building。
+; 必填；多个类型或分类用英文逗号分隔。
+
+MaxTargets=(非负整数)
+; 每次获得科研时，最多对多少个匹配单位执行动作列表。默认 0，表示全部。
+; 按单位实例 ID 从小到大选取，每个单位占用一个名额。
+
+Actions=(动作节 ID 列表)
+; 每个选中的单位分别按顺序执行动作列表。
+; 必填；多个动作节用英文逗号分隔。
+```
+
+例如，最多让两座匹配的兵营各生成一辆车并晋升新车：
+
 ```ini
 [后勤补给]
 Effect=ExecuteActions
 TargetTypes=GAPILE,GAPILE6
-; 必填。支持类型 ID、*、@Infantry、@Vehicle、@GroundVehicle、@Aircraft、@Building。
+MaxTargets=2
 Actions=发放油井车,晋升新车
-; 必填。按顺序引用一次性动作节，每个匹配单位各执行完整列表一次。
 
 [发放油井车]
 Action=SpawnUnit
@@ -221,7 +248,7 @@ Action.Target=Spawned
 Action.Levels=1
 ```
 
-获得科研时自动选取当前在地图上的己方目标。三座符合条件的兵营各出一辆车，本轮新生成的单位不会再加入目标名单。`Self` 和 `Target` 均指当前匹配单位，`Spawned` 指这一个单位的动作列表刚生成的单位。允许用 `Action=RunScript` 调用 Lua，`ctx.self` 指当前匹配单位。
+获得科研时自动选取当前在地图上的己方目标；本轮新生成的单位不会再加入目标名单。`Self` 和 `Target` 均指当前匹配单位，`Spawned` 指这一个单位的动作列表刚生成的单位。允许用 `Action=RunScript` 调用 Lua，`ctx.self` 指当前匹配单位。
 
 普通科研在购买结算后执行动作；只有这一项结果且没有匹配单位时无法购买。以后新建单位或读档不会补发，再次获得该科研会重新选取。同步伤害拦截、开火前替换武器、`Delay` 和等待降落的变形不适用于此入口。
 

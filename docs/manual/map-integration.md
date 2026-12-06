@@ -8,6 +8,7 @@ English reference for map authors, mod authors, AI assistants, and maintainers. 
 
 - [Quick start](#quick-start)
 - [Map action numbers](#map-action-numbers)
+- [Drop pod reinforcements](#drop-pod-reinforcements)
 - [Grant presets](#grant-presets)
 - [Map Lua](#map-lua)
 - [Map unit bindings](#map-unit-bindings)
@@ -44,6 +45,12 @@ House selectors: `0` is trigger owner; `4475..4482` are player starting position
 ```
 
 These are three separate example trigger records, not a complete map. See [the research test map](../../tests/maps/Starfall_ResearchPoints.map) for event/tag setup.
+
+### Drop pod reinforcements
+
+Set `Starfall.DropPod=yes` and `Droppod=no` on a team defined in the map's `[TeamTypes]` list. Reinforcement (`7`) uses the team's `Waypoint`. Reinforcement at Waypoint (`80`) uses the waypoint selected in the trigger action. The team keeps its house, task force, and script.
+
+Each infantry member gets a pod. The game looks for available landing cells within four cells of the resolved drop zone. Infantry without a landing cell are skipped. Other members use their original placement. The team starts issuing script orders once the pods have landed. Pod art, descent, and weapons use the game's DropPod rules. Descent can be saved and resumed.
 
 Team script action `9601` takes only the preset number and affects current eligible team members, then advances to the next line:
 

@@ -1,6 +1,7 @@
 #include "ResearchAudio.h"
 #include <cassert>
 #include <cstdio>
+#include <filesystem>
 
 std::vector<unsigned char> Resources::mountedBytes(const std::string&,std::size_t) {return {};}
 
@@ -8,6 +9,8 @@ static void word(std::vector<BYTE>& b,DWORD n) {for(int i=0;i<4;++i)b.push_back(
 static void half(std::vector<BYTE>& b,WORD n) {b.push_back(static_cast<BYTE>(n));b.push_back(static_cast<BYTE>(n>>8));}
 static void tag(std::vector<BYTE>& b,const char* p) {b.insert(b.end(),p,p+4);}
 int main() {
+    const auto root=std::filesystem::current_path();
+    std::filesystem::current_path(root/"build/tests/shared");
     std::vector<BYTE> wav;tag(wav,"RIFF");word(wav,40);tag(wav,"WAVE");
     tag(wav,"fmt ");word(wav,16);half(wav,1);half(wav,1);word(wav,22050);word(wav,44100);half(wav,2);half(wav,16);
     tag(wav,"data");word(wav,4);half(wav,0);half(wav,1234);
@@ -20,7 +23,7 @@ int main() {
     for(auto [name,path]:{std::pair{"builtin:cards","assets\\sound\\Cards.wav"},
                            std::pair{"builtin:select","assets\\sound\\Select.wav"},
                            std::pair{"builtin:available","assets\\sound\\Available.wav"}}) {
-        auto builtin=ResearchAudio::load(name),file=ResearchAudio::load(path);
+        auto builtin=ResearchAudio::load(name),file=ResearchAudio::load((root/path).string());
         assert(!builtin.data.empty() && builtin.data==file.data &&
             builtin.format.nSamplesPerSec==file.format.nSamplesPerSec && builtin.format.nChannels==file.format.nChannels);
     }
@@ -30,7 +33,7 @@ int main() {
     assert(held==ResearchAudio::sampleFor("BUILTIN:CARDS"));
     // Exercise real WAV reloads at the same path; a cached missing file must also
     // become usable after configuration invalidation.
-    const char* temporary="build/tests/unit/cache-reload.wav";
+    const char* temporary="../unit/cache-reload.wav";
     std::remove(temporary);
     assert(ResearchAudio::sampleFor(temporary)->data.empty());
     {std::ofstream out(temporary,std::ios::binary);out.write(reinterpret_cast<const char*>(wav.data()),wav.size());}
@@ -53,6 +56,6 @@ int main() {
     assert(!ResearchAudio::sampleCache().contains("generated-0") && !held->data.empty());
     ResearchAudio::clearCache();
     assert(ResearchAudio::sampleCache().size()==0 && ResearchAudio::sampleCache().bytes()==0);
-    puts("PASS: PCM WAV, embedded and external audio, unsupported format, truncated data, alignment and missing file");
+    puts("PASS: PCM WAV, packaged and external audio, unsupported format, truncated data, alignment and missing file");
     puts("PASS audio cache capacity, aliases, missing-file retry, replaced-file reload and held sample lifetime");
 }

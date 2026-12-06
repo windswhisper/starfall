@@ -14,7 +14,7 @@ Fields effectiveFields(AbstractTypeClass* type) {
     // The script loaders also accept Starfall.ini settings.
     auto extensions=ActionSequence::fields({},lower(type->ID));
     for(const auto& [key,value]:extensions)
-        if(key.starts_with("script.param.") || key.starts_with("starfall.fire") || key.starts_with("starfall.detonate"))
+        if(key=="rockerpitch" || key=="rockerpitch.turrettravel" || key.starts_with("script.param.") || key.starts_with("starfall.fire") || key.starts_with("starfall.detonate"))
             fields[key]=value;
     if(auto map=TypeRecipes::mapOverrides.find(lower(type->ID));map!=TypeRecipes::mapOverrides.end())
         for(const auto& [key,value]:map->second) fields[key]=value;
@@ -59,6 +59,9 @@ bool bind(AbstractTypeClass* type,const Fields& fields,CCINIClass* ini) {
     if(type->WhatAmI()==AbstractType::WeaponType) {
         auto gun=static_cast<WeaponTypeClass*>(type);
         bindDecoy(gun,fields);
+        auto pitch=fields.find("RockerPitch"),travel=fields.find("RockerPitch.TurretTravel");
+        if(pitch!=fields.end() || travel!=fields.end())
+            ActSp::RockerPitch::bind(gun,pitch==fields.end()?"":pitch->second,travel==fields.end()?"":travel->second);
         ArtSp::Tracers::bindRules(gun,ini);
         ArtSp::ContinuousBeam::bindRules(gun,ini);
     }

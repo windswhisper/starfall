@@ -1,11 +1,23 @@
 constexpr wchar_t orderStreamName[]=L"Starfall.UnitOrders";
 bool saveUnitOrders(IStorage* storage) {
     Writer w;
-    w.word(2);w.word(static_cast<DWORD>(UnitOrders::orders.size()));
+    w.word(5);w.word(static_cast<DWORD>(UnitOrders::orders.size()));
     for(const auto& [id,o]:UnitOrders::orders) {
         w.word(id);w.str(o.id);w.word(o.owner);w.word(o.center.X);w.word(o.center.Y);w.word(o.radius);
         w.word(o.target?o.target->UniqueID:0);w.word(o.nextScan);w.word(o.fired);w.word(o.missile);
         w.word(o.lastCell.X);w.word(o.lastCell.Y);w.word(o.lastMoved);
+    }
+    w.word(static_cast<DWORD>(FixedWing::flights.size()));
+    for(const auto& [id,route]:FixedWing::flights) {
+        w.word(id);w.word(route.center.X);w.word(route.center.Y);w.word(route.leg);w.word(route.target);
+    }
+    w.word(static_cast<DWORD>(Stun::timers.size()));
+    for(const auto& [id,time]:Stun::timers) {
+        w.word(id);w.word(time.start);w.word(time.duration);
+    }
+    w.word(static_cast<DWORD>(ForceMove::scriptTilts.size()));
+    for(const auto& [id,tilt]:ForceMove::scriptTilts) {
+        w.word(id);w.real(tilt.pitch);w.real(tilt.roll);
     }
     IStream* stream=nullptr;
     if(FAILED(storage->CreateStream(orderStreamName,STGM_CREATE|STGM_WRITE|STGM_SHARE_EXCLUSIVE,0,0,&stream))) return false;
@@ -17,7 +29,7 @@ bool saveUnitOrders(IStorage* storage) {
 bool loadUnitOrders(IStorage* storage) {
     IStream* stream=nullptr;
     HRESULT hr=storage->OpenStream(orderStreamName,nullptr,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&stream);
-    if(hr==STG_E_FILENOTFOUND) {UnitOrders::orders.clear();return true;}
+    if(hr==STG_E_FILENOTFOUND) {UnitOrders::orders.clear();FixedWing::flights.clear();Stun::timers.clear();ForceMove::scriptTilts.clear();return true;}
     if(FAILED(hr)) return false;
     STATSTG stat{};ULONG got=0;
     bool ok=SUCCEEDED(stream->Stat(&stat,STATFLAG_NONAME)) && stat.cbSize.QuadPart<=16*1024*1024;
@@ -26,7 +38,7 @@ bool loadUnitOrders(IStorage* storage) {
     stream->Release();
     Reader r{bytes};
     const auto version=r.word();
-    if(!ok || (version!=1 && version!=2)) return false;
+    if(!ok || version<1 || version>5) return false;
     auto count=r.word();
     Objects objects;
     if(count) for(auto unit:TechnoClass::Array) if(alive(unit)) objects.emplace(unit->UniqueID,unit);
@@ -47,6 +59,28 @@ bool loadUnitOrders(IStorage* storage) {
         o.unit=findLive(objects,id);o.target=findLive(objects,target);o.fired=fired && o.target;o.missile=missile!=0;
         if(o.unit && !restored.emplace(id,std::move(o)).second) return false;
     }
+    decltype(FixedWing::flights) flights;
+    if(version>=3) for(auto n=r.word();n && r.ok;--n) {
+        auto id=r.word(),x=r.word(),y=r.word(),leg=r.word(),target=r.word();
+        if(!id || x>=512 || y>=512 || leg>=8 ||
+           !flights.emplace(id,FixedWing::Flight{{short(x),short(y)},leg,target}).second) return false;
+    }
+    decltype(Stun::timers) stuns;
+    if(version>=4) for(auto n=r.word();n && r.ok;--n) {
+        auto id=r.word(),start=r.word(),duration=r.word();
+        if(!id || !duration || duration>INT_MAX ||
+           !stuns.emplace(id,GrantTime{start,static_cast<int>(duration)}).second) return false;
+    }
+    decltype(ForceMove::scriptTilts) tilts;
+    if(version>=5) for(auto n=r.word();n && r.ok;--n) {
+        auto id=r.word();
+        ForceMove::ScriptTilt tilt{r.real(),r.real()};
+        if(!id || std::abs(tilt.pitch)>180 || std::abs(tilt.roll)>180 ||
+           !tilts.emplace(id,tilt).second) return false;
+    }
     if(!r.ok || r.pos!=bytes.size()) return false;
+    ForceMove::scriptTilts.swap(tilts);
+    Stun::timers.swap(stuns);
+    FixedWing::flights.swap(flights);
     UnitOrders::orders.swap(restored);return true;
 }

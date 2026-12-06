@@ -99,6 +99,10 @@ bool readActive(const string& id,const std::set<string>& fields,ActiveSkills::Sp
     if(!includes({"single","all"},mode)) return invalidField(id,"Active.CastMode");
     auto interrupt=read(id,"Active.InterruptOrders","yes");
     if(!includes({"yes","no"},interrupt)) return invalidField(id,"Active.InterruptOrders");
+    auto deploy=read(id,"Active.UseDeploy","no");
+    if(!includes({"yes","no"},deploy) || (deploy=="yes" && kind!="none"))
+        return invalidField(id,"Active.UseDeploy requires a boolean and an untargeted skill");
+    spec.useDeploy=deploy=="yes";
     spec.interruptOrders=interrupt=="yes";
     spec.id=lower(id);spec.all=mode=="all";
     spec.name=PassiveRules::readDisplayText(id,"Active.Name",id.c_str());
@@ -106,10 +110,8 @@ bool readActive(const string& id,const std::set<string>& fields,ActiveSkills::Sp
     spec.icon=readLiteral(id,"Active.Icon");
     if(fields.contains("active.infantrysequence")) {
         auto name=read(id,"Active.InfantrySequence");
-        const auto& entries=InfantryCastArt::sequences;
-        auto it=std::find_if(std::begin(entries),std::end(entries),[&](const auto& entry){return name==entry.name;});
-        if(it!=std::end(entries)) spec.infantrySequence=static_cast<Sequence>(it-entries);
-        else if(name!="none") return invalidField(id,"Active.InfantrySequence="+name);
+        spec.infantrySequence=InfantryCastArt::parse(name);
+        if(spec.infantrySequence==Sequence::Nothing && name!="none") return invalidField(id,"Active.InfantrySequence="+name);
     }
     if(fields.contains("active.vehicleanim")) {
         auto name=read(id,"Active.VehicleAnim");
@@ -301,6 +303,7 @@ void loadPassiveDefinitions() {
     ForceMove::installTargeting();
     installRangeGetter<AircraftClass>();installRangeGetter<BuildingClass>();
     indexRulesSections();
+    Logistics::readItems();
     readVariableDeclarations("Starfall.GlobalVariables",GlobalVariables::values);
     readVariableDeclarations("Starfall.PlayerVariables",PlayerVariables::variables);
     readPercentLimits();
@@ -447,9 +450,6 @@ void loadPassiveDefinitions() {
                 });
                 if(ignored!=fields.end()) {invalidField(id,*ignored+" is unavailable for this active command");continue;}
             }
-            if(std::any_of(s.actions.begin(),s.actions.end(),[](const auto& a){return a.landFirst;})) {
-                invalidField(id,"Action.LandFirst=yes requires an event passive");continue;
-            }
             if(command!=s.actions.end() && !command->order.empty() && !UnitOrders::registered(command->order)) {invalidField(id,"unknown Action.Order="+command->order);continue;}
             if(command!=s.actions.end() && command->action=="startunitorder") {
                 if(spec.kind!=ActiveSkills::Kind::Area) {invalidField(id,"StartUnitOrder requires Active.Target=Area");continue;}
@@ -590,8 +590,9 @@ void loadPassiveDefinitions() {
     readWeaponScripts();
     FireOrigin::readRules();
     ArtSp::Tracers::readRules();
-    ArtSp::TipsLabel::readRules();
+    ArtSp::TipsLabel::readRules();Logistics::readRules();
     ArtSp::ContinuousBeam::readRules();
+    ActSp::RockerPitch::readRules();
     readGrantRules();
     readGrantPresets();
 }
@@ -602,5 +603,6 @@ void readSkills() {
     ActSp::Decoys::readRules();
     EquipmentRecipes::rebind();
     TypeRecipes::bindTurretTypes();
+    TypeRecipes::bindCloakRules();
     ready=true;
 }

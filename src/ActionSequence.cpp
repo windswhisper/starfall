@@ -190,6 +190,24 @@ static bool fireSequence(SuperClass* sw,CellStruct point) {
     retire(id);
     return true;
 }
+bool launchBonus(HouseClass* owner,SuperWeaponTypeClass* weapon,CellStruct point) {
+    if(!owner || owner->Defeated || !weapon || !ActiveSkills::playable(point)) return false;
+    auto sw=owner->Supers.GetItemOrDefault(weapon->ArrayIndex);
+    if(!sw || sw->Type!=weapon) return false;
+    // A sequence or a synchronous warhead callback may launch another superweapon.
+    static vector<SuperClass*> launching;
+    if(std::find(launching.begin(),launching.end(),sw)!=launching.end() || launching.size()>=16) return false;
+    launching.push_back(sw);
+    struct Pop {vector<SuperClass*>& stack; ~Pop(){stack.pop_back();}} pop{launching};
+    if(weapon->Type==type) return fireSequence(sw,point);
+
+    // Direct Launch executes the effect; the sidebar's ClickFire path consumes the charge.
+    const bool ready=sw->IsReady;
+    sw->IsReady=true;
+    sw->Launch(point,false);
+    sw->IsReady=ready;
+    return true;
+}
 bool consumeCommand(int sender,int index,CellStruct point) {
     if(index<0 || index>=SuperWeaponTypeClass::Array.Count ||
        SuperWeaponTypeClass::Array.Items[index]->Type!=ActionSequence::type) return false;

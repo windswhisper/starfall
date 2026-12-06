@@ -47,7 +47,7 @@ inline AbstractType registrationKind(std::string_view name) {
     return AbstractType::None;
 }
 inline bool stopsSequenceOnFailure(std::string_view name) {
-    return registrationKind(name)!=AbstractType::None || name=="consumepassenger" || name=="consumetarget" || name=="removeattachedunit" || name=="detachunit";
+    return registrationKind(name)!=AbstractType::None || name=="consumecargo" || name=="generatecargo" || name=="consumepassenger" || name=="consumetarget" || name=="removeattachedunit" || name=="detachunit";
 }
 bool parseState(Skill& skill,const std::set<string>& keys);
 bool readAction(Skill& skill,const string& section,const ScriptFields* fields=nullptr);

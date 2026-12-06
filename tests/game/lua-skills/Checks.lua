@@ -17,8 +17,31 @@ return {
         local destination = {x=56, y=69}
         assert(not tank:setDroneGuardCell(destination))
         assert(not targets[1]:moveTo(destination))
-        assert(tank:moveTo(destination))
+        local model = ctx:nearbyUnits({x=60, y=75}, 1, {types={"MTNK"}})[1]
+        assert(model:setVoxelRotation(-90, 25.5, 12))
+        assert(model:setVoxelRotation(nil, nil, -15))
+        local yaw, pitch, roll = model:voxelRotation()
+        assert(yaw == 270 and pitch == 25.5 and roll == -15)
+        ctx:schedule(12, "resetTilt", {model=model})
+        assert(not tank:playInfantrySequence("FireUp"))
+        assert(tank:setStun(30) and tank:stunFrames() == 30)
+        assert(not tank:moveTo(destination) and tank:setStun(0))
+        assert(tank:stunFrames() == 0 and tank:moveTo(destination))
+        local gi = ctx:nearbyUnits({x=64, y=69}, 1, {types={"E1"}})[1]
+        assert(not gi:setVoxelRotation(90) and gi:voxelRotation() == nil)
+        assert(gi:setStun(90) and gi:setStun(20) and gi:stunFrames() == 20)
+        assert(not gi:deploy() and not gi:attack(targets[1]) and not gi:moveTo(destination))
+        assert(not gi:playInfantrySequence("unknown") and gi:playInfantrySequence("FireUp"))
         ctx:schedule(65, "attackUnit", {destination=destination, enemy=targets[1]})
+    end,
+    resetTilt = function(ctx, data)
+        local model = data.model
+        local yaw, pitch, roll = model:voxelRotation()
+        assert(pitch == 25.5 and roll == -15)
+        assert(model:setVoxelRotation(nil, 0, 0))
+        local after, p, r = model:voxelRotation()
+        assert(after == yaw and p == 0 and r == 0)
+        ctx.state.tiltReset = true
     end,
     attackUnit = function(ctx, data)
         local position = ctx.self:position()

@@ -43,7 +43,7 @@ struct ScriptImpact {DWORD id=0; CoordStruct point{}; double multiplier=1; bool 
 bool piercingStep(BulletClass* bullet,const CoordStruct& next,const ScriptImpact& hit);
 ScriptImpact scriptedImpact(BulletClass* bullet,const CoordStruct& next);
 bool applyScriptedImpact(BulletClass* bullet,const ScriptImpact& hit);
-void drawPreview();
+void drawPreview(bool complete);
 void built(BuildingClass* endpoint);
 void redrawNeighbors(BuildingClass* wall);
 }

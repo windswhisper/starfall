@@ -74,13 +74,55 @@ bool input(Point2D p,int flags) {
     }
     return true;
 }
+// The two shipped glyphs use transparent RLE rows. Validate their bounds before
+// passing archive memory to the native SHP drawer, which takes no byte length.
+bool validPackedGlyph(const std::vector<unsigned char>& bytes) {
+    if(bytes.size()<sizeof(SHPFile)) return false;
+    auto shape=reinterpret_cast<const SHPFile*>(bytes.data());
+    if(shape->Type || shape->Width<=0 || shape->Height<=0 || shape->Frames<=0) return false;
+    const size_t header=sizeof(SHPStruct)+shape->Frames*sizeof(SHPFrame);
+    if(header>bytes.size()) return false;
+    for(int i=0;i<shape->Frames;++i) {
+        const auto& f=shape->GetFrameHeader(i);
+        if(f.Left<0 || f.Top<0 || f.Width<=0 || f.Height<=0 ||
+           f.Left+f.Width>shape->Width || f.Top+f.Height>shape->Height || (f.Flags&3)!=3 ||
+           f.Offset<0 || static_cast<size_t>(f.Offset)<header) return false;
+        size_t pos=f.Offset;
+        for(int y=0;y<f.Height;++y) {
+            if(pos+2>bytes.size()) return false;
+            unsigned length=bytes[pos]+256u*bytes[pos+1];
+            if(length<2 || length>bytes.size()-pos) return false;
+            const size_t end=pos+length;
+            pos+=2;
+            int width=0;
+            while(pos<end) {
+                if(bytes[pos++]) ++width;
+                else {
+                    if(pos==end) return false;
+                    width+=bytes[pos++];
+                }
+                if(width>f.Width) return false;
+            }
+        }
+    }
+    return true;
+}
 SHPFile* icon(const CommandBarOrders::Entry& entry) {
     auto [it,first]=ui.barImages.try_emplace(entry.image);
+    auto& image=it->second;
     if(first && entry.image.ends_with(".shp")) {
         CCFileClass file(entry.image.c_str());
-        if(file.Exists()) it->second=std::make_unique<SHPReference>(entry.image.c_str());
+        if(file.Exists()) image.external=std::make_unique<SHPReference>(entry.image.c_str());
+        else {
+            int id=entry.image=="areaattack.shp"?401:entry.image=="autoboard.shp"?402:0;
+            if(id) {
+                auto bytes=Resources::builtinBytes(id,1024*1024);
+                if(validPackedGlyph(bytes)) image.packed=std::move(bytes);
+            }
+        }
     }
-    auto shape=it->second?it->second->GetData():nullptr;
+    if(!image.packed.empty()) return reinterpret_cast<SHPFile*>(image.packed.data());
+    auto shape=image.external?image.external->GetData():nullptr;
     if(shape && shape->Type==0 && shape->Frames>0 && shape->Width>0 && shape->Height>0) return shape;
     if(entry.explicitImage && ui.reportedBarImages.insert(entry.id).second)
         ConfigText::configLog("["+entry.id+"] CommandBar.Image="+entry.image+" - 无法读取按钮 SHP，使用内置准星");

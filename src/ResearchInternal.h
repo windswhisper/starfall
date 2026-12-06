@@ -16,7 +16,7 @@ extern std::array<std::optional<std::array<int,3>>,rarityCount> rarityColors;
 using ResearchWarning=std::function<void(const std::string&,const char*,const std::string&)>;
 using EffectWarning=std::function<void(const char*,const std::string&)>;
 inline EffectSpec singleEffect(const Option& o) {
-    return {o.effect,o.passives,o.technology,o.from,o.to,o.types,o.credits,o.cost,o.reward,o.superWeapon,o.limitDelta,o.actions};
+    return {o.effect,o.passives,o.technology,o.from,o.to,o.types,o.credits,o.cost,o.reward,o.superWeapon,o.limitDelta,o.actions,o.maxTargets,o.excludeSpawned};
 }
 inline bool hasUnitActions(const Option& o) {
     return o.effectList?std::any_of(o.effects.begin(),o.effects.end(),[](const auto& e){return e.effect==Effect::ExecuteActions;}):
@@ -24,6 +24,9 @@ inline bool hasUnitActions(const Option& o) {
 }
 void executeAcquiredEffects(int house,int option);
 bool validateEffect(const EffectSpec& effect,const EffectWarning& warn={});
+extern bool hasSidebarConditions;
+void techTreeChanged(int house);
+bool sidebarTech(int house,const std::string& id,int source);
 bool hasProductionLicense(const HouseClass* house,TechnoTypeClass* type);
 extern std::map<int,std::set<std::string>> directProductionLicenses;
 bool hasDirectProductionLicense(int house,const std::string& type);
@@ -53,7 +56,7 @@ namespace Runtime {
 void clearResearchActions();
 bool compileResearchAction(const std::string& section);
 bool hasActionTargets(HouseClass* house,const std::vector<std::string>& types);
-bool executeResearchActions(int house,const std::vector<std::string>& types,const std::vector<std::string>& actions);
+bool executeResearchActions(int house,const std::vector<std::string>& types,const std::vector<std::string>& actions,int maxTargets);
 bool hasPassive(const std::string& id);
 bool eligibleHouse(HouseClass* house);
 bool conversionSupportsTypes(const TechnoTypeClass* from,const TechnoTypeClass* to);

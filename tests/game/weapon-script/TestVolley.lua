@@ -14,7 +14,7 @@ return {
         ctx.state.count = (ctx.state.count or 0) + 1
         if ctx.state.count == 1 then
             local p = ctx.point
-            assert(ctx:action("FireWeapon", {Weapon="105mm", Target=ctx.target,
+            assert(ctx:action("FireWeapon", {Weapon="105mm", Amount=0, Target=ctx.target,
                 Origin={x=p.x+0.25, y=p.y-0.25, height=4.5}}))
             assert(ctx:runAction("OriginProbeShot", {Target=ctx.target, Origin=ctx.self}))
             assert(ctx:actions({{Action="FireWeapon", Weapon="105mm", Target=ctx.self,

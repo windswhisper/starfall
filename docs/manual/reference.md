@@ -1,7 +1,7 @@
 # Starfall Lab: Configuration Reference
 
 Document language: English. Audience: mod authors, AI assistants, and maintainers.
-Applies to: Starfall Lab 0.45, as implemented in this repository on 2026-12-03.
+Applies to: Starfall Lab 0.46, as implemented in this repository on 2026-12-07.
 Runtime: a 32-bit DLL extension for Command & Conquer: Yuri's Revenge.
 
 This is a reference for the implemented interfaces, not a proposal for future features. Field names in code font are literal configuration keys. `required` means that omission makes the described configuration invalid. Defaults apply when a field is omitted, subject to configuration inheritance. Native game fields such as `Spawns`, `Locomotor`, and `SuperWeapon` belong to the game or another extension; Starfall does not redefine them.

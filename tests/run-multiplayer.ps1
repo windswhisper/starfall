@@ -57,6 +57,7 @@ try {
         Copy-TestGameFiles $game $dir -CopyArchives:$CopyGameAssets
         foreach ($name in 'Phobos.dll','Syringe.exe','gamemd.edb') { Copy-Item -LiteralPath (Join-Path $package $name) -Destination $dir -Force }
         Copy-Item -LiteralPath (Join-Path $root 'build/tests/multiplayer/Starfall.dll') -Destination $dir
+        Copy-Item -LiteralPath (Join-Path $root 'build/tests/shared/Starfall.mix') -Destination $dir
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'game/multiplayer/Starfall.ini') -Destination $dir
         $scripts=Get-Item -LiteralPath $dir
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'game/multiplayer/Network.lua') -Destination $scripts.FullName

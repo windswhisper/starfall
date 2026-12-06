@@ -3,6 +3,8 @@
 #include <TargetClass.h>
 #include <Unsorted.h>
 #include "BuildingDocks.h"
+#include "../Logistics/Logistics.h"
+#include "../Logistics/Flight.h"
 #include "GroundDocks.h"
 
 namespace GroundDocks {
@@ -31,6 +33,7 @@ bool freeFor(BuildingClass* post,CellClass* cell,TechnoTypeClass* type,FootClass
         if(object!=post && object!=child && object->IsAlive && !object->InLimbo) return false;
     auto building=cell->GetBuilding();
     if(building) return building==post;
+    if(Logistics::Flight::usesJumpjet(type)) return Logistics::Flight::canStop(cell,type,child);
     return (child && child->GetMapCoords()==cell->MapCoords) ||
         cell->IsClearToMove(type->SpeedType,false,false,-1,type->MovementZone,-1,cell->ContainsBridge());
 }
@@ -70,6 +73,13 @@ bool recallPoint(BuildingClass* post,CellClass* station) {
         if(std::abs(origin.X+p->X-station->MapCoords.X)<=1 && std::abs(origin.Y+p->Y-station->MapCoords.Y)<=1) return true;
     return false;
 }
+}
+
+CellClass* berthCell(BuildingClass* post,int index) { return berth(post,index); }
+
+CellClass* acquire(BuildingClass* post,FootClass* unit) {
+    int index=openBerth(post,unit->GetTechnoType(),unit);
+    return reserveAt(post,unit,index)?berth(post,index):nullptr;
 }
 
 FootClass* spawn(BuildingClass* post,TechnoTypeClass* type) {
@@ -146,6 +156,7 @@ bool update(BuildingClass* post,FootClass* unit,GroundGuards::Slot& slot,CellCla
 DEFINE_HOOK(0x73F6D6,ActSp_GroundDockAccess,6) {
     auto post=R->ESI<BuildingClass*>();
     auto unit=R->EBX<FootClass*>();
+    if(Logistics::canCross(post,unit)) return 0x73FA87;
     auto it=GroundGuards::slots.find(post->UniqueID);
     if(it==GroundGuards::slots.end() || it->second.dock==GroundGuards::DockState::None ||
        it->second.child!=TargetClass(unit).m_ID || unit->Owner!=post->Owner) return 0;

@@ -34,6 +34,10 @@ Active.CastMode=(Single 或 All)
 ; Single 选择一个符合条件的施法者；All 为每个符合条件的选中单位分别释放。
 ; 默认值：Single；Single 按距目标最近选择，距离相同时按单位 ID 决定。
 
+Active.UseDeploy=(布尔值)
+; 无目标主动技能也可以用游戏的部署快捷键释放，并与技能按钮共用冷却。
+; 单位同时拥有多个此类技能时，部署命令只选择第一个。默认值：no。
+
 Active.InterruptOrders=(布尔值)
 ; 接受释放后是否中断施法者当前的移动或攻击命令。
 ; 仅配置施法者动作且包含 Active.InfantrySequence 时默认 no，其余技能默认 yes。

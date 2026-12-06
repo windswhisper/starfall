@@ -99,10 +99,40 @@ bool hasReplacement(const HouseClass* owner,const EffectSpec& spec) {
     auto it=mappings.find(TechnoTypeClass::Find(ProductionRef::root(spec.from).c_str()));
     return it!=mappings.end() && it->second==TechnoTypeClass::Find(spec.to.c_str());
 }
+// A project can offer a follow-up before its own unlock/replacement is committed.
+struct SidebarQuery {
+    inline static const SidebarQuery* active=nullptr;
+    const SidebarQuery* previous=active;
+    const HouseClass* owner;
+    int source;
+    SidebarQuery(const HouseClass* house,int index):owner(house),source(index) {active=this;}
+    ~SidebarQuery() {active=previous;}
+};
+bool projectedLicense(int player,TechnoTypeClass* type,int source) {
+    const auto& grant=options[source];
+    bool granted=false;
+    auto collect=[&](const auto& e) {
+        if(e.effect==Effect::Technology && !_stricmp(e.technology.c_str(),type->ID)) granted=true;
+    };
+    forBaseEffects(grant,collect);
+    for(const auto& active:options)
+        if(owns(player,active.id) && !includes(grant.replaces,active.id)) forActiveEffects(player,active,collect);
+    forBondEffects(player,collect,source);
+    auto affected=memberBonds.find(grant.id);
+    if(affected!=memberBonds.end()) for(int index:affected->second) {
+        const auto& bond=bonds[index];
+        const int count=bondCount(player,bond,source);
+        for(const auto& tier:bond.tiers) if(count>=tier.required)
+            for(const auto& e:tier.effects) collect(e);
+    }
+    return granted;
+}
 bool hasProductionLicense(const HouseClass* house,TechnoTypeClass* type) {
     if(!house || !type) return false;
     const int player=house->ArrayIndex;
     if(directProductionLicenses.contains(player) && hasDirectProductionLicense(player,lower(type->ID))) return true;
+    if(auto query=SidebarQuery::active;query && query->owner==house && query->source>=0)
+        return projectedLicense(player,type,query->source);
     auto owned=Research::unlocked.find(player);
     if(owned==Research::unlocked.end() || owned->second.empty()) return false;
     auto [entry,fresh]=productionLicenses.try_emplace(player);
@@ -129,6 +159,15 @@ bool grantProductionLicense(int house,TechnoTypeClass* type) {
 }
 bool useLicensedProduction(const HouseClass* house,TechnoTypeClass* type) {
     return hasProductionLicense(house,type) && type->FindFactory(true,false,false,house);
+}
+bool sidebarTech(int player,const std::string& id,int source) {
+    auto house=HouseClass::Array.GetItemOrDefault(player);
+    if(!house || !house->Type || house->Defeated) return false;
+    auto type=productionType(house,TechnoTypeClass::Find(id.c_str()));
+    if(!type || !type->FindFactory(true,false,false,house)) return false;
+    // Ask the synchronized production checker, never the local player's UI.
+    SidebarQuery query(house,source);
+    return house->CanBuild(type,false,false)!=CanBuildResult::Unbuildable;
 }
 // Ares replaces the entire CanBuild routine. Forward to the installed checker
 // with its build-limit-only argument so its factory and limit checks still run.
@@ -250,6 +289,11 @@ void installProductionCheck() {
     VirtualProtect(entry,5,old,&old);
 }
 } // namespace
+// HouseClass::UpdateTechTree, before the native sidebar scans the factories.
+DEFINE_HOOK(0x50AF10,SF_ResearchTechTreeChanged,5) {
+    if(hasSidebarConditions) techTreeChanged(R->ECX<HouseClass*>()->ArrayIndex);
+    return 0;
+}
 // Vanilla has loaded buildLimitOnly into AL before pushing EDI.
 DEFINE_HOOK(0x4F787C,SF_NativeProductionLicense,7) {
     auto house=R->EBP<HouseClass*>();auto type=R->Stack<TechnoTypeClass*>(0x4C);
@@ -301,6 +345,7 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
             return valid;
         }
         case Effect::ExecuteActions:
+            if(o.maxTargets<0) return fail("MaxTargets","须填写非负整数，0 表示不限");
             if(o.actions.empty()) return fail("Actions","须填写有效的一次性动作节列表");
             if(o.types.empty()) return fail("TargetTypes","须填写己方目标类型或类别");
             for(const auto& id:o.types) if(id!="*" && !Research::isTargetCategory(id) && !TechnoTypeClass::Find(id.c_str()))
@@ -425,7 +470,7 @@ static bool applyEffect(HouseClass* h,const Research::EffectSpec& o,int source,b
     if(o.effect==Effect::RandomResearch || o.effect==Effect::FreeResearch) return true; // Dispatched after ownership commits.
     if(o.effect==Effect::Passive || o.effect==Effect::TypeCost || o.effect==Effect::CategoryCost) return true;
     if(o.effect==Effect::BuildLimit) {h->RecheckTechTree=true;return true;}
-    if(o.effect==Effect::ExecuteActions) return Runtime::executeResearchActions(h->ArrayIndex,o.types,o.actions);
+    if(o.effect==Effect::ExecuteActions) return Runtime::executeResearchActions(h->ArrayIndex,o.types,o.actions,o.maxTargets);
     if(o.effect==Effect::Credits) {h->GiveMoney(o.credits);return true;}
     if(o.effect==Effect::SuperWeapon) {
         auto super=availableSuperWeapon(h,o.superWeapon);
@@ -563,6 +608,7 @@ CostAdjustment costAdjustment(const HouseClass* house,TechnoTypeClass* type) {
     return sum;
 }
 int adjustedBuildLimit(const HouseClass* house,TechnoTypeClass* type,int base) {
+    if(SidebarQuery::active && SidebarQuery::active->owner==house) return INT_MAX;
     if(base==INT_MAX || !house || Research::unlocked.empty()) return base;
     const double delta=costAdjustment(house,type).limit;
     if(!delta) return base;

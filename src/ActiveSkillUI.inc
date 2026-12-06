@@ -21,6 +21,10 @@ struct BarAppearance {
     int order,x,y,width,height,frame;
     bool operator==(const BarAppearance&) const=default;
 };
+struct BarImage {
+    std::unique_ptr<SHPReference> external;
+    std::vector<unsigned char> packed;
+};
 struct State {
     struct DescriptionTip {
         int index=-1,width=0,height=0,lineWidth=0;
@@ -31,7 +35,7 @@ struct State {
     int aiming=-1,pressed=nothing,page=0;
     int barAiming=-1,barPressed=nothing;
     bool showSelectedOrderAreas=true;
-    std::map<std::string,std::unique_ptr<SHPReference>> barImages;
+    std::map<std::string,BarImage> barImages;
     std::map<int,std::unique_ptr<ShapeButtonClass,GameDeleter>> barGadgets;
     std::vector<BarAppearance> barAppearance;
     std::set<std::string> reportedBarImages;
@@ -290,8 +294,12 @@ void drawButtonArt(const ActiveSkills::Spec& spec,RectangleStruct rect,bool enab
     RectangleStruct icon{rect.X+5,rect.Y+4,54,54},clip{rect.X+10,rect.Y+9,44,44};
     int opacity=enabled?255:112;
     if(spec.icon.empty() || !blit(spec.icon.c_str(),icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled))
-        drawSkin(Slot::ActiveIcon,icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled);
-    drawSkin(Slot::ActiveFrame,rect);
+        if(!drawSkin(Slot::ActiveIcon,icon,0,std::nullopt,opacity,&clip,DSurface::Composite,!enabled)) {
+            DSurface::Composite->FillRect(&clip,color(17,29,48));
+            centered(L"?",clip,clip.Y+3,enabled?color(212,236,255):color(150,160,170),20);
+        }
+    if(!drawSkin(Slot::ActiveFrame,rect))
+        DSurface::Composite->DrawRect(&rect,color(75,111,131));
 }
 void drawButtonLabel(const ActiveSkills::Spec& spec,RectangleStruct rect,bool enabled) {
     RectangleStruct label{rect.X+8,rect.Y+39,48,10};

@@ -36,7 +36,7 @@ void playWeaponReport(WeaponTypeClass* weapon,TechnoClass* firer,const CoordStru
     if(const int sound=weapon->Report[index];sound>=0) VocClass::PlayAt(sound,origin);
 }
 
-bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* target,const CoordStruct& destination,const CoordStruct& fallbackOrigin,HouseClass* owner,std::optional<CoordStruct> explicitOrigin=std::nullopt) {
+bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* target,const CoordStruct& destination,const CoordStruct& fallbackOrigin,HouseClass* owner,std::optional<CoordStruct> explicitOrigin=std::nullopt,std::optional<int> damageOverride=std::nullopt) {
     auto weapon=s.action=="fireweapon"?WeaponTypeClass::Find(s.weapon.c_str()):nullptr;
     if(s.action=="fireweapon" && !weapon) return false;
     if(explicitOrigin && !FireOrigin::supports(weapon)) return false;
@@ -44,7 +44,7 @@ bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* targe
     auto projectile=weapon?weapon->Projectile:BulletTypeClass::Find("Invisible");
     if(!warhead || !projectile || !target) return false;
     EffectScope scope(!s.triggerDamagePassives);
-    auto bullet=projectile->CreateBullet(target,firer,weapon?weapon->Damage:s.amount,warhead,
+    auto bullet=projectile->CreateBullet(target,firer,weapon?damageOverride.value_or(weapon->Damage):s.amount,warhead,
         weapon?weapon->Speed:100,weapon?weapon->Bright:warhead->Bright);
     if(!bullet) return false;
     if(!firer && owner) passiveBulletOwners[bullet->UniqueID]=owner->ArrayIndex;
@@ -59,6 +59,7 @@ bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* targe
     if(!weapon || (target==firer && !customOrigin) ||
        ((!firer || target==firer || explicitOrigin) && origin==destination)) {
         const auto id=bullet->UniqueID;
+        ActSp::RockerPitch::onShot(firer,weapon,target);
         playWeaponReport(weapon,firer,origin);
         bullet->SetLocation(destination);
         bullet->Detonate(destination);
@@ -71,6 +72,7 @@ bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* targe
     if(!bullet->MoveTo(origin,launchVelocity(weapon,bullet->Speed,origin,target,destination))) {
         const auto id=bullet->UniqueID;bullet->UnInit();passiveBulletOwners.erase(id);return false;
     }
+    ActSp::RockerPitch::onShot(firer,weapon,target);
     playWeaponReport(weapon,firer,origin);
     const bool beam=weapon->IsLaser || weapon->IsElectricBolt || weapon->IsRadBeam;
     if((firer || customOrigin) && (beam || weapon->Anim.Count>0)) {
@@ -255,6 +257,8 @@ void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractCla
             extra->UnInit();
             continue;
         }
+        if(auto size=VisualScale::projectiles.find(original->UniqueID);size!=VisualScale::projectiles.end())
+            VisualScale::projectiles[extra->UniqueID]=size->second;
         next.branches[i]=target->UniqueID;
         if(weapon->AttachedParticleSystem && (weapon->IsRailgun || weapon->UseFireParticles || weapon->UseSparkParticles)) {
             auto system=GameCreate<ParticleSystemClass>(weapon->AttachedParticleSystem,branch,target,unit,target->GetTargetCoords(),unit->Owner);
@@ -351,41 +355,94 @@ void installAresMindGuards() {
     }
     installed=true;
 }
+bool chronoInfantryPair(const TechnoTypeClass* from,const TechnoTypeClass* to) {
+    using Id=LocomotionClass::CLSIDs;
+    return from->WhatAmI()==AbstractType::InfantryType && to->WhatAmI()==AbstractType::InfantryType &&
+        ((from->Locomotor==Id::Walk && to->Locomotor==Id::Teleport) ||
+         (from->Locomotor==Id::Teleport && to->Locomotor==Id::Walk));
+}
 bool nativeConversionTypesSafe(const TechnoTypeClass* from,const TechnoTypeClass* to) {
     if(from->Enslaves || to->Enslaves) return false;
     for(int i=0;i<TechnoTypeClass::MaxWeapons;++i) for(auto* weapon:{to->Weapon[i].WeaponType,to->EliteWeapon[i].WeaponType})
-        if(weapon && weapon->Warhead && (weapon->Warhead->MindControl || weapon->Warhead->Parasite || weapon->Warhead->Temporal)) return false;
+        if(weapon && weapon->Warhead && (weapon->Warhead->MindControl || weapon->Warhead->Parasite ||
+            (weapon->Warhead->Temporal && !chronoInfantryPair(from,to)))) return false;
     return true;
 }
 bool groundFlightPair(const TechnoTypeClass* from,const TechnoTypeClass* to,bool landFirst=false) {
     using Id=LocomotionClass::CLSIDs;
-    if(from->WhatAmI()!=AbstractType::UnitType || to->WhatAmI()!=AbstractType::UnitType) return false;
+    if(from->WhatAmI()!=to->WhatAmI()) return false;
+    if(from->WhatAmI()==AbstractType::InfantryType)
+        return (from->Locomotor==Id::Walk && to->Locomotor==Id::Jumpjet) ||
+            (from->Locomotor==Id::Jumpjet && to->Locomotor==Id::Walk);
+    if(from->WhatAmI()!=AbstractType::UnitType) return false;
     const auto* flight=from->Locomotor==Id::Jumpjet?from:to;
     const auto* ground=flight==from?to:from;
-    return flight->Locomotor==Id::Jumpjet && (!flight->BalloonHover || (landFirst && flight==from)) && ground->Locomotor==Id::Drive &&
+    return flight->Locomotor==Id::Jumpjet && (!flight->BalloonHover || flight==to || landFirst) && ground->Locomotor==Id::Drive &&
         !ground->Naval && !flight->Naval;
 }
-bool canSwitchGroundFlight(UnitClass* unit,const TechnoTypeClass* to) {
-    if(!unit->Locomotor || unit->GetHeight()!=0 || unit->OnBridge || unit->Transporter || unit->Absorbed ||
+bool switchableMovementPair(const TechnoTypeClass* from,const TechnoTypeClass* to,bool landFirst=false) {
+    using Id=LocomotionClass::CLSIDs;
+    if(from->Locomotor==Id::Teleport || to->Locomotor==Id::Teleport) return chronoInfantryPair(from,to);
+    if(from->Locomotor!=Id::Hover && to->Locomotor!=Id::Hover) return groundFlightPair(from,to,landFirst);
+    if(from->WhatAmI()!=AbstractType::UnitType || to->WhatAmI()!=AbstractType::UnitType) return false;
+    const auto other=from->Locomotor==Id::Hover?to:from;
+    return !from->Underwater && !to->Underwater && (other->Locomotor==Id::Drive || other->Locomotor==Id::Ship);
+}
+bool busyForMovementChange(FootClass* unit) {
+    if(unit->WhatAmI()==AbstractType::Infantry) {
+        auto infantry=static_cast<InfantryClass*>(unit);
+        // Native Jumpjet touchdown sets IsLetGoByLocomotor even after a normal landing.
+        return infantry->HasParachute ||
+            (infantry->Type->Deployer && (infantry->IsDeploying || infantry->ShouldDeploy || infantry->IsDeployed())) ||
+            (infantry->Type->Locomotor==LocomotionClass::CLSIDs::Walk && (infantry->Crawling || infantry->IsLetGoByLocomotor));
+    }
+    auto vehicle=static_cast<UnitClass*>(unit);
+    return vehicle->Deploying || vehicle->Deployed || vehicle->Undeploying || vehicle->Unloading;
+}
+bool canSwitchLocomotor(FootClass* unit,const TechnoTypeClass* to,bool allowStopping) {
+    using Id=LocomotionClass::CLSIDs;
+    auto from=unit->GetTechnoType();
+    if((from->Locomotor==Id::Teleport || to->Locomotor==Id::Teleport) &&
+        (unit->WarpingOut || unit->ChronoLockRemaining>0 || unit->HasParachute || unit->IsLetGoByLocomotor)) return false;
+    if(!unit->Locomotor || (from->Locomotor!=Id::Hover && unit->GetHeight()!=0) ||
+        unit->OnBridge || unit->Transporter || unit->Absorbed ||
         unit->IsFallingDown || unit->IsSinking || unit->IsCrashing || unit->IsBeingWarpedOut() ||
         unit->IsAttackedByLocomotor || unit->IsImmobilized || unit->TubeIndex>=0 || unit->ParasiteEatingMe ||
-        unit->Deploying || unit->Deployed || unit->Undeploying || unit->Unloading ||
-        UnitMount::mounted(unit) || ForceMove::locked(unit) || unit->Destination ||
-        unit->Locomotor->Is_Moving() || unit->Locomotor->Is_Moving_Now()) return false;
-    const bool fromJumpjet=unit->Type->Locomotor==LocomotionClass::CLSIDs::Jumpjet;
-    if(fromJumpjet) {
+        busyForMovementChange(unit) ||
+        UnitMount::mounted(unit) || ForceMove::locked(unit) || (!allowStopping && (unit->Destination ||
+        unit->Locomotor->Is_Moving() || unit->Locomotor->Is_Moving_Now()))) return false;
+    if(from->Locomotor==Id::Jumpjet) {
         auto loco=locomotion_cast<JumpjetLocomotionClass*>(unit->Locomotor);
         if(!loco || loco->Is_Piggybacking() || loco->State!=JumpjetLocomotionClass::Grounded) return false;
+    } else if(from->Locomotor==Id::Walk) {
+        auto loco=locomotion_cast<WalkLocomotionClass*>(unit->Locomotor);
+        if(!loco || loco->Piggybackee || loco->InProcessing) return false;
+    } else if(from->Locomotor==Id::Teleport) {
+        auto loco=locomotion_cast<TeleportLocomotionClass*>(unit->Locomotor);
+        if(!loco || loco->Is_Piggybacking() || loco->State!=0 || loco->Moving) return false;
+    } else if(from->Locomotor==Id::Hover) {
+        if(unit->HasParachute || unit->IsLetGoByLocomotor ||
+            !locomotion_cast<HoverLocomotionClass*>(unit->Locomotor)) return false;
+    } else if(from->Locomotor==Id::Ship) {
+        auto loco=locomotion_cast<ShipLocomotionClass*>(unit->Locomotor);
+        if(!loco || loco->Is_Piggybacking() || loco->IsRotating) return false;
     } else {
         auto loco=locomotion_cast<DriveLocomotionClass*>(unit->Locomotor);
         if(!loco || loco->Is_Piggybacking()) return false;
     }
-    const auto ground=fromJumpjet?to:unit->Type;
+    const auto ground=to->Locomotor==Id::Jumpjet?from:to;
     auto cell=unit->GetCell();
     return cell && !cell->GetBuilding() && !cell->GetTerrain(false) && (!cell->Jumpjet || cell->Jumpjet==unit) &&
         cell->IsClearToMove(ground->SpeedType,true,true,-1,ground->MovementZone,-1,false);
 }
-bool canTransformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn converter,bool landFirst=false) {
+bool passengersBySize(TechnoTypeClass* type) {
+    if(GetModuleHandleW(L"Ares.dll") || GetModuleHandleW(L"Phobos.dll")) {
+        if(auto it=mapPassengersBySize.find(lower(type->ID));it!=mapPassengersBySize.end()) return it->second;
+        if(auto ini=CCINIClass::INI_Rules) return ini->ReadBool(type->ID,"Passengers.BySize",true);
+    }
+    return true;
+}
+bool canTransformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn converter,bool landFirst=false,bool allowStopping=false) {
     if(!target || !to) return false;
     if(target->WhatAmI()==AbstractType::Building)
         return to->WhatAmI()==AbstractType::BuildingType && BuildingTransform::eligible(static_cast<BuildingClass*>(target),static_cast<BuildingTypeClass*>(to));
@@ -393,22 +450,19 @@ bool canTransformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn co
     if(!from || !target->IsOnMap || target->InLimbo || from==to || from->WhatAmI()!=to->WhatAmI()
         || !target->Owner || !alive(target) || from->Strength<=0 || to->Strength<=0) return false;
     const bool switchLoco=from->Locomotor!=to->Locomotor;
-    if(switchLoco && (!converter || !groundFlightPair(from,to,landFirst) ||
-        !canSwitchGroundFlight(static_cast<UnitClass*>(target),to))) return false;
+    if(switchLoco && (!switchableMovementPair(from,to,landFirst) ||
+        !canSwitchLocomotor(static_cast<FootClass*>(target),to,allowStopping))) return false;
     if(target->WhatAmI()!=AbstractType::Infantry && target->WhatAmI()!=AbstractType::Unit && target->WhatAmI()!=AbstractType::Aircraft) return false;
     if(!converter) {
         auto foot=static_cast<FootClass*>(target);
-        if(!nativeConversionTypesSafe(from,to) || !CarrierConversion::supported(target) || target->SlaveManager || target->CaptureManager ||
+        if(!nativeConversionTypesSafe(from,to) || !CarrierConversion::supported(target) || target->SlaveManager ||
+            (target->CaptureManager && target->WhatAmI()!=AbstractType::Infantry) ||
             target->Airstrike || target->TemporalTargetingMe || target->IsMindControlled() || target->MindControlledByHouse ||
             foot->ParasiteEatingMe || foot->ParasiteImUsing || foot->IsDeploying || target->Absorbed ||
             (target->Passengers.NumPassengers && (from->Gunner!=to->Gunner || from->OpenTopped!=to->OpenTopped))) return false;
     }
     if(target->Passengers.NumPassengers>0) {
-        bool bySize=true;
-        if(GetModuleHandleW(L"Ares.dll") || GetModuleHandleW(L"Phobos.dll")) {
-            if(auto found=mapPassengersBySize.find(lower(to->ID));found!=mapPassengersBySize.end()) bySize=found->second;
-            else if(auto ini=CCINIClass::INI_Rules) bySize=ini->ReadBool(to->ID,"Passengers.BySize",true);
-        }
+        const bool bySize=passengersBySize(to);
         const int used=bySize?target->Passengers.GetTotalSize():target->Passengers.NumPassengers;
         if(used>to->Passengers) return false;
         for(auto* p=target->Passengers.FirstPassenger;p;p=static_cast<FootClass*>(p->NextObject))
@@ -465,24 +519,69 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
         }
         return replacement!=nullptr;
     }
+    auto from=target->GetTechnoType();
+    auto foot=static_cast<FootClass*>(target);
+    const bool changeMovement=from->Locomotor!=to->Locomotor;
+    auto finishMovement=[&]() {
+        if(!changeMovement) return;
+        if(target->WhatAmI()==AbstractType::Infantry) {
+            auto soldier=static_cast<InfantryClass*>(target);
+            soldier->Crawling=false;
+            soldier->ShouldDeploy=false;
+            soldier->IsLetGoByLocomotor=false;
+            soldier->PlayAnim(Sequence::Ready,true);
+        }
+        if(to->BalloonHover && to->Locomotor==LocomotionClass::CLSIDs::Jumpjet) {
+            auto loco=locomotion_cast<JumpjetLocomotionClass*>(foot->Locomotor);
+            if(loco && loco->State==JumpjetLocomotionClass::Grounded) loco->Move_To(foot->Location);
+        }
+    };
+    const bool leavingHover=from->Locomotor==LocomotionClass::CLSIDs::Hover &&
+        to->Locomotor!=LocomotionClass::CLSIDs::Hover;
     if(converter) {
         // A grounded jumpjet can still own the cell's separate flight reservation.
         auto landingCell=target->GetTechnoType()->Locomotor==LocomotionClass::CLSIDs::Jumpjet &&
-            to->Locomotor==LocomotionClass::CLSIDs::Drive ? target->GetCell() : nullptr;
+            to->Locomotor!=LocomotionClass::CLSIDs::Jumpjet ? target->GetCell() : nullptr;
         const auto result=converter(static_cast<FootClass*>(target),to);
+        if(result==S_OK && leavingHover) target->SetHeight(0);
         if(result==S_OK && landingCell && landingCell->Jumpjet==target) landingCell->Jumpjet=nullptr;
+        if(result==S_OK) finishMovement();
         if(result!=E_NOTIMPL && result!=E_NOINTERFACE) return SUCCEEDED(result);
-        if(!canTransformUnit(target,to,nullptr)) return false;
+        if(!canTransformUnit(target,to,nullptr,landFirst)) return false;
     }
 
-    auto from=target->GetTechnoType();
     auto owner=target->Owner;
+    ILocomotionPtr replacement;
+    if(changeMovement) {
+        ILocomotion* created=nullptr;
+        if(FAILED(LocomotionClass::CreateInstance(&created,&to->Locomotor,nullptr,CLSCTX_INPROC_SERVER)) || !created) return false;
+        replacement.Attach(created);
+        // Jumpjet initializes its movement parameters from the linked unit.
+        // Expose the destination type only for linking, before committing the conversion.
+        auto link=[&](auto* object,auto* destination) {
+            auto original=object->Type;
+            object->Type=destination;
+            auto result=replacement->Link_To_Object(object);
+            object->Type=original;
+            return result;
+        };
+        const auto linked=target->WhatAmI()==AbstractType::Infantry
+            ? link(static_cast<InfantryClass*>(target),static_cast<InfantryTypeClass*>(to))
+            : link(static_cast<UnitClass*>(target),static_cast<UnitTypeClass*>(to));
+        if(FAILED(linked)) return false;
+    }
     if(!CarrierConversion::reserveSlots(target,to)) return false;
     auto hp=UnitHealth::read(target,from->Strength);
     const int maxHp=static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(to->Strength)+hp.maximum-from->Strength,1,INT_MAX));
     const int current=static_cast<int>(std::clamp<int64_t>((static_cast<int64_t>(hp.current)*maxHp+hp.maximum/2)/hp.maximum,1,maxHp));
     auto temporal=target->TemporalImUsing;
     if(temporal && temporal->Target) temporal->LetGo();
+    // The native path has validated that the destination has no mind-control weapon.
+    if(auto capture=target->CaptureManager) {
+        capture->FreeAll();
+        GameDelete(capture);
+        target->CaptureManager=nullptr;
+    }
     owner->RegisterLoss(target,false);
     owner->RemoveTracking(target);
     switch(target->WhatAmI()) {
@@ -490,6 +589,14 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
         case AbstractType::Unit: static_cast<UnitClass*>(target)->Type=static_cast<UnitTypeClass*>(to);break;
         case AbstractType::Aircraft: static_cast<AircraftClass*>(target)->Type=static_cast<AircraftTypeClass*>(to);break;
         default: return false; // Callers validate supported types before changing bookkeeping.
+    }
+    if(replacement) {
+        const bool powered=foot->Locomotor->Is_Powered();
+        foot->Locomotor=std::move(replacement);
+        if(!powered) foot->Locomotor->Power_Off();
+        if(leavingHover) target->SetHeight(0);
+        if(from->Locomotor==LocomotionClass::CLSIDs::Jumpjet && foot->GetCell()->Jumpjet==foot)
+            foot->GetCell()->Jumpjet=nullptr;
     }
     if(maxHp==to->Strength) {
         UnitHealth::pools.erase(target->UniqueID);
@@ -506,6 +613,24 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
     owner->RegisterGain(target,false);
     owner->RecheckTechTree=true;
     CarrierConversion::apply(target,to);
+    if(chronoInfantryPair(from,to)) {
+        bool needsTemporal=false;
+        for(int i=0;i<TechnoTypeClass::MaxWeapons;++i)
+            for(auto* weapon:{to->Weapon[i].WeaponType,to->EliteWeapon[i].WeaponType})
+                if(weapon && weapon->Warhead && weapon->Warhead->Temporal) needsTemporal=true;
+        if(needsTemporal && !target->TemporalImUsing) {
+            // The SDK's delegating constructor initializes the timer before jumping
+            // into the game constructor. Enter the native thiscall like SpawnManager.
+            using Construct=TemporalClass*(__thiscall*)(void*,TechnoClass*);
+            auto storage=YRMemory::AllocateChecked(sizeof(TemporalClass));
+            target->TemporalImUsing=reinterpret_cast<Construct>(0x71A4E0)(storage,target);
+        }
+        else if(!needsTemporal && target->TemporalImUsing) {
+            GameDelete(target->TemporalImUsing);
+            target->TemporalImUsing=nullptr;
+        }
+    }
+    finishMovement();
     target->MarkForRedraw();
     return true;
 }
@@ -588,26 +713,54 @@ void joinDeathTeam(FootClass* unit,DWORD id) {
     team->AddMember(unit,false);
     for(int i=0;i<6;++i) team->CountObjects[i]+=reserved[i];
 }
-bool spawnTerrain(TerrainTypeClass* type,const CoordStruct& destination,int radius) {
-    if(!type || !type->GetImage()) return false;
-    auto& map=MapClass::Instance;
-    constexpr CellStruct end{0x7FFF,0x7FFF};
-    auto available=[&](CellStruct position) {
-        if(position.X<0 || position.Y<0 || position.X>=512 || position.Y>=512 ||
-           !map.IsWithinUsableArea(position,false) || groundPickups.contains({position.X,position.Y})) return false;
-        auto cell=map.TryGetCellAt(position);
-        return cell && !cell->FirstObject && !cell->AltObject && !cell->Jumpjet &&
-            !(cell->OccupationFlags & 0x3F) && !cell->ContainsBridge() && !cell->ContainsBridgeEx() &&
-            cell->OverlayTypeIndex==-1 && cell->LandType!=LandType::None && cell->LandType!=LandType::Rock &&
-            cell->LandType!=LandType::Wall && (cell->LandType==LandType::Water)==type->WaterBound;
-    };
-    return SpawnSite::find(destination,radius,[&](CellStruct anchor) {
-        if(!available(anchor)) return false;
-        for(auto offset=type->FoundationData;offset && *offset!=end;++offset) {
-            if(!available(anchor+*offset)) return false;
+FootClass* spawnInside(TechnoTypeClass* type,HouseClass* owner,TechnoClass* host) {
+    if(!type || !alive(host) || !host->IsOnMap || host->InLimbo || !host->Owner ||
+       host->CurrentMission==Mission::Construction || host->CurrentMission==Mission::Selling) return nullptr;
+    const bool infantry=type->WhatAmI()==AbstractType::InfantryType;
+    if(!infantry && type->WhatAmI()!=AbstractType::UnitType) return nullptr;
+    auto building=abstract_cast<BuildingClass*>(host);
+    auto transport=abstract_cast<UnitClass*>(host);
+    const bool garrison=building && infantry && building->Type->CanBeOccupied &&
+        static_cast<InfantryTypeClass*>(type)->Occupier;
+    const bool friendly=owner==host->Owner || owner->IsAlliedWith(host->Owner);
+    if(!friendly && !(garrison && host->Owner->IsNeutral())) return nullptr;
+    if(garrison) {
+        if(building->Occupants.Count>=building->Type->MaxNumberOccupants) return nullptr;
+    } else {
+        if(!transport && !(building && !building->Type->Grinding &&
+           (infantry?building->Type->InfantryAbsorb:building->Type->UnitAbsorb))) return nullptr;
+        auto cargo=host->GetTechnoType();
+        if(cargo->Passengers<=0 || type->Size>cargo->SizeLimit) return nullptr;
+        const bool bySize=passengersBySize(cargo);
+        const int used=bySize?host->Passengers.GetTotalSize():host->Passengers.NumPassengers;
+        if((bySize?type->Size:1)>cargo->Passengers-used) return nullptr;
+    }
+    auto unit=static_cast<FootClass*>(type->CreateObject(owner));
+    if(!unit) return nullptr;
+    unit->SetLocation(host->GetCenterCoords());
+    if(garrison) {
+        auto soldier=static_cast<InfantryClass*>(unit);
+        if(!building->CanBeOccupiedBy(soldier)) {unit->UnInit();return nullptr;}
+        // The native entry updates occupants, garrison visuals and entry events.
+        using EnterGarrison=void(__thiscall*)(InfantryClass*,BuildingClass*);
+        reinterpret_cast<EnterGarrison>(0x522910)(soldier,building);
+        if(building->Occupants.FindItemIndex(soldier)<0) {unit->UnInit();return nullptr;}
+    } else if(transport) {
+        if(unit->SendCommand(RadioCommand::QueryCanEnter,transport)!=RadioCommand::AnswerPositive) {
+            unit->UnInit();return nullptr;
         }
-        return type->SpawnAtMapCoords(&anchor,nullptr);
-    });
+        transport->EnterAsPassenger(unit);
+        unit->Transporter=transport;
+        if(transport->Type->OpenTopped) transport->EnteredOpenTopped(unit);
+    } else {
+        unit->Absorbed=true;
+        unit->Transporter=building;
+        building->Passengers.AddPassenger(unit);
+        building->Owner->RecheckPower=true;
+        captureEntry(CommandBarOrders::Absorb,building,unit);
+    }
+    owner->RecheckTechTree=true;
+    return unit;
 }
 FootClass* spawnUnit(TechnoTypeClass* type,HouseClass* owner,const CoordStruct& location) {
     if(!type || type->WhatAmI()==AbstractType::BuildingType) return nullptr;
@@ -903,7 +1056,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         if(!s.signalFormula.expression.empty()) {
             bool missing=false;
             auto result=s.signalFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,
-                e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.signalFormula,holder));
+                e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.signalFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
             if(!result || !std::isfinite(*result)) {if(!missing) s.signalFormula.report();return false;}
             value=*result;
         }
@@ -978,6 +1131,17 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             return stealPassives(holder,nullptr,s,e.passengerPassives.get());
         return stealPassives(holder,target,s);
     }
+    const bool variableWrite=!s.variable.empty();
+    auto amountValue=[&]() -> std::optional<int> {
+        if(!s.amountFormula.expression.empty()) {
+            bool missing=false;
+            auto value=s.amountFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.amountFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
+            const int minimum=(s.overrideWeaponDamage || variableWrite || s.action=="changeresearchcounter" || s.action=="changeexperience")?INT_MIN:0;
+            if(!value || *value<minimum || *value>INT_MAX) {if(!missing) s.amountFormula.report();return std::nullopt;}
+            return static_cast<int>(*value);
+        }
+        return s.amount;
+    };
     if(positionalAction(s.action)) {
         if(e.trigger=="onsignal" && s.target=="victim" && !target) return false;
         auto origin=holder?holder->GetCenterCoords():e.origin;
@@ -997,6 +1161,10 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             destination=target->GetCenterCoords();
         } else return false;
         auto& map=MapClass::Instance;
+        if(s.action=="launchsuperweapon") {
+            auto cell=map.TryGetCellAt(destination);
+            return cell && ActionSequence::launchBonus(actionOwner(s.owner,e,holder,objects),s.superWeapon,cell->MapCoords);
+        }
         if(s.action=="revealarea") {
             auto owner=actionOwner("self",e,holder,objects);
             auto cell=map.TryGetCellAt(destination);
@@ -1031,7 +1199,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             auto owner=actionOwner(s.owner,e,holder,objects);
             if(!owner || owner->Defeated || owner->IsObserver()) return false;
             auto spawn=[&](TechnoTypeClass* type) {
-                auto unit=spawnUnit(type,owner,destination);
+                auto unit=s.spawnInside?spawnInside(type,owner,point?nullptr:target):spawnUnit(type,owner,destination);
                 if(!unit) return false;
                 if(s.joinDeathTeam) joinDeathTeam(unit,e.deathTeam);
                 objects[unit->UniqueID]=unit;
@@ -1051,7 +1219,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             }
             return success;
         }
-        if(s.action=="spawnterrain") return spawnTerrain(s.terrainType,destination,s.searchRadius);
+        if(s.action=="spawnterrain") return SpawnSite::terrain(s.terrainType,destination,s.searchRadius);
         if(s.action=="spawnbuilding") {
             auto type=resultUnitType(s.unitType,e,holder);
             return type && type->WhatAmI()==AbstractType::BuildingType &&
@@ -1064,19 +1232,17 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             return map.IsWithinUsableArea(cell,false) && map.PlacePowerupCrate(cell,s.crateType);
         }
         if(!aim) aim=map.TryGetCellAt(destination);
-        return weaponEffect(s,holder,aim,destination,origin,actionOwner("self",e,holder,objects),fireOrigin);
-    }
-    const bool variableWrite=!s.variable.empty();
-    auto amountValue=[&]() -> std::optional<int> {
-        if(!s.amountFormula.expression.empty()) {
-            bool missing=false;
-            auto value=s.amountFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.amountFormula,holder));
-            const int minimum=(variableWrite || s.action=="changeresearchcounter" || s.action=="changeexperience")?INT_MIN:0;
-            if(!value || *value<minimum || *value>INT_MAX) {if(!missing) s.amountFormula.report();return std::nullopt;}
-            return static_cast<int>(*value);
+        std::optional<int> damageOverride;
+        if(s.overrideWeaponDamage) {
+            damageOverride=amountValue();
+            if(!damageOverride) return false;
         }
-        return s.amount;
-    };
+        return weaponEffect(s,holder,aim,destination,origin,actionOwner("self",e,holder,objects),fireOrigin,damageOverride);
+    }
+    if(!s.cargoItem.empty()) {
+        auto amount=amountValue();
+        return amount && *amount>0 && Logistics::changeCargo(target,s.cargoItem,s.action=="consumecargo"?-*amount:*amount);
+    }
     if(variableWrite) {
         auto value=amountValue();
         if(s.action=="changeplayervariable" || s.action=="setplayervariable")
@@ -1209,7 +1375,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         double delta=s.percentDelta;
         if(!s.formula.expression.empty()) {
             bool missing=false;
-            auto value=s.formula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.formula,holder));
+            auto value=s.formula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.formula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
             if(!value) {if(!missing) s.formula.report();return false;}
             delta=*value*100.0;
             if(!std::isfinite(delta)) {s.formula.report();return false;}
@@ -1364,7 +1530,7 @@ std::optional<int> pendingDamageAmount(const PassiveAction& action,const Event& 
     HealthFormula::Values target{e.targetHp,e.targetMaxHp,e.targetCost};
     bool missing=false;
     auto value=action.amountFormula.expression.evaluate(e.hp,e.maxHp,damage,distance,stacks,target,&missing,
-        e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,std::nullopt,std::nullopt,std::nullopt,e.owner,Research::counter,moveDistance(action.amountFormula,holder));
+        e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,std::nullopt,std::nullopt,std::nullopt,e.owner,Research::counter,moveDistance(action.amountFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
     if(!value || *value<0 || *value>INT_MAX) {
         if(!missing) action.amountFormula.report();
         return std::nullopt;

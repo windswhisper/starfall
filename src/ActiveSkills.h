@@ -24,7 +24,7 @@ struct Spec {
     int range=0,radius=0,distance=0;
     std::optional<ForceMove::JumpSpec> jump;
     std::optional<ForceMove::EjectSpec> eject;
-    bool all=false,interruptOrders=true;
+    bool all=false,interruptOrders=true,useDeploy=false;
     bool hasConditions=false;
     MouseCursorType orderCursor=MouseCursorType::Default;
     std::vector<std::string> houses;

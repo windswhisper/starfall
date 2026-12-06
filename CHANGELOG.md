@@ -1,5 +1,34 @@
 # 流火更新日志
 
+## 0.46（2026-12-07）
+
+### 升级须知
+
+- 请同时安装 `Starfall.dll` 和 `Starfall.mix`。默认界面贴图、科研音效、区域打击和自动进入按钮图标已移入 MIX。
+- 科研三选一默认关闭。需要科研时在 `[Starfall.Research]` 下设置 `Enabled=yes`。
+- 科研结果 `GrantPassive` 默认排除 `Spawned=yes` 的子机类型。要包含子机，请在对应结果节填写 `ExcludeSpawned=no`。
+- 推荐使用 Ares 3.0p1 和 Phobos Build 48。源码编译仍使用仓库固定的 YRpp 子模块。
+
+### 物流
+
+- 建筑可按库存需求请求货物。地面货车、搬运步兵和 Jumpjet 载具可从己方建筑或地形货源取货，返站交货。货舱独立于乘客空间，建筑和运输单位可显示货物格。
+- 货车在泊位满时回站等候，步兵在母建筑旁交货。Jumpjet 载具按 `BalloonHover` 选择落地或悬停装卸。物流进度随对局保存。
+- 地形货源可用 `Logistics.FramesPerItem` 设置采集间隔，用 `Logistics.DepletedTerrain` 指定采空后的替换物。采集前单位转向货源，步兵播放 `Shovel` 动作。货车可用 `Logistics.HarvestAnim` 和 `Logistics.HarvestAnim.FLH` 设置车头动画和位置。
+- 被动条件与公式可读取自身、目标的货物件数。新增 `GenerateCargo` 和 `ConsumeCargo`。
+
+### 单位与指令
+
+- 区域锁定打击优先攻击射程内目标，圈内目标都在射程外时可移动单位会自动靠近。目标出圈后停止追击。自动进入会尽量均匀分配进驻单位。
+- 内置转换支持载具 Drive 与 Hover、Hover 与 Ship 双向转换，步兵 Walk 与 Jumpjet、Walk 与 Teleport 双向转换。单个载具可用 `Action.TransformAnim` 在停稳后播放变形动画。
+- Jumpjet 载具可用 `Jumpjet.FixedWing` 模拟固定翼盘旋。地图可用 `Starfall.DropPod` 投送步兵小队。
+- 科研 `UnlockWithTech` 按建造栏解锁条件判断，支持生产替换，需要对应工厂，忽略建造上限。
+
+### 画面与 Lua
+
+- 新增隐形淡影，支持全局和单位开关，显示强度由 `Cloak.Opacity` 统一控制。实体围墙连接预览改用原生建造方块。
+- `RockerPitch` 和 `RockerPitch.TurretTravel` 分别控制 VXL 载具开火时的车身抬起和炮塔模型后移。
+- Lua 单位句柄新增 `playInfantrySequence(name)`、`setStun(frames)`、`stunFrames()`、`setVoxelRotation(yaw, pitch, roll)` 和 `voxelRotation()`。
+
 ## 0.45（2026-12-03）
 
 - 科研项目可用 `Counter.Initial.<计数器名>` 设置每个计数器的初始值，默认 0。首次获得项目时赋值，可立即满足阶段条件；重复获得和读档保留当前进度。

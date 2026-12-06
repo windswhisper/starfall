@@ -51,6 +51,7 @@ static std::wstring describeAction(const PassiveAction& a,std::wstring text) {
             L"永久提高当前最大生命的 "+std::to_wstring(a.maxHealthPercent)+L"%":
             L"永久改变最大生命："+std::to_wstring(a.amount)+L" 点";
         if(a.action=="playanim") return L"播放动画 "+displayText(a.playAnim->ID);
+        if(a.action=="launchsuperweapon") return L"释放超级武器";
         if(a.action=="revealarea") return L"揭示迷雾";
         if(a.action=="playsound") return L"播放音效";
         if(a.action=="shakescreen") return L"屏幕抖动";
@@ -126,7 +127,7 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
         }
         if(detail.empty()) detail=o.effect==Effect::Credits?L"立即获得 {credits} 资金":
             o.effect==Effect::BuildLimit?L"建造上限调整 "+std::to_wstring(o.limitDelta):
-            o.effect==Effect::ExecuteActions?L"对所有符合条件的现有己方单位执行指定动作":
+            o.effect==Effect::ExecuteActions?(o.maxTargets>0?L"对最多 "+std::to_wstring(o.maxTargets)+L" 个符合条件的现有己方单位执行指定动作":L"对所有符合条件的现有己方单位执行指定动作"):
             o.effect==Effect::SuperWeapon?L"获得一次已就绪的超级武器："+displayText(o.superWeapon):
             o.effect==Effect::FreeResearch?L"获得一次免费科研，从候选科技中选择一项":
             o.effect==Effect::RandomResearch?L"随机获得 "+std::to_wstring(o.reward.count)+L" 项符合条件且尚未拥有的科技":
@@ -245,7 +246,7 @@ std::wstring Research::bondRewardText(const StageEffect& e) {
         case Effect::ConvertInfantry: case Effect::ConvertVehicle: return displayText(e.from)+L" 转换为 "+displayText(e.to);
         case Effect::ReplaceProduction: return L"生产替换 "+displayText(e.from)+L" → "+displayText(e.to);
         default: {
-            Option part;part.effect=e.effect;part.limitDelta=e.limitDelta;part.cost=e.cost;part.reward=e.reward;part.credits=e.credits;
+            Option part;part.effect=e.effect;part.limitDelta=e.limitDelta;part.maxTargets=e.maxTargets;part.cost=e.cost;part.reward=e.reward;part.credits=e.credits;
             wchar_t requirement[96]{};
             return describeResearchEffect(part,{},requirement);
         }
@@ -262,7 +263,7 @@ std::wstring Research::describe(int option,int house) {
     std::wstring result;
     for(const auto& effect:o.effects) {
         Option part;part.effect=effect.effect;part.passives=effect.passives;part.types=effect.types;
-        part.superWeapon=effect.superWeapon;part.limitDelta=effect.limitDelta;
+        part.superWeapon=effect.superWeapon;part.limitDelta=effect.limitDelta;part.maxTargets=effect.maxTargets;
         part.cost=effect.cost;part.reward=effect.reward;part.credits=effect.credits;part.technology=effect.technology;part.from=effect.from;part.to=effect.to;
         wchar_t requirement[96]{};
         if(!result.empty()) result+=L'\n';

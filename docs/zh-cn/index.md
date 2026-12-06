@@ -104,6 +104,7 @@
 
 - 地图触发与小队脚本
   - [地图触发动作](map/trigger-actions.md)
+  - [空降舱援军](map/reinforcement-pods.md)
   - [小队脚本动作](map/team-actions.md)
 - 预设与单位绑定
   - [被动授予预设](map/grant-presets.md)
@@ -121,12 +122,14 @@
   - [实体围墙](actsp/walls.md)
   - [持续单位指令](actsp/orders.md)
   - [炮塔朝向与射界](actsp/turret-arc.md)
+  - [跳跃喷气载具的固定翼飞行](actsp/fixed-wing.md)
 - 武器与抛射体
   - [建筑拦截抛射体](actsp/projectile-blocker.md)
   - [Lua 抛射体路径](actsp/projectile-script.md)
   - [穿透抛射体](actsp/piercing.md)
   - [热诱弹](actsp/decoys.md)
   - [相对目标的武器发射位置](actsp/fire-origin.md)
+  - [开火抬头](actsp/rocker-pitch.md)
 
 ### 视觉效果
 
@@ -135,14 +138,18 @@
   - [武器曳光](artsp/tracers.md)
   - [持续光束](artsp/beams.md)
   - [单位头顶注释](artsp/labels.md)
+  - [隐形淡影](artsp/cloak.md)
 
 ### 物流
 
 - [物流玩法](logistics/overview.md)
-
-### 物流
-
-- [物流玩法](logistics/overview.md)
+- 物品与站点
+  - [物流物品](logistics/items.md)
+  - [建筑库存与需求](logistics/stations.md)
+- 运输与采集
+  - [物流货车](logistics/vehicles.md)
+  - [搬运步兵](logistics/workers.md)
+  - [地形货源](logistics/terrain.md)
 
 ### 杂项
 

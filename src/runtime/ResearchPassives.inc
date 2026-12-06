@@ -26,10 +26,12 @@ bool migrateResearchGrants=false;
 
 ResearchOffer researchOffer(TechnoClass* unit) {
     ResearchOffer result;
-    const auto type=lower(unit->GetTechnoType()->ID);
+    const auto* technoType=unit->GetTechnoType();
+    const auto type=lower(technoType->ID);
     const int house=unit->Owner->ArrayIndex;
     auto add=[&](const string& source,const auto& effect,int count) {
-        if(effect.effect==Research::Effect::Passive && Research::matchesTarget(effect.types,type,kind(unit),groundVehicle(unit)))
+        if(effect.effect!=Research::Effect::Passive || (effect.excludeSpawned && technoType->Spawned)) return;
+        if(Research::matchesTarget(effect.types,type,kind(unit),groundVehicle(unit)))
             for(const auto& id:effect.passives) result[{source,id}]=count;
     };
     for(const auto& project:Research::options) {

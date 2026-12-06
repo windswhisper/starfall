@@ -25,6 +25,11 @@ void readMap(CCINIClass* ini) {
         }
     };
     collect(TechnoTypeClass::Array);collect(WeaponTypeClass::Array);collect(WarheadTypeClass::Array);
+    auto visual=sectionFields(ini,"AudioVisual");
+    for(const char* key:{"Cloak.Visible","Cloak.Opacity"}) {
+        if(auto field=visual.find(key);field!=visual.end())
+            mapOverrides["audiovisual"].insert(*field);
+    }
     // A map can introduce its launcher via Secondary= before the native weapon
     // array contains that ID. Keep its extension fields until native loading ends.
     if(ini) for(auto section=ini->Sections.First();section && section->IsValid();section=section->Next()) {
@@ -102,13 +107,33 @@ void bindTurretModel(UnitTypeClass* type) {
     ArtSp::TurretModels::configure(type,lower(iniField(type,"TurretModel").value_or("")),
         lower(iniField(type,"BarrelModel").value_or("")));
 }
+void bindFixedWing(UnitTypeClass* type) {
+    if(auto raw=iniField(type,"Jumpjet.FixedWing")) {
+        auto value=lower(trim(*raw));
+        if(value=="no" || value=="false" || value=="0") return;
+        if((value=="yes" || value=="true" || value=="1") && type->Locomotor==LocomotionClass::CLSIDs::Jumpjet)
+            FixedWing::types.insert(type);
+        else configLog(string("[")+type->ID+"] invalid Jumpjet.FixedWing (requires Jumpjet vehicle and yes/no)");
+    }
+}
+void bindCloakRules() {
+    auto field=[](const char* key) {
+        if(auto section=mapOverrides.find("audiovisual");section!=mapOverrides.end())
+            if(auto it=section->second.find(key);it!=section->second.end()) return it->second;
+        return PassiveRules::readRaw("AudioVisual",key);
+    };
+    ArtSp::VisibleCloak::readGlobal(field("Cloak.Visible"),field("Cloak.Opacity"));
+    for(auto type:InfantryTypeClass::Array) ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
+    for(auto type:UnitTypeClass::Array) ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
+}
 void bindTurretArc(TechnoTypeClass* type) {
     if(type->Turret) ActSp::TurretArc::configure(type,iniField(type,"Turret.DefaultAngle"),
         iniField(type,"Turret.Angle"),iniField(type,"Turret.Action"));
 }
 void bindTurretTypes() {
     ActSp::TurretArc::reset();
-    for(auto type:UnitTypeClass::Array) { bindTurretModel(type); bindTurretArc(type); }
+    FixedWing::types.clear();
+    for(auto type:UnitTypeClass::Array) { bindTurretModel(type); bindTurretArc(type); bindFixedWing(type); }
     for(auto type:BuildingTypeClass::Array) bindTurretArc(type);
 }
 
@@ -242,7 +267,9 @@ Type* derive(Type* base,Fields overrides) {
         strcpy_s(type->UINameLabel,base->UINameLabel);type->UIName=base->UIName;
     }
     RegisteredTypes::types.emplace(type,RegisteredTypes::Design{base,std::move(overrides),std::move(inherited)});
-    if constexpr(Type::AbsID==AbstractType::UnitType) bindTurretModel(type);
+    if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::InfantryType)
+        ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
+    if constexpr(Type::AbsID==AbstractType::UnitType) {bindTurretModel(type);bindFixedWing(type);}
     if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::BuildingType) bindTurretArc(type);
     byRecipe.emplace(std::move(key),type);
     bindings.erase(id);mountedBindings.erase(id);

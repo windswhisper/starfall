@@ -3,6 +3,7 @@
 #include "../modules/ActSp/CommandBarOrders.h"
 #include "ProjectileShield.h"
 #include "HealthFormula.h"
+#include "../modules/Logistics/Logistics.h"
 #include "Research.h"
 #include <GeneralStructures.h>
 #include <GeneralDefinitions.h>
@@ -13,6 +14,7 @@ class BuildingTypeClass;
 class TerrainTypeClass;
 class ParticleSystemTypeClass;
 class TechnoTypeClass;
+class SuperWeaponTypeClass;
 class WarheadTypeClass;
 class WeaponTypeClass;
 
@@ -38,6 +40,7 @@ struct AuraRule {
     int range=0;
     bool includeSelf=false,stack=false;
     vector<string> passives,houses,types;
+    string targetResearch;
 };
 struct ConfigFormula {
     HealthFormula expression;
@@ -47,6 +50,7 @@ struct ConfigFormula {
     bool compile(const string& section,const string& field,const string& value,bool allowNearbyCount=false) {
         label="["+section+"] "+field+"="+value;
         return expression.compile(value) && (allowNearbyCount || !expression.usesNearbyCount()) &&
+            std::all_of(expression.cargoNames().begin(),expression.cargoNames().end(),Logistics::knownItem) &&
             std::all_of(expression.counterNames().begin(),expression.counterNames().end(),
             [](const string& key){return Research::knownResearchVariable(key);});
     }
@@ -67,7 +71,7 @@ struct ActionTypeRef {
     bool dynamic() const { return source!=Source::Fixed; }
 };
 struct PassiveAction {
-    string counter,variable;
+    string counter,variable,cargoItem;
     ConfigFormula formula;
     ConfigFormula amountFormula;
     ConfigFormula signalFormula;
@@ -97,10 +101,12 @@ struct PassiveAction {
     int randomCount=1,randomWeightTotal=0;
     int spawnCount=1;
     bool joinDeathTeam=false;
+    bool spawnInside=false;
 
     TerrainTypeClass* terrainType=nullptr;
     string owner;
     string action, target, passive, weapon, order;
+    SuperWeaponTypeClass* superWeapon=nullptr;
     WarheadTypeClass* warhead=nullptr;
     AnimTypeClass* playAnim=nullptr;
     ParticleSystemTypeClass* particleSystem=nullptr;
@@ -118,9 +124,11 @@ struct PassiveAction {
     Destination destination=Destination::Cell;
     bool teleportInstant=false;
     bool landFirst=false;
+    AnimTypeClass* transformAnim=nullptr;
     int searchRadius=3;
     bool targetIsEventTarget=false,stackOnReapply=false;
     bool triggerDamagePassives=false;
+    bool overrideWeaponDamage=false;
     int amount=0, maxHealthPercent=0, duration=-1;
 };
 enum class DeployPosture { None, Undeployed, Deployed };
@@ -131,12 +139,18 @@ constexpr std::array<std::string_view,9> stateMultiplierKeys={"modifier.speedmul
 constexpr size_t powerMultiplierIndex=5;
 constexpr size_t experienceMultiplierIndex=6;
 constexpr size_t visualScaleMultiplierIndex=7, projectileScaleMultiplierIndex=8;
+constexpr std::array<std::string_view,3> shotBonusKeys={"modifier.randomshot.damage","modifier.randomshot.projectilescale","modifier.randomshot.rearm"};
+struct ShotBonus {
+    int damage=0,projectileScale=0,rearm=0;
+    bool active() const {return damage || projectileScale || rearm;}
+};
 struct Skill {
     unsigned entryKinds=CommandBarOrders::allEntryKinds;
     DeployPosture deployPosture=DeployPosture::None;
     std::array<double,stateMultiplierKeys.size()> multipliers={1,1,1,1,1,1,1,1,1};
     ConfigFormula conditionFormula;
     bool passengerCombat=false;
+    ShotBonus randomShot;
     int extraShotCount=0;
     bool multiShotPreferSameLayer=false;
     bool taunt=false;

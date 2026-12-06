@@ -6,4 +6,5 @@
 namespace Resources {
 // Read a named entry through the game's mounted MIX search order.
 std::vector<unsigned char> mountedBytes(const std::string& name,std::size_t limit);
+std::vector<unsigned char> builtinBytes(int resource,std::size_t limit);
 }

@@ -51,15 +51,8 @@ inline std::wstring widePath(const std::string& path) {
     std::wstring result(n,L'\0');MultiByteToWideChar(cp,0,path.c_str(),-1,result.data(),n);return result;
 }
 inline Sample loadBuiltin(int id) {
-    Sample sample;HMODULE module=nullptr;
-    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCWSTR>(&loadBuiltin),&module)) return sample;
-    auto resource=FindResourceW(module,MAKEINTRESOURCEW(id),MAKEINTRESOURCEW(10));
-    if(!resource) return sample;
-    DWORD size=SizeofResource(module,resource);
-    auto handle=LoadResource(module,resource);
-    auto bytes=handle?static_cast<const BYTE*>(LockResource(handle)):nullptr;
-    if(bytes && size && size<=16*1024*1024) decode(std::vector<BYTE>(bytes,bytes+size),sample);
+    Sample sample;
+    decode(Resources::builtinBytes(id,16*1024*1024),sample);
     return sample;
 }
 inline Sample load(const std::string& path) {
@@ -92,7 +85,7 @@ inline auto& sampleCache() {
 inline std::shared_ptr<const Sample> sampleFor(const std::string& path) {
     return sampleCache().get(Resources::pathKey(path),[&] {
         auto sample=load(path);
-        if(sample.data.empty()) std::ofstream("Starfall.log",std::ios::app)<<"Starfall: invalid or missing PCM WAV: "<<path<<"\n";
+        if(sample.data.empty() && _strnicmp(path.c_str(),"builtin:",8)) std::ofstream("Starfall.log",std::ios::app)<<"Starfall: invalid or missing PCM WAV: "<<path<<"\n";
         return sample;
     },[](const std::string& key,const Sample& sample) {
         return sample.data.capacity()+2*(key.size()+1)+sizeof(Sample);

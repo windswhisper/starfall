@@ -1,4 +1,5 @@
 #include "ResearchInternal.h"
+#include "ResearchLab.h"
 #include "BuildingResearch.h"
 #include "ConfigText.h"
 #include "UISkin.h"
@@ -117,6 +118,12 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         fields[section][key]=trim(line.substr(eq+1));
         lineNumbers[{section,key}]=lineNumber;
     }
+    string labEnabled;
+    if(auto lab=fields.find("starfall.testlab");lab!=fields.end()) {
+        if(auto setting=lab->second.find("enabled");setting!=lab->second.end())
+            labEnabled=lower(setting->second);
+    }
+    ResearchLab::setGlobalEnabled(includes({"yes","true","1"},labEnabled));
     // The engine's INI index uses the original spelling of section names.
     // Project and effect references are normalized by Starfall.
     std::map<string,const char*> ruleSections;
@@ -216,22 +223,24 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     readSideSkins(fields);
     readSideSkins(ruleSections);
     warnUnknown("starfall.researchsounds",{"button","cards","refresh","select","available"});
-    auto enabled=lower(field("starfall.research","Enabled","yes"));
-    Research::enabled=enabled!="no" && enabled!="false" && enabled!="0";
+    auto enabled=lower(trim(field("starfall.research","Enabled","no")));
+    Research::enabled=includes({"yes","true","1"},enabled);
+    if(!Research::enabled && !includes({"no","false","0"},enabled))
+        warn("starfall.research","Enabled","无效开关值，按 no 处理");
     if(!Research::enabled) {
         Research::expanded=false;
         Research::rewardPanel=0;
         Research::pressed=Research::pressedOption=-1;
     }
     Research::options.clear();
-    auto readRepeatable=[&](const string& section,bool fallback) {
-        auto value=lower(field(section,"Repeatable",fallback?"yes":"no"));
+    auto readSwitch=[&](const string& section,const char* key,bool fallback) {
+        auto value=lower(field(section,key,fallback?"yes":"no"));
         if(includes({"yes","true","1"},value)) return true;
         if(includes({"no","false","0"},value)) return false;
-        warn(section,"Repeatable",string("无效开关值，按 ")+(fallback?"yes":"no")+" 处理");
+        warn(section,key,string("无效开关值，按 ")+(fallback?"yes":"no")+" 处理");
         return fallback;
     };
-    const bool defaultRepeatable=readRepeatable("starfall.research",false);
+    const bool defaultRepeatable=readSwitch("starfall.research","Repeatable",false);
     constexpr std::array<const char*,5> soundKeys={"Button","Cards","Refresh","Select","Available"};
     for(size_t i=0;i<soundKeys.size();++i) Research::soundFiles[i]=literalField("starfall.researchsounds",soundKeys[i]);
     Research::freeRewardSound=literalField("starfall.researchsounds","Available","builtin:available");
@@ -255,7 +264,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     Research::announceSelection=!includes({"no","false","0"},announce);
     auto animation=lower(trim(field("starfall.research","ShowAvailableAnimation","yes")));
     Research::showAvailableAnimation=!includes({"no","false","0"},animation);
-    for(const auto key:{"Enabled","AllowCardRefresh","AnnounceSelection","ShowAvailableAnimation"}) {
+    for(const auto key:{"AllowCardRefresh","AnnounceSelection","ShowAvailableAnimation"}) {
         auto value=lower(field("starfall.research",key,"yes"));
         if(!includes({"yes","true","1","no","false","0"},value))
             warn("starfall.research",key,string("无效开关值，当前按 ")+(string(key)=="AllowCardRefresh"?"no":"yes")+" 处理");
@@ -379,7 +388,8 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             effect=="modifycategorycost"?E::CategoryCost:effect=="replaceproduction"?E::ReplaceProduction:
             effect=="grantrandomresearch"?E::RandomResearch:effect=="grantfreeresearch"?E::FreeResearch:E::Invalid;
     };
-    auto costFields=[&](auto& effect,const string& section) {
+    auto readEffectFields=[&](auto& effect,const string& section) {
+        if(effect.effect==E::Passive) effect.excludeSpawned=readSwitch(section,"ExcludeSpawned",true);
         if(effect.effect==E::BuildLimit) {
             auto raw=field(section,"BuildLimitModifier");
             auto change=readCostChange(raw,"");
@@ -387,6 +397,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             if(effect.limitDelta) installBuildLimitChecks();
         }
         if(effect.effect==E::ExecuteActions) {
+            effect.maxTargets=number(trim(field(section,"MaxTargets","0")));
             auto list=field(section,"Actions");
             for(size_t start=0;;) {
                 auto end=list.find(',',start);
@@ -421,7 +432,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     auto readNestedEffect=[&](const string& sectionId) {
         StageEffect spec;spec.id=sectionId;
         spec.effect=parseEffect(lower(field(sectionId,"Effect")));
-        costFields(spec,sectionId);
+        readEffectFields(spec,sectionId);
         spec.passives=split(field(sectionId,"Passive"));spec.types=researchTargets(spec.effect,field(sectionId,"TargetTypes"));
         spec.credits=number(field(sectionId,"Credits","0"));
         spec.technology=lower(field(sectionId,"Technology"));
@@ -472,9 +483,9 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             if(value<0) warn(id,key.c_str(),"计数器初始值须为 0–2147483647 的整数，按 0 处理");
             if(value>0) o.initialCounters.emplace(counterKey,value);
         });
-        o.repeatable=readRepeatable(id,defaultRepeatable);
+        o.repeatable=readSwitch(id,"Repeatable",defaultRepeatable);
         o.effect=parseEffect(lower(field(id,"Effect","GrantPassive")));
-        costFields(o,id);
+        readEffectFields(o,id);
         o.credits=number(field(id,"Credits","0"));
         o.technology=lower(field(id,"Technology"));
         o.from=lower(field(id,"FromType")); o.to=lower(field(id,"ToType"));
@@ -501,7 +512,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         auto listValue=field(id,"Effects");
         const bool hasList=hasField(id,"Effects");
         static const std::set<string> projectKeys={"stages","counters","name","summary","detail","detail.decimals","targetlabel","icon","countries","unlockwithtech","prerequisites","excludes","replaces","grantonly","rarity","effects","effect",
-            "repeatable","actions","buildlimitmodifier","costmodifier","category","credits","technology","superweapon","fromtype","totype","passive","targettypes","reward.rarity","reward.count","reward.researchoptions"};
+            "repeatable","actions","maxtargets","buildlimitmodifier","costmodifier","category","credits","technology","superweapon","fromtype","totype","passive","targettypes","excludespawned","reward.rarity","reward.count","reward.researchoptions"};
         const auto stageIds=split(field(id,"Stages"));
         o.stagesOnly=!stageIds.empty() && !hasList && field(id,"Effect").empty() && o.passives.empty();
         if((hasList || o.stagesOnly) && !Runtime::hasPassive(id) && !TechnoTypeClass::Find(id.c_str())) warnUnknown(id,projectKeys);
@@ -550,21 +561,9 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         }
         Research::options.emplace_back(std::move(o));
     }
-    // Resolve license sources once. Ownership checks then also work when a reward
-    // previews the house's state after acquiring or replacing a project.
-    std::map<string,vector<string>> providers;
-    for(const auto& project:options) {
-        auto index=[&](const auto& effect) {
-            if(effect.effect==Effect::Technology) providers[effect.technology].push_back(project.id);
-        };
-        if(project.effectList) {for(const auto& effect:project.effects) index(effect);}
-        else index(project);
-    }
-    for(auto& project:options) for(const auto& tech:project.unlockWithTech) {
-        auto it=providers.find(tech);
-        if(it!=providers.end() && TechnoTypeClass::Find(tech.c_str()))
-            project.techProviders.insert(project.techProviders.end(),it->second.begin(),it->second.end());
-    }
+    Detail::hasSidebarConditions=std::any_of(options.begin(),options.end(),
+        [](const auto& project){return !project.unlockWithTech.empty();});
+    if(Detail::hasSidebarConditions) installProductionCheck();
     indexStages();
     validateResearchChains(warn);
     Research::clearOfferCache();

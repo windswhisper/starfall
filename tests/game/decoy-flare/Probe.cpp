@@ -14,6 +14,13 @@ BulletClass* shoot(TechnoClass* source,TechnoClass* aim,WeaponTypeClass* weapon,
     check(b->MoveTo(pos,{20.,0.,0.}),"launch probe round");
     return b;
 }
+UnitClass* playerKirov(HouseClass* player) {
+    for(auto unit:UnitClass::Array)
+        if(unit->Owner==player && unit->Type==UnitTypeClass::Find("ZEP") &&
+           locomotion_cast<JumpjetLocomotionClass*>(unit->Locomotor))
+            return unit;
+    return nullptr;
+}
 }
 DEFINE_HOOK(0x4690B0,SF_DecoyImpactProbe,6) {
     using namespace DecoyTest;
@@ -35,6 +42,7 @@ DEFINE_HOOK(0x55B4EB,SF_DecoyTest,5) {
     static DWORD firstShot=0,secondShot=0;
     static unsigned lastLaunch=0;
     static int initialAmmo=0;
+    static bool flybyThreat=false;
     const int frame=Unsorted::CurrentFrame;
     if(frame<35) return 0;
     auto player=HouseClass::CurrentPlayer;
@@ -124,13 +132,28 @@ DEFINE_HOOK(0x55B4EB,SF_DecoyTest,5) {
         check(ScenarioClass::SaveGame(GetModuleHandleA("CnCNet-Spawner.dll")?"Decoy.sav":"Saved Games\\Decoy.sav",L"Active flare"),"saved active diversion");
         TerminateProcess(GetCurrentProcess(),0);
     }
+    if(load && frame-start==60) {
+        auto kirov=playerKirov(player);
+        check(kirov!=nullptr,"player controls Jumpjet Kirov");
+        kirov->SetDestination(MapClass::Instance.GetCellAt(CellStruct{54,70}),true);
+        kirov->ForceMission(Mission::Move);
+    }
     if(load && frame-start==100) {
+        if(hits!=2 || !D::flares.empty() || !D::chases.empty())
+            std::ofstream("decoy.log",std::ios::app)<<"expired hits="<<hits<<" live="<<liveHits
+                <<" flares="<<D::flares.size()<<" chases="<<D::chases.size()<<'\n';
         check(hits==2 && D::flares.empty() && D::chases.empty(),"expired flare point hit by original warheads");
         auto& launcher=D::launchers.at(plane->UniqueID);
         check(launcher.right,"saved ejection side");
         auto b=shoot(enemy,plane,missile,900);
         D::move(b);
         check(launcher.right && D::flares.size()==2,"subsequent launch alternates sides");
+        auto kirov=playerKirov(player);
+        check(kirov && kirov->GetHeight()>0,"Kirov is airborne");
+        auto escortShot=shoot(enemy,kirov,missile,2400);
+        check(D::chases.contains(escortShot->UniqueID) && !D::launchers.contains(kirov->UniqueID),
+              "friendly flare field protects airborne Kirov before it dispenses");
+        escortShot->UnInit();
         auto close=shoot(enemy,plane,missile,40);
         D::move(close);
         auto aim=D::byId(D::chases.at(close->UniqueID).flare)->Location;
@@ -156,9 +179,32 @@ DEFINE_HOOK(0x55B4EB,SF_DecoyTest,5) {
         initialAmmo=plane->Ammo;
         check(plane->ObjectClickedAction(Action::Attack,goal,false),"issued normal aircraft attack");
     }
+    // Give the flyby a guided threat even if the map's SAM selects the Kirov.
+    if(load && frame-start>155 && !flybyThreat && plane && plane->GetHeight()>128 &&
+       unsigned(frame)>=lastLaunch) {
+        shoot(enemy,plane,missile,900);
+        flybyThreat=true;
+    }
     if(load && frame-start>155 && plane && D::launchers.contains(plane->UniqueID) &&
        D::launchers.at(plane->UniqueID).ready!=lastLaunch && plane->Ammo<initialAmmo) {
         check(true,"native flyby fires primary and releases flare");
+        auto kirov=playerKirov(player);
+        check(kirov && kirov->GetHeight()>0 && kirov->GetWeapon(1) && D::isLauncher(kirov->GetWeapon(1)->WeaponType),
+              "airborne Kirov equips decoy secondary");
+        auto shot=shoot(enemy,kirov,missile,900);
+        D::move(shot);
+        auto launcher=D::launchers.find(kirov->UniqueID);
+        check(launcher!=D::launchers.end() && launcher->second.active.size()==2 &&
+              D::chases.contains(shot->UniqueID) && launcher->second.active.contains(D::chases.at(shot->UniqueID).flare),
+              "airborne Kirov diverts incoming missile with its own paired flares");
+        // Reproduce a newly launched missile picking a flare on its final frame.
+        auto lure=D::byId(D::chases.at(shot->UniqueID).flare);
+        D::finish(lure->UniqueID,lure->Location);
+        shot->Velocity={1.00002,0.,0.};
+        D::move(shot);
+        check(shot->Velocity.Magnitude()>1.00002,"expired flare missile accelerates from launch speed");
+        for(int i=0;i<10;++i) D::move(shot);
+        check(std::abs(shot->Velocity.Magnitude()-shot->Speed)<0.001,"expired flare missile reaches its speed cap");
         TerminateProcess(GetCurrentProcess(),0);
     }
     if(load && frame-start>650) {

@@ -3,6 +3,7 @@
 #include <DisplayClass.h>
 #include <OverlayClass.h>
 #include <fstream>
+#include <WWMouseClass.h>
 
 namespace WallTest {
 constexpr CellStruct post{66,68},end{70,68},crossing{68,68};
@@ -16,6 +17,61 @@ BuildingClass* place(const char* id,HouseClass* owner,CellStruct c) {
     check(type && BuildingSpawn::createAt(type,owner,c),id);
     return at(c);
 }
+void checkGrid(BuildingClass* product) {
+    auto& d=DisplayClass::Instance;
+    auto tactical=TacticalClass::Instance;
+    auto camera=tactical->TacticalPos;
+    auto mouse=WWMouseClass::Instance->XY1;
+    auto view=DSurface::ViewBounds;
+    auto center=MapClass::Instance.GetCellAt(crossing);
+    auto flags=center->AltFlags;
+    auto enabled=d.unknown_1180;
+    auto cursor=d.CurrentFoundation_CenterCell;
+    auto oldOwner=d.CurrentBuildingOwnerArrayIndex;
+    tactical->TacticalPos=TacticalClass::CoordsToScreen(center->GetCoords())-Point2D{view.Width/2,view.Height/2};
+    WWMouseClass::Instance->XY1={view.X+view.Width/2,view.Y+view.Height/2};
+    d.CurrentBuilding=product;d.CurrentBuildingType=product->Type;
+    d.CurrentBuildingOwnerArrayIndex=product->Owner->ArrayIndex;
+    d.SetActiveFoundation(product->Type->GetFoundationData(false));
+    d.CurrentFoundation_CenterCell=end-d.CurrentFoundation_TopLeftOffset;
+    d.unknown_1180=true;
+    auto base=end;
+    d.MarkFoundation(&base,true);
+    auto sample=[&](CellStruct at) {
+        auto p=tactical->CoordsToClient(MapClass::Instance.GetCellAt(at)->GetCoords()).first;
+        vector<DWORD> pixels;
+        for(int y=-12;y<=12;++y) for(int x=-25;x<=25;++x) if(abs(x)+abs(y)*2<=25) {
+            Point2D point{p.X+x,p.Y+y};
+            pixels.push_back(DSurface::Temp->GetPixel(&point));
+        }
+        return pixels;
+    };
+    auto clear=[&]() {
+        DSurface::Temp->Fill(0);
+        ZBuffer::Instance->FillRect(0xFFFF,view);
+        ABuffer::Instance->FillRect(0x7F,view);
+    };
+    clear();
+    auto empty=sample(crossing);
+    using Draw=void(__thiscall*)(TacticalClass*,bool);
+    reinterpret_cast<Draw>(0x6D5030)(tactical,false);
+    auto actual=sample(crossing);
+    check(actual!=empty,"placement pass draws filled connection cells");
+    check(center->AltFlags==flags && !center->GetBuilding(),"preview leaves no foundation or building");
+    clear();
+    auto point=tactical->CoordsToClient(CellClass::Cell2Coord(crossing)).first;
+    point.X-=30;point.Y-=15;
+    center->AltFlags=flags|AltCellFlags::ContainsBuilding;
+    using Grid=bool(__thiscall*)(CellClass*,Point2D*,RectangleStruct*,bool);
+    bool valid=reinterpret_cast<Grid>(0x47EC90)(center,&point,&view,false);
+    center->AltFlags=flags;
+    check(valid && sample(crossing)==actual,"connection matches native valid PLACE.SHP tile");
+    d.MarkFoundation(&base,false);
+    d.SetActiveFoundation(nullptr);
+    d.CurrentBuilding=nullptr;d.CurrentBuildingType=nullptr;d.CurrentBuildingOwnerArrayIndex=oldOwner;
+    d.CurrentFoundation_CenterCell=cursor;d.unknown_1180=enabled;
+    tactical->TacticalPos=camera;WWMouseClass::Instance->XY1=mouse;
+}
 void buy(BuildingTypeClass* type,HouseClass* owner,BuildingClass* yard,CellStruct cell) {
     auto factory=static_cast<FactoryClass*>(YRMemory::AllocateChecked(sizeof(FactoryClass)));
     reinterpret_cast<void(__thiscall*)(FactoryClass*)>(0x4C98B0)(factory);
@@ -24,6 +80,7 @@ void buy(BuildingTypeClass* type,HouseClass* owner,BuildingClass* yard,CellStruc
     factory->SetObject(b);
     owner->SetPrimaryFactory(factory,AbstractType::BuildingType,false,BuildCat::Combat);
     yard->Factory=factory;
+    if(cell==end) checkGrid(b);
     reinterpret_cast<bool(__thiscall*)(HouseClass*,AbstractType,int,bool,const CellStruct*)>(0x4FB0E0)(
         owner,AbstractType::BuildingType,type->ArrayIndex,false,&cell);
     check(at(cell)==b,"native paid endpoint");
@@ -57,6 +114,7 @@ DEFINE_HOOK(0x55B4EB,EntityWallProductionCheck,5) {
         auto buildup=node->Type->LoadBuildup();
         check(buildup && node->GetImage()==buildup,"node with construction art plays its buildup");
         check(segment && EntityWalls::rules(segment) && EntityWalls::rules(node->Type),"loaded rules for both building types");
+        check(!segment->CanBeHidden && !node->Type->CanBeHidden,"wall posts and segments opt out of native behind markers");
         auto cursor=end;
         check(DisplayClass::Instance.PassesProximityCheck(segment,owner->ArrayIndex,segment->GetFoundationData(true),&cursor),
             "native placement preview accepts a matching endpoint");

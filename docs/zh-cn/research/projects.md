@@ -64,9 +64,9 @@ Countries=(国家 ID 列表或 *)
 ; 默认值：Countries 与 UnlockWithTech 均省略时不限制国家。
 
 UnlockWithTech=(单位或建筑类型 ID 列表)
-; 拥有其中任一类型的生产许可时，也可满足国家资格。
-; 许可可通过 UnlockTech 科研结果或 GrantProductionLicense 结果获得。
-; 默认值：空；单独设置时要求拥有其中一项许可。
+; 玩家在建造栏解锁任一指定类型即可通过。需要对应工厂，达到建造上限仍算解锁。
+; 原生科技和生产许可均可生效。已替换的类型按当前生产型号判断。
+; 与 Countries 满足任一即可。单独设置时必须满足本项，默认值为空。
 
 Prerequisites=(科研项目 ID 列表)
 ; 要求玩家已拥有列表中的所有前置科研。

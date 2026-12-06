@@ -22,6 +22,7 @@ std::vector<std::string> ids(int house,const char* country="AMERICA") {
 }
 void fixture() {
     Research::reset();
+    Research::enabled=true;
     Research::rarityWeights={5,4,1,0};
     Research::allowCardRefresh=true;
     for(int i=0;i<8;++i) {
@@ -179,7 +180,7 @@ void freeChoiceTests() {
     check(lastTicket==0 && freeTickets.empty(),"scenario reset drops outstanding tickets");
 }
 void sharedFixture() {
-    Research::reset();Research::sharedRaritySequence=true;
+    Research::reset();Research::enabled=true;Research::sharedRaritySequence=true;
     Research::rarityWeights={5,4,1,0};Research::allowCardRefresh=true;
     for(const auto country:{"america","japan"}) for(int tier=0;tier<4;++tier) for(int i=0;i<20;++i) {
         Research::Option option;
@@ -283,7 +284,7 @@ void randomResearchTests() {
     const auto rarity=boardRarity(0,"america");
     check(Research::grantRandom(0,"america",Research::Rarity::Insane)>=0 &&
         Research::completedRounds.empty() && boardRarity(0,"america")==rarity,"random reward does not consume shared rarity sequence");
-    Research::reset();Research::rarityWeights={0,0,0,0};
+    Research::reset();Research::enabled=true;Research::rarityWeights={0,0,0,0};
     for(int tier=0;tier<4;++tier) {
         Research::Option option;option.id="tier"+std::to_string(tier);option.validChain=true;
         option.rarity=static_cast<Research::Rarity>(tier);Research::options.push_back(option);
@@ -300,7 +301,7 @@ void randomResearchTests() {
 }
 void rewardChainTests() {
     using namespace Research;
-    reset();rarityWeights={1,1,1,0};randomPick=0;
+    reset();enabled=true;rarityWeights={1,1,1,0};randomPick=0;
     auto add=[](const char* id,Rarity rarity,Effect effect,std::optional<Rarity> reward,int count) {
         Option o;o.id=id;o.rarity=rarity;o.effect=effect;o.reward={reward,count};o.validChain=true;options.push_back(o);
     };
@@ -325,11 +326,11 @@ void rewardChainTests() {
     add("last",Rarity::Epic,Effect::Passive,std::nullopt,1);
     unlocked[0]={"rare-upgrade","epic-upgrade"};
     check(grantRandom(0,"")==2 && owns(0,"last") && unlocked[0].size()==4,"short reward pool grants remaining project once");
-    reset();add("bundle",Rarity::Common,Effect::Passive,std::nullopt,1);
+    reset();enabled=true;add("bundle",Rarity::Common,Effect::Passive,std::nullopt,1);
     options[0].effectList=true;EffectSpec reward;reward.effect=Effect::RandomResearch;reward.reward={Rarity::Rare,1};
     options[0].effects={reward};add("reward",Rarity::Rare,Effect::Passive,std::nullopt,1);
     check(grantRandom(0,"",Rarity::Common)==0 && owns(0,"reward"),"combined project dispatches random reward after ownership");
-    reset();
+    reset();enabled=true;
     for(int i=0;i<24;++i) {
         Option o;o.id="cycle"+std::to_string(i);o.validChain=true;o.effect=Effect::RandomResearch;options.push_back(o);
     }
@@ -354,6 +355,7 @@ bool Runtime::eligibleHouse(HouseClass*) {return false;}
 bool applyResearchEffect(HouseClass*,const EffectSpec&,int) {return false;}
 bool hasReplacement(const HouseClass*,const EffectSpec&) {return false;}
 void clearEffectCaches() { ++effectClears; }
+bool sidebarTech(int,const std::string&,int) {return false;}
 unsigned matchSeed() { return seed; }
 int randomIndex(int count) { ++randomDraws;lastPoolSize=count;return randomPick%count; }
 void announceReward(int,int) {}
@@ -466,7 +468,7 @@ int main() {
     check(Research::options.empty() && Research::unlocked.empty() && Research::unlockOrder.empty() &&
         Research::points.empty() && Research::savedOffers.empty() && Research::seenOffers.empty() &&
         Research::refreshedSlots.empty() && Research::producers.empty() && Research::buildingRewards.empty() &&
-        !Research::globalIncome.initialized && !Research::expanded && Research::enabled && !Research::allowAIResearch &&
+        !Research::globalIncome.initialized && !Research::expanded && !Research::enabled && !Research::allowAIResearch &&
         !Research::sharedRaritySequence && Research::completedRounds.empty() && !Research::raritySequenceSeed,"scenario reset clears owned state");
     check(Research::uiGeneration==generation+1 && effectClears==cleared+1 &&
         presentationClears==presented+1 && stoppedAudio,"reset invalidates effect and presentation caches");

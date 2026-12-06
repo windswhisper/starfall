@@ -45,6 +45,9 @@ Modifier.Aura.IncludeSelf=(布尔值)
 
 Modifier.Aura.Stack=(布尔值)
 ; 默认值：no。开启后，每个覆盖目标的光环施加者为同名被动贡献 1 层。
+
+Modifier.Aura.TargetResearch=(科研项目 ID)
+; 填写后，目标所属玩家须拥有该科研。默认：空。
 ```
 
 光环每 15 帧刷新一次，来源消失或状态失效时撤销该来源。乘客对载具的支持以直接搭乘关系为准，不能使用附近空间条件。

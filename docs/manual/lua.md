@@ -279,6 +279,8 @@ Use `unit:type() == "MTNK"` to match any Grizzly Tank. To match the same individ
 | `unit:owner()` | integer | Current owning house’s array index, or `-1` for no owner. Pass it to `ctx:house(unit:owner())` to read the house’s credits, power, and research points. |
 | `unit:health()` | integer | Current live hit points from Starfall’s health system. |
 | `unit:maxHealth()` | integer | Current maximum hit points including active maximum-health changes. `unit:health() * 2 <= unit:maxHealth()` tests for half health or less. |
+| `unit:voxelRotation()` | three numbers or nil | On-map VXL vehicles return the current hull yaw in [0, 360), script pitch and script roll in degrees. Tilt excludes terrain and other transient effects. |
+| `unit:stunFrames()` | integer | Remaining Lua stun duration in simulation frames, or zero when free. |
 | `unit:ammo()` | integer | Remaining ammunition. `0` means empty and `-1` means unlimited ammunition. |
 | `unit:passengers()` | integer | Number of passengers directly aboard this unit. An empty transport returns `0`. |
 | `unit:occupants()` | array of unit handles | Lists direct cargo (including carried vehicles), infantry in a building garrison, and the tank fully parked inside a tank bunker. Works with both native and BetterGarrison firing rules. Returns an empty array if there are no live members. |
@@ -330,6 +332,9 @@ return {
 
 | Lua call | Game behavior |
 | --- | --- |
+| `unit:setVoxelRotation(yaw, pitch, roll)` | Set VXL vehicle angles in degrees. Omit an axis or pass nil to preserve it. Yaw turns the hull immediately clockwise from north, without locking future turns. Positive pitch raises the nose and positive roll leans right. These two visual offsets add to native tilt and persist across saves. Use `unit:setVoxelRotation(nil, 0, 0)` to clear them. |
+| `unit:playInfantrySequence("Cheer")` | Play an infantry art sequence once. Accepts the names used by `Active.InfantrySequence`. This only changes the pose. Returns false for non-infantry or unavailable frames. |
+| `unit:setStun(30)` | Interrupt orders and block movement, attacks, deployment and active skills for the specified number of simulation frames. A new duration replaces the remaining time. Use zero to release early. The timer survives saves and runs independently of the pose. The unit returns to guard when released. |
 | `unit:moveTo({x=56, y=69})` | Order a mobile unit to travel to a playable map cell using normal pathfinding. |
 | `unit:startOrder(id, area)` | Start a registered continuous order and return whether it was accepted. Pass `ctx.area` or a table with a cell `center` and a `radius` in cells. [Continuous unit orders](actsp.md#continuous-unit-orders) |
 | `unit:currentOrder()` | Return the registered ID of the running order, or nil. |
@@ -339,7 +344,7 @@ return {
 | `unit:attack({x=55, y=70})` | Order the unit to attack a ground cell with a suitable weapon. |
 | `unit:deploy()` | Issue the game's Deploy command. Its effect depends on the unit. A GI toggles its deployed stance. |
 
-Each method returns a boolean. `true` means the order reached the game's command handler. Travel, firing and deployment take simulation time and can be interrupted. A later order can replace the current one. To attack after reaching a destination, check `unit:position()` in a later callback. An accepted order counts as a successful Lua skill action.
+Except for `currentOrder()`, these methods return a boolean indicating whether the operation was accepted. Travel, firing and deployment take simulation time and can be interrupted. A later order can replace the current one. To attack after reaching a destination, check `unit:position()` in a later callback. An accepted order counts as a successful Lua skill action.
 
 An expired handle, a passenger, an attached child, or a unit locked by EMP or forced movement returns `false`. A building cannot move, and a unit without a suitable weapon or deploy ability rejects the corresponding order. Pass integer map-cell coordinates within the playable area. A malformed point or argument type raises a Lua error. During `OnBeforeDealDamage` and `OnBeforeTakeDamage`, schedule orders for a later frame. Simulation callbacks can issue orders for a unit of any house.
 

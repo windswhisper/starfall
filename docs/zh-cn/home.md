@@ -2,6 +2,10 @@
 
 面向模组制作者的规则和接口参考。选择功能入口查看简介与参数，完整目录位于页面左侧。
 
+推荐与流火一同使用 **Ares 3.0p1** 和 **Phobos Build 48（b48）**。安装与兼容性说明见[项目 README](../../README.md)。
+
+推荐与流火一同使用 **Ares 3.0p1** 和 **Phobos Build 48（b48）**。安装与兼容性说明见[项目 README](../../README.md)。
+
 ### 支持流火开发
 
 [![斩断云天的爱发电主页](../../assets/brand/afdian-avatar.png)](https://afdian.com/a/windwill)

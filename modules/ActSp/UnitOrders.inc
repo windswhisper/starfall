@@ -90,12 +90,16 @@ bool isAutoEnter(const string& id) {
 bool controlled(TechnoClass* unit) {
     return unit && orders.contains(unit->UniqueID);
 }
+bool canApproach(TechnoClass* unit) {
+    return unit->GetTechnoType()->Speed>0 && !unit->BunkerLinkedItem && !unit->Absorbed &&
+        !unit->IsImmobilized && !Taunt::fixedPosition(unit);
+}
 bool fixedPosition(TechnoClass* unit) {
     if(!unit || orders.empty()) return false;
     auto it=orders.find(unit->UniqueID);
     if(it==orders.end()) return false;
     auto def=definitions.find(it->second.id);
-    return def!=definitions.end() && !def->second.enterKinds;
+    return def!=definitions.end() && !def->second.enterKinds && (!it->second.target || !canApproach(unit));
 }
 bool enterSource(TechnoClass* unit,unsigned kinds) {
     if(!unit || unit->BunkerLinkedItem || unit->Absorbed || unit->IsImmobilized || unit->GetTechnoType()->Speed<=0) return false;
@@ -144,12 +148,12 @@ void forget(DWORD id) {
         if(!isAutoEnter(o.id)) o.nextScan=0;
     }
 }
-bool eligible(const Order& o,const Definition& def,TechnoClass* t) {
+bool eligible(const Order& o,const Definition& def,TechnoClass* t,bool* approach=nullptr) {
     if(!Taunt::present(t) || !includes(def.houses,t->Owner->IsNeutral()?"neutral":"enemies") ||
        (!includes(def.kinds,"all") && !includes(def.kinds,kind(t)))) return false;
     auto p=t->GetMapCoords();
     int x=p.X-o.center.X,y=p.Y-o.center.Y;
-    return x*x+y*y<=o.radius*o.radius && Taunt::canAttack(o.unit,t,true);
+    return x*x+y*y<=o.radius*o.radius && Taunt::canAttack(o.unit,t,true,approach);
 }
 bool missileSalvoInProgress(TechnoClass* unit) {
     auto manager=unit->SpawnManager;
@@ -168,16 +172,22 @@ void shot(TechnoClass* unit,AbstractClass* aim,bool missile=false) {
 }
 void update(Order& o,const Definition& def,unsigned frame) {
     auto unit=o.unit;
-    if(o.target && !eligible(o,def,o.target)) {
+    const bool mobile=canApproach(unit);
+    bool approaching=false;
+    if(o.target && !eligible(o,def,o.target,mobile?&approaching:nullptr)) {
         o.target=nullptr;o.fired=false;o.nextScan=0;hold(unit);
     }
     const bool finished=o.fired && !unit->CurrentBurstIndex && (!o.missile || !missileSalvoInProgress(unit));
     if(frame>=o.nextScan && (!o.target || finished)) {
-        std::map<DWORD,TechnoClass*> choices;
+        std::map<DWORD,TechnoClass*> choices,distant;
         visitNearbyCells(o.center,o.radius,!includes(def.kinds,"building") || def.kinds.size()>1,[&](TechnoClass* t){
-            if(t!=o.target && !choices.contains(t->UniqueID) && eligible(o,def,t)) choices.emplace(t->UniqueID,t);
+            bool outOfRange=false;
+            if(t!=o.target && !choices.contains(t->UniqueID) && !distant.contains(t->UniqueID) &&
+               eligible(o,def,t,mobile?&outOfRange:nullptr)) (outOfRange?distant:choices).emplace(t->UniqueID,t);
             return false;
         });
+        // Keep firing at the last reachable target before moving for a new one.
+        if(choices.empty() && (!o.target || approaching)) choices.swap(distant);
         if(!choices.empty()) {
             auto pick=choices.begin();
             if(choices.size()>1) std::advance(pick,ScenarioClass::Instance->Random.RandomRanged(0,static_cast<int>(choices.size())-1));
@@ -198,7 +208,7 @@ void tick() {
         auto def=definitions.find(o.id);
         if(o.target && def!=definitions.end() && def->second.enterKinds && Taunt::present(o.unit) &&
            !o.unit->Absorbed && !o.unit->BunkerLinkedItem && o.unit->Owner->ArrayIndex==o.owner)
-            reserved[o.target->UniqueID]+=entrySpace(o.unit,o.target);
+            reserved[o.target->UniqueID].add(entrySpace(o.unit,o.target));
     }
     for(auto it=orders.begin();it!=orders.end();) {
         auto& o=it->second;

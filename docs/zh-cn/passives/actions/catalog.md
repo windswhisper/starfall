@@ -170,7 +170,7 @@ Action.Target=(Self 或 Target)
 ; 默认值：Self；不支持其他目标。
 ```
 
-许可随存档保存，也可满足科研的 [`UnlockWithTech`](../../research/projects.md) 条件。生产仍需要适用的工厂，并受建造上限约束。
+许可随存档保存。有对应工厂时可满足科研的 [`UnlockWithTech`](../../research/projects.md) 条件，实际生产仍受建造上限约束。
 
 ### 获得随机科研
 
@@ -401,6 +401,10 @@ Action.UnitType=(单位类型 ID、Self、Target 或 $Registered.TypeID)
 Action.Count=(整数)
 ; 按同一型号尝试生成的次数，范围 1–256，默认值 1；与 Action.UnitTypes 二选一。
 
+Action.Inside=(布尔值)
+; 默认 no。填 yes 时，Action.Target 指定容器，默认 Self。支持运输载具、步兵驻军建筑和吸收相应兵种的建筑；坦克碉堡的驻车位不适用。
+; 按剩余容量逐个生成，满员或不适配时跳过。用 Spawned 可访问本次成功进入的单位。
+
 Action.JoinDeathTeam=(布尔值)
 ; 让成功生成的单位加入阵亡者的原小队。
 ; 默认值：no；仅用于 OnDeath 触发的 SpawnUnit。
@@ -510,10 +514,17 @@ Action.UnitType=(单位或建筑类型 ID、Self、Target 或 $Registered.TypeID
 ; 必填。
 
 Action.LandFirst=(布尔值)
-; 使符合条件的 Jumpjet 先降落后再转换为地面载具。
-; 默认值：no；仅用于支持的 INI 事件结果序列。
+; 使 Jumpjet 飞行兵先降落再转为 Walk 步兵，或让 Jumpjet 载具先降落再转为 Drive 载具。支持 BalloonHover。
+; 默认值：no。可用于 INI 被动结果或主动技能。
+
+Action.TransformAnim=(动画 ID)
+; 单个载具停稳后，以该动画替代车体播放一次，播完才变形并继续后续结果。
+; 默认留空。配合 LandFirst 时先降落再播放。填写 rules 中已注册的动画。
 ```
 
+步兵支持 Walk 与 Jumpjet 双向转换，例如美国大兵（E1）与火箭飞行兵（JUMPJET）。即时转换要求在桥外可通行的地面停稳；飞行途中转回步兵可填写 `Action.LandFirst=yes`，成功落地变形后再执行后续结果。
+步兵也支持 Walk 与 Teleport 双向转换，例如美国大兵（`E1`）与超时空军团兵（`CLEG`）。单位须在桥外可通行地面停稳；传送后须等单位在落点完全显形，才能转回步行。
+载具支持 Drive 与 Hover、Hover 与 Ship 双向转换。须停稳在目标型号可通行的格子上；桥面及水下型号不适用。
 建筑要求新旧占用地基及附属地基完全一致；正在生产、载有乘客等状态可能阻止变形。
 变形后保留流火单位身份、Lua 句柄、定时任务、临时被动及剩余时间。
 若启动了Phobos扩展，会先尝试使用Phobos的单位变形功能。
@@ -601,6 +612,21 @@ Action=ConsumeTarget
 Action=ConsumePassenger
 ; 消耗首个直接乘客及其嵌套载员，并产生一次直接乘客消耗事件。
 ```
+
+### 生成或消耗货物
+
+```ini
+[结果节 ID]
+Action=(GenerateCargo 或 ConsumeCargo)
+; 在物流建筑、货车或搬运步兵上生成或消耗货物。
+Action.Item=(已注册的物流物品 ID)
+Action.Amount=(正整数或公式)
+; 默认 1 件，公式向下取整。
+Action.Target=(单位目标)
+; 默认 Self。
+```
+
+建筑按该物品的仓容计算，搬运单位按自身货运容量计算。每次必须能完整生成或扣除指定数量。失败时货物数量保持原值，普通顺序结果停止。
 
 ## 被动、信号与脚本
 
@@ -756,12 +782,34 @@ Action.Weapon=(武器 ID)
 ; 指定已注册的武器。
 ; 必填。
 
+Action.Amount=(整数或公式)
+; 覆盖本次发射的基础伤害，省略时使用武器的 Damage。允许 0 和负值，命中后按弹头规则结算。
+
 Action.FireWeapon.TriggerDamagePassives=(布尔值)
 ; 允许本次武器命中触发伤害相关的被动，例如目标的受伤反击。
 ; 仅用于 OnFire，默认值：yes。填 no 可关闭本次发射对伤害被动的触发。
 ```
 
 其他触发时机发射的武器会阻止伤害被动连锁，例如 `OnTakeDamage` 的反击。
+
+### 释放超级武器
+
+```ini
+[被动 ID 或结果节 ID]
+Action=LaunchSuperWeapon
+; 在目标所在格额外释放一次指定超武，无需所属方持有或充能。
+
+Action.SuperWeapon=(超武 ID)
+; 必填。填写注册在 [SuperWeaponTypes] 中的 ID，例如 IronCurtainSpecial。
+
+Action.Target=(结果目标)
+; 指定落点，默认 Self。可用 Target 指向事件对方，或用 VictimLocation 指向事件记录的位置。
+
+Action.Owner=(Self、Attacker、Victim、Neutral、Player1–Player8)
+; 指定释放方，默认 Self（持有者所属方）。
+```
+
+每次释放提供一个落点。超武本身需要的发射建筑、后续选点或生效条件仍由其类型决定。
 
 ### 引爆弹头
 

@@ -54,6 +54,16 @@ void boardingFixture(HouseClass* house) {
     UnitOrders::tick();
     verify(!UnitOrders::controlled(first) && !static_cast<FootClass*>(first)->Destination && first->CurrentMission==Mission::Guard,
         "lost transport ends the approach despite other free seats");
+    auto otherPost=placeHost(BuildingTypeClass::Find("NABNKR"),house,{67,73});
+    otherPost->ForceMission(Mission::Guard);
+    for(auto soldier:{gi,gi2})
+        verify(UnitOrders::start(soldier,"probegarrison",{65,73},4),"request shared garrison area");
+    UnitOrders::tick();
+    verify(UnitOrders::orders.at(gi->UniqueID).target==post && UnitOrders::orders.at(gi2->UniqueID).target==otherPost,
+        "two infantry spread across two garrisons");
+    UnitOrders::cancel(gi);
+    UnitOrders::cancel(gi2);
+    otherPost->UnInit();
     for(auto unit:{first,second,third})
         verify(CommandBarOrders::execute(house->ArrayIndex,static_cast<unsigned>(button-CommandBarOrders::entries.begin()),TargetClass(unit).m_ID,{57,72}),"unarmed infantry can use command bar");
     verify(UnitOrders::start(gi,"probegarrison",post->GetMapCoords(),4) &&
@@ -62,7 +72,7 @@ void boardingFixture(HouseClass* house) {
     UnitOrders::tick();
     const auto& orders=UnitOrders::orders;
     auto a=orders.at(first->UniqueID).target,b=orders.at(second->UniqueID).target;
-    verify(a==nearest && b==nearest && orders.at(third->UniqueID).target==farther,"transport seats reserved up to capacity");
+    verify(a==nearest && b==farther && orders.at(third->UniqueID).target==nearest,"transport seats reserved up to capacity");
     verify(orders.at(gi2->UniqueID).target==post,"shared garrison reserved");
     verify(orders.at(gi->UniqueID).target==post && orders.at(tank->UniqueID).target==bunker,"matched garrison and bunker");
     verify(UnitOrders::cancel(tank) && !bunker->ContainsLink(tank),"cancel releases bunker");
@@ -202,13 +212,15 @@ unsigned checkNativeTip(const char* button,const wchar_t* expected) {
     return tip->GadgetID;
 }
 void checkOpeningBar() {
+    verify(!CCFileClass("AreaAttack.shp").Exists() && !CCFileClass("AutoBoard.shp").Exists(),
+        "both command glyphs supplied only by Starfall.mix");
     const auto cell=*reinterpret_cast<const RectangleStruct* const*>(0xB0FC68);
     auto surface=DSurface::Composite;
     auto bounds=surface->GetRect();
     for(const auto key:{"areaattack","testboard"}) {
         const int x=cell->X+CommandBarOrders::listedSlots.at(key)*cell->Width;
         const int y=*reinterpret_cast<const int*>(0xB0CC24);
-        const std::string filename=std::string(key)+".shp";
+        const std::string filename=std::string("ref-")+key+".shp";
         SHPReference reference(filename.c_str());
         auto glyph=reference.GetData();
         RectangleStruct ref{x,y-cell->Height,cell->Width,cell->Height};
@@ -290,7 +302,7 @@ void captureBar(Point2D pointer,int left,int top,int width,int height) {
         SF_PaintCommandBarOrders(nullptr);
         DSurface::Temp=previousSurface;
         surface->FillRect(&ref,marker);
-        std::string filename=std::string(key)+".shp";
+        std::string filename=std::string("ref-")+key+".shp";
         SHPReference reference(filename.c_str());
         auto glyph=reference.GetData();
         verify(glyph && glyph->Frames==2,"two-frame command glyph available");
@@ -469,7 +481,15 @@ DEFINE_HOOK(0x55B4EB,SF_TestAreaAttack,5) {
         verify(ship->Select(),"reselect caster");cursorAt(mouse);
         verify(nukeRange(orders.at(ship->UniqueID).radius),"reselecting unit shows its current order area");
     }
+    static CellStruct tankStart{};
+    static bool approached=false;
     if(frame==40) {
+        auto tank=orders.at(otherID).unit;
+        tankStart=tank->GetMapCoords();
+        verify(UnitOrders::start(tank,"navalbombardment",center,6),"start distant area attack");
+        UnitOrders::tick();
+        auto distantTarget=orders.at(otherID).target;
+        verify(distantTarget && !tank->IsCloseEnough(distantTarget,tank->SelectWeapon(distantTarget)),"acquired beyond range");
         verify(UnitOrders::controlled(ship) && !ship->Target && ship->CurrentMission==Mission::Sleep,"empty area");
         verify(cast(ship,"dreadnoughtbombard",center),"replace area");
     }
@@ -482,7 +502,22 @@ DEFINE_HOOK(0x55B4EB,SF_TestAreaAttack,5) {
             verify(launched.size()>=2,"real missile salvo");sawChange=true;
             verify(true,"acquired another target");
         }
-        if(sawChange) {
+        if(!approached) {
+            auto& moving=orders.at(otherID);
+            if(frame%50==0) {
+                auto u=static_cast<UnitClass*>(moving.unit);
+                std::ofstream("orders.log",std::ios::app)<<"approach "<<frame<<" pos "<<u->GetMapCoords().X<<","<<u->GetMapCoords().Y
+                    <<" mission "<<int(u->CurrentMission)<<" destination "<<bool(u->Destination)<<" target "<<bool(moving.target)
+                    <<" rearm "<<u->RearmTimer.GetTimeLeft()<<"\n";
+            }
+            if(moving.unit->RearmTimer.GetTimeLeft()>0 && moving.target && moving.unit->GetMapCoords()!=tankStart &&
+               moving.unit->IsCloseEnough(moving.target,moving.unit->SelectWeapon(moving.target))) {
+                approached=true;
+                verify(true,"tank approached and fired inside range");
+                UnitOrders::cancel(moving.unit);
+            }
+        }
+        if(sawChange && approached) {
             boardingFixture(house);
             verify(ScenarioClass::SaveGame("Saved Games\\UnitOrders.sav",L"Unit Orders"),"saved");
             TerminateProcess(GetCurrentProcess(),0);

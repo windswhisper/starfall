@@ -48,6 +48,15 @@ bool placement(TechnoClass* parent,const PassiveAction& a,Link& l) {
     l.turret=anchor=="turret";l.offset+=base;
     return true;
 }
+DirStruct bodyFacing(TechnoClass* parent) {
+    return parent->WhatAmI()==AbstractType::Building?DirStruct(DirType::North):parent->PrimaryFacing.Current();
+}
+bool turretAnchor(const Link& l) {
+    return l.turret && l.parent->GetTechnoType()->Turret;
+}
+DirStruct anchorFacing(const Link& l) {
+    return turretAnchor(l)?l.parent->TurretFacing():bodyFacing(l.parent);
+}
 CoordStruct position(const Link& l) {
     auto p=l.parent;
     const bool building=p->WhatAmI()==AbstractType::Building;
@@ -55,19 +64,19 @@ CoordStruct position(const Link& l) {
     if(auto m=ForceMove::motions.find(l.parentId);m!=ForceMove::motions.end()) at.Z+=m->second.lift();
     const double scale=VisualScale::percent(l.parentId)/100.0;
     // Buildings use their primary facing for aiming. Their foundation never turns.
-    const auto body=(building?DirStruct(DirType::North):p->PrimaryFacing.Current()).GetRadian<256>();
-    const bool turret=l.turret && (!building || p->GetTechnoType()->Turret);
-    const auto facing=turret?p->TurretFacing().GetRadian<256>():body;
-    const int pivot=turret?p->GetTechnoType()->TurretOffset:0;
+    const auto body=bodyFacing(p).GetRadian<256>();
+    const auto facing=anchorFacing(l).GetRadian<256>();
+    const int pivot=turretAnchor(l)?p->GetTechnoType()->TurretOffset:0;
     at.X+=int(std::lround(scale*(pivot*std::cos(body)+l.offset.X*std::cos(facing)-l.offset.Y*std::sin(facing))));
     at.Y-=int(std::lround(scale*(pivot*std::sin(body)+l.offset.X*std::sin(facing)+l.offset.Y*std::cos(facing))));
     at.Z+=int(std::lround(scale*l.offset.Z));return at;
 }
-bool emerge(FootClass* child,TechnoClass* parent,CoordStruct at) {
+bool emerge(const Link& l,CoordStruct at) {
+    auto child=l.child;
     if(!MapClass::Instance.TryGetCellAt(CellClass::Coord2Cell(at))) return false;
-    child->OnBridge=parent->OnBridge;
+    child->OnBridge=l.parent->OnBridge;
     ++Unsorted::ScenarioInit;
-    bool placed=child->Unlimbo(at,DirType::North);
+    bool placed=child->Unlimbo(at,anchorFacing(l).GetDir());
     --Unsorted::ScenarioInit;
     if(placed) child->ForceMission(Mission::Guard);
     return placed;
@@ -118,7 +127,7 @@ bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullp
     auto child=l.child;
     auto id=child->UniqueID;
     links.emplace(id,l); // Occupation hooks must already know the child during Unlimbo.
-    if(emerge(child,parent,at)) {
+    if(emerge(l,at)) {
         if(existing) {
             child->QueueUpToEnter=nullptr;child->FrozenStill=false;
             child->SetDestination(nullptr,true);child->SetTarget(nullptr);
@@ -192,7 +201,7 @@ bool detach(Link& link) {
         child->QueuedMission=Mission::None;child->ForceMission(Mission::Guard);
         return true;
     });
-    if(!released && wasOnMap && child->InLimbo) emerge(child,parent,position(link));
+    if(!released && wasOnMap && child->InLimbo) emerge(link,position(link));
     return released;
 }
 bool removeAttached(TechnoClass* parent,const PassiveAction& action,TechnoTypeClass* filter) {
@@ -236,7 +245,6 @@ void order(TechnoClass* source,AbstractClass* target,Command command=Command::En
         if(source!=controller) continue;
         l.ordered=abstract_cast<TechnoClass*>(target);l.orderId=l.ordered?l.ordered->UniqueID:0;
         l.groundOrder=target && target->WhatAmI()==AbstractType::Cell?static_cast<CellClass*>(target)->MapCoords:CellStruct{-1,-1};
-        l.holdWhileMoving=command==Command::Move;
         l.interruptedFrame=!target && command!=Command::Release?static_cast<int>(Unsorted::CurrentFrame):-1;
         if(command!=Command::Release && alive(l.child) && (!target || l.child->Target!=target)) interruptAttack(l.child);
         l.carrierId=l.parent->Transporter?controller->UniqueID:0;
@@ -258,6 +266,11 @@ bool usable(FootClass* child,AbstractClass* target) {
     auto error=child->GetFireError(target,slot,false);
     return error==FireError::OK || error==FireError::REARM || error==FireError::ROTATING || error==FireError::FACING;
 }
+bool automaticCandidate(FootClass* child,TechnoClass* unit) {
+    return unit && unit->Owner && child->GetTechnoType()->CanPassiveAquire && !child->Owner->IsAlliedWith(unit->Owner) &&
+        !unit->Owner->IsNeutral() && !unit->Owner->IsObserver() && unit->GetTechnoType()->LegalTarget &&
+        !unit->GetTechnoType()->Insignificant && (unit->WhatAmI()!=AbstractType::Building || unit->GetTechnoType()->ThreatPosed>0);
+}
 TechnoClass* acquire(FootClass* child);
 AbstractClass* aimFor(Link& l) {
     auto child=l.child;
@@ -267,8 +280,31 @@ AbstractClass* aimFor(Link& l) {
     }
     if(usable(child,l.ordered)) return l.ordered;
     auto current=abstract_cast<TechnoClass*>(child->Target);
-    if(usable(child,current)) return current;
+    if(automaticCandidate(child,current) && usable(child,current)) return current;
     return (Unsorted::CurrentFrame+child->UniqueID)%8==0?acquire(child):nullptr;
+}
+void syncPose(Link& l,CoordStruct at) {
+    auto parent=l.parent;auto child=l.child;
+    if(!MapClass::Instance.TryGetCellAt(CellClass::Coord2Cell(at))) at=parent->Location;
+    if(child->Location!=at || child->OnBridge!=parent->OnBridge) {
+        child->Mark(MarkType::Up);child->OnBridge=parent->OnBridge;child->SetLocation(at);
+        child->Mark(MarkType::Down);ForceMove::syncCellRegistration(child);
+    }
+    if(child->WhatAmI()==AbstractType::Unit || !child->Target) {
+        const auto facing=anchorFacing(l);
+        auto& primary=child->PrimaryFacing;
+        if(primary.Current()!=facing || primary.Desired()!=facing) {
+            primary.SetDesired(facing);primary.SetCurrent(facing);child->MarkForRedraw();
+        }
+    }
+    trackAir(l,parent->IsInAir());
+}
+void finishFrame() {
+    for(auto& [id,l]:links) {
+        if(!alive(l.parent) || !alive(l.child) || l.parent->InLimbo || !l.parent->IsOnMap ||
+           l.parent->Transporter || l.child->InLimbo || !l.child->IsOnMap) continue;
+        syncPose(l,position(l));
+    }
 }
 void update(Link& l) {
     auto child=l.child;auto parent=l.parent;
@@ -285,12 +321,7 @@ void update(Link& l) {
     }
     const bool justInterrupted=l.interruptedFrame==Unsorted::CurrentFrame;
     if(!justInterrupted) l.interruptedFrame=-1;
-    if(l.holdWhileMoving && !justInterrupted) {
-        auto controller=carrier?carrier:parent;
-        const auto mission=controller->QueuedMission==Mission::None?controller->CurrentMission:controller->QueuedMission;
-        l.holdWhileMoving=mission==Mission::Move || mission==Mission::QMove;
-    }
-    const bool hold=justInterrupted || l.holdWhileMoving;
+    const bool hold=justInterrupted;
     if(hold && child->Target) interruptAttack(child);
     bool hidden=carrier || !parent->IsOnMap || parent->InLimbo || parent->CloakState!=CloakState::Uncloaked || parent->Disguised;
     if(hidden) {
@@ -317,13 +348,8 @@ void update(Link& l) {
         return;
     }
     auto at=position(l);
-    if(child->InLimbo && !emerge(child,parent,at)) return;
-    if(!MapClass::Instance.TryGetCellAt(CellClass::Coord2Cell(at))) at=parent->Location;
-    if(child->Location!=at || child->OnBridge!=parent->OnBridge) {
-        child->Mark(MarkType::Up);child->OnBridge=parent->OnBridge;child->SetLocation(at);
-        child->Mark(MarkType::Down);ForceMove::syncCellRegistration(child);
-    }
-    trackAir(l,parent->IsInAir());
+    if(child->InLimbo && !emerge(l,at)) return;
+    syncPose(l,at);
     if(hold) return;
     auto aim=aimFor(l);
     if(aim && child->Target!=aim) {

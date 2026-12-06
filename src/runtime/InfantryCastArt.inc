@@ -10,13 +10,28 @@ constexpr Entry sequences[]={
     {"airdeathfinish",3},{"panic",4},{"shovel",6},{"carry",3},{"secondaryfire",1},{"secondaryprone",1}
 };
 static_assert(std::size(sequences)==static_cast<size_t>(Sequence::SecondaryProne)+1);
-struct Playback {Sequence sequence;DWORD start;};
+Sequence parse(const string& name) {
+    for(size_t i=0;i<std::size(sequences);++i)
+        if(name==sequences[i].name) return static_cast<Sequence>(i);
+    return Sequence::Nothing;
+}
+struct Playback {Sequence sequence;DWORD start;bool scripted;};
 std::map<DWORD,Playback> playing;
 
 int frameCount(InfantryClass* unit,Sequence sequence) {
     if(sequence==Sequence::Nothing || !unit->Type->Sequence) return 0;
     const auto& art=unit->Type->Sequence->GetSequence(sequence);
     return art.StartFrame>=0?std::max(0,art.CountFrames):0;
+}
+bool play(InfantryClass* unit,Sequence sequence,bool scripted) {
+    if(!frameCount(unit,sequence)) return false;
+    DWORD now=Unsorted::CurrentFrame;
+    auto& pose=playing[unit->UniqueID];
+    // Active casts apply their default pose after executing the script.
+    if(!scripted && pose.scripted && pose.start==now) return true;
+    pose={sequence,now,scripted};
+    unit->MarkForRedraw();
+    return true;
 }
 unsigned frame(const Playback& pose) {
     return (static_cast<DWORD>(Unsorted::CurrentFrame)-pose.start)/sequences[static_cast<int>(pose.sequence)].ticks;

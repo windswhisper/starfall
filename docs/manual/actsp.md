@@ -6,6 +6,7 @@
 
 - [Overview and installation](#overview-and-installation)
 - [Continuous unit orders](#continuous-unit-orders)
+- [Recoil pitch](#recoil-pitch)
 - [Turret facing and firing arcs](#turret-facing-and-firing-arcs)
 - [Drone behavior](#drone-behavior)
 - [Advanced garrison](#advanced-garrison)
@@ -18,6 +19,7 @@
 - [Target-relative weapon origin](#target-relative-weapon-origin)
 - [Piercing projectiles](#piercing-projectiles)
 - [Decoy flares](#decoy-flares)
+- [Fixed-wing Jumpjet vehicles](#fixed-wing-jumpjet-vehicles)
 - [ActionSequence superweapons](miscellaneous.md#actionsequence-superweapons)
 
 ## Special behavior submodule
@@ -26,9 +28,13 @@
 
 ActSp is built into `Starfall.dll`. It adds patrol modes for native aircraft spawns, ground guards, independent occupant fire for garrisons, raised platforms and entity walls. Each feature uses its rules settings to determine where it applies.
 
-Run `build.cmd` from the repository root to build `build/Starfall.dll`. Place it beside `gamemd.exe` and load it with SyringeEx. When upgrading from a two-DLL installation, move the old `ActSp.dll` out of the game directory and remove `-i=ActSp.dll` from the launch configuration.
+Run `build.cmd` from the repository root to build `Starfall.dll` and `Starfall.mix`. Place both beside `gamemd.exe` and load the DLL with SyringeEx. When upgrading from a two-DLL installation, move the old `ActSp.dll` out of the game directory and remove `-i=ActSp.dll` from the launch configuration.
 
 Add the fields below to `rulesmd.ini`. ActSp reads the engine's merged rules. All multiplayer peers need the same `Starfall.dll` and rules. [ActSp module guide](../../modules/ActSp/README.md)
+
+### Fixed-wing Jumpjet vehicles
+
+Set `Jumpjet.FixedWing=yes` on a Jumpjet vehicle type to circle near its move destination, fly repeated passes across an attack target, and circle near its current position after a stop order. The default is `no`. Native Jumpjet speed, height and turn rate control the flight. Faster flight and slower turns produce wider orbits. The sample uses Phobos `JumpjetTilt` for banking. The vehicle keeps its original weapons and production category.
 
 ### Decoy flares
 
@@ -46,6 +52,18 @@ At release, the batch checks hostile guided missiles already targeting the carri
 
 Set `Projectile` to a visible projectile type. Its `Image` and `Trailer` provide the art, and the weapon's `Report` plays on release. Flares alternate sides, carry some forward momentum, slow down and descend. A diverted missile follows the flare or its last position and explodes with its own warhead and damage.
 
+### Recoil pitch
+
+Set `RockerPitch` on a weapon to lift the side of the voxel hull facing the shot. Each shot captures its own direction, so tracking a moving target does not rotate an existing kick. Values from 0 to 1 represent a fraction of 90 degrees, capped at 45 degrees. The default is 0 (disabled). A value of `0.02` gives 1.8 degrees. The hull eases back over 10 simulation frames. Further shots restart the visual effect.
+
+`RockerPitch.TurretTravel` moves a VXL vehicle’s turret model backward along its own axis and eases it back over 10 frames. Set a distance in pixels from 0 to 256, including decimals. The default is 0. It works independently of hull pitch and requires a turret. If native turret travel is also active, the larger displacement applies.
+
+```ini
+[105mm]
+RockerPitch=0.02
+RockerPitch.TurretTravel=3
+```
+
 ### Turret facing and firing arcs
 
 Set these fields on a vehicle or building type with `Turret=yes`. Angles are relative to the current hull direction on vehicles and to map north on buildings.
@@ -60,7 +78,7 @@ For a fixed right-facing mount, set `Turret.DefaultAngle=90`, `Turret.Angle=0,0`
 
 ### Continuous unit orders
 
-An area attack holds the caster in place. Eligible targets must be inside the selected circle and within the unit's current weapon range. An empty circle stays active. Each unit picks independently using synchronized randomness. A complete burst or Dreadnought missile salvo stays on one target while it remains eligible. At the next scan after the salvo, the unit prefers another eligible target.
+Area attacks prioritize targets inside the selected circle and within range. When all eligible targets are out of range, mobile units approach a target using native attack movement. Buildings and deployed units hold position. Units stop pursuing targets that leave the circle and wait when no eligible targets remain. Each unit picks independently using synchronized randomness. A complete burst or Dreadnought missile salvo stays on one target while it remains eligible. At the next scan after the salvo, the unit prefers another eligible target.
 
 ```ini
 [Starfall.UnitOrders]
@@ -125,7 +143,7 @@ CommandBar.Tooltip=Choose the center of the strike area
 Radius=6
 ```
 
-To supply your own icon, include `AreaAttack.shp` as a loose game resource or in a loaded MIX. Use the sidebar palette. A one-frame SHP is sufficient. With additional frames, the button uses frame 1 while pressed or targeting and frame 2 when disabled (zero-based). If a state frame is absent, it uses frame 0.
+`Starfall.mix` supplies `AreaAttack.shp` and `AutoBoard.shp` for the matching button names. Other button names can select either icon with `CommandBar.Image`. A loose SHP or one in a game-mounted MIX takes precedence over the packaged icon. Use the sidebar palette. A one-frame SHP is sufficient. With additional frames, the button uses frame 1 while pressed or targeting and frame 2 when disabled (zero-based). If a state frame is absent, it uses frame 0.
 
 An explicit `CommandBar.Image` takes precedence over the same-name file. A missing image shows the built-in reticle. Starfall logs an explicitly configured missing file once for that button when it is displayed.
 
@@ -176,7 +194,7 @@ Lua accepts `{center={x=70,y=61}, radius=6}` as well as `ctx.area`. Radius is 1�
 
 #### Auto-enter
 
-Select infantry or vehicles, click the order button and then left-click the center of the search circle with the native Enter cursor. The native building range ring shows the search radius. On confirmation, one of the units receiving the order gives its native move response. Right-click or press Esc to cancel targeting. While targeting, clicks and command hotkeys are captured. Each unit seeks the nearest compatible host with room inside the circle. Approaching passengers reserve transport capacity or one garrison slot each. More infantry can join an occupied transport or garrison until full. Each tank bunker holds one vehicle. Infantry may also occupy a neutral garrison if the game allows it. Each command assigns spaces once. Units without a space immediately return to guard where they stand. Issue a new command to use spaces that open later. Assigned units proceed to their destination. If it becomes unavailable or the unit stops making progress for 180 frames, the unit returns to guard. A manual move or stop cancels the approach.
+Select infantry or vehicles, click the order button and then left-click the center of the search circle with the native Enter cursor. The native building range ring shows the search radius. On confirmation, one of the units receiving the order gives its native move response. Right-click or press Esc to cancel targeting. While targeting, clicks and command hotkeys are captured. Each unit chooses the compatible host with the fewest units already inside or on the way. Ties go to the nearest host with room. Passenger size still determines how many transport spaces a unit needs when size-based boarding is enabled. Approaching passengers reserve transport capacity or one garrison slot each. More infantry can join an occupied transport or garrison until full. Each tank bunker holds one vehicle. Infantry may also occupy a neutral garrison if the game allows it. Each command assigns spaces once. Units without a space immediately return to guard where they stand. Issue a new command to use spaces that open later. Assigned units proceed to their destination. If it becomes unavailable or the unit stops making progress for 180 frames, the unit returns to guard. A manual move or stop cancels the approach.
 
 ```ini
 [Starfall.UnitOrders]
@@ -405,6 +423,8 @@ BuildNode.Enabled=yes
 ```
 
 ### Entity walls
+
+The placement preview uses the native `PLACE.SHP` grid for each connecting segment. Wall posts and segments omit the native marker when another object obscures them.
 
 Register posts and segments as standard 1×1 buildings with `Wall=no`. Use `BaseNormal=no` to keep the wall from extending normal base construction range. The [Soviet wall example](../../examples/EntityWalls/EntityWalls.rules.ini) supplies two sidebar entries and uses stock art.
 

@@ -134,6 +134,8 @@ Interval=(正整数帧)
 
 持有者符合条件且在地图上时，按 `Interval` 指定的帧数定时触发。
 
+单位被超时空射线凝滞时暂停计时和触发；解除后从剩余时间继续，不会补发凝滞期间的触发。
+
 ![定时产钱：奴隶定时为所有者增加资金](../media/interval-credits.webp)
 [查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#SLAV,SFDemo_ProductTimer)
 

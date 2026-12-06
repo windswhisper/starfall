@@ -1,4 +1,5 @@
 #include "ForceMove.h"
+#include "../modules/ActSp/RockerPitch.h"
 #include "../modules/ActSp/HighPlatforms.h"
 #include <OverlayTypeClass.h>
 #include <tuple>
@@ -129,12 +130,25 @@ void clearMotions() {
     motions.clear();
 }
 std::map<DWORD,SettlingTilt> settling;
+std::map<DWORD,ScriptTilt> scriptTilts;
+ScriptTilt scriptTilt(DWORD id) {
+    auto it=scriptTilts.find(id);
+    return it==scriptTilts.end()?ScriptTilt{}:it->second;
+}
 bool tilts(const Motion& motion) {
     return motion.tilt && (motion.dx || motion.dy);
 }
 void releaseTilt(FootClass* foot,const Motion& motion) {
     if(tilts(motion) && foot->WhatAmI()==AbstractType::Unit && foot->GetTechnoType()->Voxel)
         settling[foot->UniqueID]={motion.dx,motion.dy,static_cast<unsigned>(Unsorted::CurrentFrame)};
+}
+Lean directionalLean(UnitClass* unit,double dx,double dy,double angle) {
+    // Model X points forward and model Y left. Map Y increases southward.
+    double facing=unit->PrimaryFacing.Current().GetRadian<32>();
+    double c=std::cos(facing),s=std::sin(facing);
+    double forward=(c*dx-s*dy),right=(s*dx+c*dy);
+    double sine=std::sin(angle);
+    return {static_cast<float>(std::asin(sine*forward)),static_cast<float>(std::atan2(sine*right,std::cos(angle)))};
 }
 Lean visualTilt(UnitClass* unit) {
     int dx,dy;
@@ -151,12 +165,8 @@ Lean visualTilt(UnitClass* unit) {
         angle*=1-t*t*(3-2*t);
         dx=it->second.dx;dy=it->second.dy;
     }
-    // Model X points forward and model Y left. Map Y increases southward.
-    double facing=unit->PrimaryFacing.Current().GetRadian<32>();
-    double c=std::cos(facing),s=std::sin(facing),length=std::hypot(dx,dy);
-    double forward=(c*dx-s*dy)/length,right=(s*dx+c*dy)/length;
-    double sine=std::sin(angle);
-    return {static_cast<float>(std::asin(sine*forward)),static_cast<float>(std::atan2(sine*right,std::cos(angle)))};
+    double length=std::hypot(dx,dy);
+    return directionalLean(unit,dx/length,dy/length,angle);
 }
 bool locked(const AbstractClass* unit) {
     return !motions.empty() && unit && motions.contains(unit->UniqueID);
@@ -491,15 +501,43 @@ DEFINE_HOOK(0x51953B,SF_ForceMoveInfantryAirShadow,6) {
 // clipping rectangle, brightness and zero tint. Scope the extra rotations to
 // this draw so forced lean never trips gameplay checks for a tipping unit.
 DEFINE_HOOK(0x73D32B,SF_ForceMoveVoxelTilt,6) {
-    if(ForceMove::motions.empty() && ForceMove::settling.empty()) return 0;
     auto unit=R->ESI<UnitClass*>();
+    const auto kick=ActSp::RockerPitch::current(unit);
+    if(!kick.angle && !kick.travel && ForceMove::motions.empty() && ForceMove::settling.empty() && ForceMove::scriptTilts.empty()) return 0;
     auto lean=ForceMove::visualTilt(unit);
-    if(!lean.forward && !lean.side) return 0;
+    if(kick.angle) {
+        const auto lift=ForceMove::directionalLean(unit,kick.x,kick.y,-kick.angle);
+        lean.forward+=lift.forward;
+        lean.side+=lift.side;
+    }
+    if(!ForceMove::scriptTilts.empty()) {
+        auto tilt=ForceMove::scriptTilt(unit->UniqueID);
+        lean.forward-=static_cast<float>(tilt.pitch*(Math::Pi/180));
+        lean.side+=static_cast<float>(tilt.roll*(Math::Pi/180));
+    }
+    if(!lean.forward && !lean.side && !kick.travel) return 0;
+    // Use the native turret-local transform and its uncached rendering path.
+    // Restore both the shared type flag and the instance state before returning.
+    auto type=unit->Type;
+    auto& recoil=unit->TurretRecoil;
+    const bool enabled=type->TurretRecoil;
+    const auto state=recoil.State;
+    const float travel=recoil.TravelSoFar;
+    if(kick.travel) {
+        type->TurretRecoil=true;
+        recoil.State=RecoilData::RecoilState::Recovering;
+        recoil.TravelSoFar=enabled && state!=RecoilData::RecoilState::Inactive?std::max(travel,kick.travel):kick.travel;
+    }
     const float forward=unit->AngleRotatedForwards,side=unit->AngleRotatedSideways;
     unit->AngleRotatedForwards=forward+lean.forward;
     unit->AngleRotatedSideways=side+lean.side;
     unit->DrawAsVXL(R->Stack<Point2D>(0x1C),*R->EBX<RectangleStruct*>(),R->EBP<int>(),0);
     unit->AngleRotatedForwards=forward;
     unit->AngleRotatedSideways=side;
+    if(kick.travel) {
+        recoil.TravelSoFar=travel;
+        recoil.State=state;
+        type->TurretRecoil=enabled;
+    }
     return 0x73D395;
 }

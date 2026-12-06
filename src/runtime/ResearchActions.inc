@@ -17,7 +17,7 @@ bool compileResearchAction(const string& section) {
     if(!includes({"self","target","occupants","spawned"},target) ||
        !readAction(step,section)) return false;
     const auto& action=step.actions.front();
-    if(action.landFirst || includes({"delay","replaceweapon","setdamage","blockdamage"},action.action))
+    if(action.landFirst || action.transformAnim || includes({"delay","replaceweapon","setdamage","blockdamage"},action.action))
         return invalidField(section,"action requires a different event context");
     researchActionSteps.emplace(key,std::move(step));
     return true;
@@ -30,7 +30,7 @@ bool hasActionTargets(HouseClass* house,const vector<string>& types) {
     for(auto unit:TechnoClass::Array) if(matchingRecipient(unit,house,types)) return true;
     return false;
 }
-bool executeResearchActions(int owner,const vector<string>& types,const vector<string>& actions) {
+bool executeResearchActions(int owner,const vector<string>& types,const vector<string>& actions,int maxTargets) {
     auto house=HouseClass::Array.GetItemOrDefault(owner);
     if(!house) return false;
     Objects local;
@@ -43,9 +43,12 @@ bool executeResearchActions(int owner,const vector<string>& types,const vector<s
     std::sort(recipients.begin(),recipients.end());
     auto previous=activeObjects;
     activeObjects=&live;
+    int executed=0;
     for(auto id:recipients) {
+        if(maxTargets>0 && executed>=maxTargets) break;
         auto holder=findLive(live,id);
         if(!matchingRecipient(holder,house,types)) continue;
+        ++executed;
         auto event=eventSnapshot("onresearch",holder,holder,nullptr,holder,0);
         for(const auto& key:actions) {
             const auto& action=researchActionSteps.at(key).actions.front();

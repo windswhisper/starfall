@@ -16,6 +16,13 @@ Modifier.MultiShot.PreferSameLayer=(布尔值)
 ; 多重射击优先选择与主目标同为空中或地面的目标。
 ; 默认值：no；也可写 MultiShot.PreferSameLayer。
 
+Modifier.RandomShot.Damage=(0%–1000%)
+Modifier.RandomShot.ProjectileScale=(0%–1000%)
+Modifier.RandomShot.Rearm=(0%–1000%)
+; 原生武器每成功发射一颗弹体，共用同一个随机值。
+; 本发伤害、弹体倍率和到下一发的装填间隔，分别增加 0% 至指定上限。
+; 多个被动同时生效时，每项取最高上限。默认值为 0%。
+
 Modifier.DisablePrimary=(布尔值)
 ; 禁用标准主武器槽。
 

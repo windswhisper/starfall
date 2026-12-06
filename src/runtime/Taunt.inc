@@ -27,7 +27,7 @@ bool present(TechnoClass* unit) {
 bool fixedPosition(TechnoClass* unit) {
     return unit->WhatAmI()==AbstractType::Building || deploymentOf(unit)==DeployPosture::Deployed;
 }
-bool canAttack(TechnoClass* unit,TechnoClass* target,bool requireRange=false) {
+bool canAttack(TechnoClass* unit,TechnoClass* target,bool requireRange=false,bool* approach=nullptr) {
     if(!present(target) || unit==target || unit->Owner==target->Owner || unit->Owner->IsAlliedWith(target->Owner) ||
        !target->GetTechnoType()->LegalTarget) return false;
     if(target->Disguised && !target->IsClearlyVisibleTo(unit->Owner)) return false;
@@ -44,10 +44,12 @@ bool canAttack(TechnoClass* unit,TechnoClass* target,bool requireRange=false) {
        !MapClass::GetTotalDamage(10000,weapon->Warhead,target->GetTechnoType()->Armor,0)) return false;
     if(requireRange) {
         if(auto rule=slotRule(unit->UniqueID,slot);rule && rule->disabled) return false;
-        if(!unit->IsCloseEnough(target,slot)) return false;
+        const bool outOfRange=!unit->IsCloseEnough(target,slot);
+        if(outOfRange && (!approach || (weapon->MinimumRange>0 && unit->DistanceFrom(target)<weapon->MinimumRange))) return false;
+        if(approach) *approach=outOfRange;
     }
     auto error=unit->GetFireError(target,slot,true);
-    return (!requireRange || error!=FireError::RANGE) && error!=FireError::ILLEGAL && error!=FireError::CANT;
+    return (!requireRange || (approach && *approach) || error!=FireError::RANGE) && error!=FireError::ILLEGAL && error!=FireError::CANT;
 }
 void clearOrders(TechnoClass* unit) {
     unit->QueuedMission=unit->SuspendedMission=Mission::None;
@@ -62,7 +64,7 @@ void update(Control& control) {
     auto unit=control.unit;
     if(!present(unit)) {control.current=0;control.bindings.clear();return;}
     unsigned frame=Unsorted::CurrentFrame;
-    const bool immobilized=ForceMove::locked(unit) || empLocked(unit) || unit->Deactivated || unit->IsUnderEMP();
+    const bool immobilized=ForceMove::locked(unit) || actionLocked(unit) || unit->Deactivated || unit->IsUnderEMP();
     TechnoClass* choice=nullptr;
     int best=-1;
     for(auto it=control.bindings.begin();it!=control.bindings.end();) {
@@ -127,7 +129,7 @@ void tick() {
     }
 }
 bool blocksOrder(EventClass& event) {
-    if(controls.empty()) return false;
+    if(controls.empty() && Stun::timers.empty()) return false;
     switch(event.Type) {
         // Each of these native synchronized events starts its payload with the ordered object.
         case EventType::MegaMission: case EventType::MegaMissionF: case EventType::Idle:
@@ -135,12 +137,12 @@ bool blocksOrder(EventClass& event) {
         case EventType::Sell: case EventType::Repair: case EventType::Archive: case EventType::Primary:
         case EventType::PlanConnect: case EventType::PlanNodeDelete:
         case EventType::PowerOn: case EventType::PowerOff:
-            return targetOf(event.MegaMission.Whom.As_Techno())!=0;
+            {auto unit=event.MegaMission.Whom.As_Techno();return targetOf(unit)!=0 || Stun::remaining(unit)>0;}
         default:return false;
     }
 }
 bool blocksMission(AbstractClass* unit,Mission requested) {
     return targetOf(unit) && requested!=Mission::Attack &&
-        !(requested==Mission::Sleep && (ForceMove::locked(unit) || empLocked(unit)));
+        !(requested==Mission::Sleep && (ForceMove::locked(unit) || actionLocked(unit)));
 }
 }

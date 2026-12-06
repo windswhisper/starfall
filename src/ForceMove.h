@@ -51,6 +51,10 @@ struct SettlingTilt {
     unsigned start;
 };
 struct Lean {float forward,side;};
+// Persistent Lua offsets in degrees. Native locomotor angles are never saved here.
+struct ScriptTilt {double pitch=0,roll=0;};
+extern std::map<DWORD,ScriptTilt> scriptTilts;
+ScriptTilt scriptTilt(DWORD id);
 
 extern std::map<DWORD,Motion> motions;
 extern std::map<DWORD,SettlingTilt> settling;

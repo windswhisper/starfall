@@ -19,7 +19,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestJumpjetTransform,5) {
         auto house=HouseClass::FindByPlayerAt(HouseClass::PlayerAtA);
         unit=static_cast<UnitClass*>(drive->CreateObject(house));
         check(unit && unit->Unlimbo(map.GetCellAt(start)->GetCoords(),DirType::North),"placed");
-        check(!canTransformUnit(unit,flight,nullptr) && !canTransformUnit(unit,UnitTypeClass::Find("ZEP")),"unsupported forms rejected");
+        check(canTransformUnit(unit,flight,nullptr) && !canTransformUnit(unit,UnitTypeClass::Find("ZEP")),"grounded pair supported and balloon destination rejected");
         grantToUnit(unit,PassiveGrant{{"testtakeflight"},-1});
         capture("onpromote",unit,nullptr,unit,unit,0);dispatch();
         check(unit->Type==flight && locomotion_cast<JumpjetLocomotionClass*>(unit->Locomotor),"passive switched locomotor");

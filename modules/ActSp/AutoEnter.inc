@@ -1,5 +1,11 @@
 // Reservations are rebuilt from synchronized orders, including after a load.
-using EntryReservations=std::map<DWORD,int>;
+struct EntryReservation {
+    int units=0;
+    int space=0;
+    void add(int size) { ++units;space+=size; }
+    void release(int size) { --units;space-=size; }
+};
+using EntryReservations=std::map<DWORD,EntryReservation>;
 
 bool transportUsesSize(UnitClass* transport) {
     auto [it,inserted]=passengerSizeRules.try_emplace(transport->Type,true);
@@ -52,29 +58,35 @@ bool updateEnter(Order& o,const Definition& def,unsigned frame,EntryReservations
     auto pos=foot->GetMapCoords();
     if(auto assigned=o.target) {
         if(pos!=o.lastCell) {o.lastCell=pos;o.lastMoved=frame;}
-        int& allocated=reserved.at(assigned->UniqueID);
+        auto& allocated=reserved.at(assigned->UniqueID);
         int own=entrySpace(foot,assigned);
-        if(enterTarget(o,def,assigned,true,allocated-own) && frame-o.lastMoved<180) return true;
-        allocated-=own;
+        if(enterTarget(o,def,assigned,true,allocated.space-own) && frame-o.lastMoved<180) return true;
+        allocated.release(own);
         return false;
     }
     if(!enterSource(foot,def.enterKinds)) return false;
     TechnoClass* best=nullptr;
-    int bestDistance=INT_MAX;
+    std::tuple<int,int,DWORD> bestScore{};
     visitNearbyCells(o.center,o.radius,false,[&](TechnoClass* candidate) {
         if(candidate==best) return false;
+        int occupants;
+        if(auto transport=abstract_cast<UnitClass*>(candidate)) occupants=transport->Passengers.NumPassengers;
+        else if(auto building=abstract_cast<BuildingClass*>(candidate)) occupants=building->Occupants.Count+(building->BunkerLinkedItem?1:0);
+        else return false;
+        const auto it=reserved.find(candidate->UniqueID);
+        const auto booking=it==reserved.end()?EntryReservation{}:it->second;
         auto at=candidate->GetMapCoords();
         int dx=at.X-pos.X,dy=at.Y-pos.Y,distance=dx*dx+dy*dy;
-        if(distance>bestDistance || (distance==bestDistance && best && candidate->UniqueID>=best->UniqueID)) return false;
-        auto it=reserved.find(candidate->UniqueID);
-        if(enterTarget(o,def,candidate,false,it==reserved.end()?0:it->second) && foot->IsInSameZoneAs(candidate)) {
-            best=candidate;bestDistance=distance;
+        const auto score=std::make_tuple(occupants+booking.units,distance,static_cast<DWORD>(candidate->UniqueID));
+        if(best && score>=bestScore) return false;
+        if(enterTarget(o,def,candidate,false,booking.space) && foot->IsInSameZoneAs(candidate)) {
+            best=candidate;bestScore=score;
         }
         return false;
     });
     if(!best) return false;
     o.target=best;o.lastMoved=frame;o.lastCell=pos;
-    reserved[best->UniqueID]+=entrySpace(foot,best);
+    reserved[best->UniqueID].add(entrySpace(foot,best));
     foot->SetDestination(best,true);
     auto building=abstract_cast<BuildingClass*>(best);
     if(building && building->Type->Bunker && foot->WhatAmI()==AbstractType::Unit)
