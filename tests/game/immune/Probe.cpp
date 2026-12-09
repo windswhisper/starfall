@@ -25,8 +25,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestImmunity,5) {
     static const bool enabled=GetFileAttributesA("Starfall.test")!=INVALID_FILE_ATTRIBUTES;
     if(!enabled) return 0;
     const int f=Unsorted::CurrentFrame;
-    if(f>=88) {TerminateProcess(GetCurrentProcess(),0);return 0;}
-    if(f!=18 && f!=23 && f!=45 && f!=56 && f!=64 && f!=82) return 0;
+    if(f>=125) {TerminateProcess(GetCurrentProcess(),0);return 0;}
+    if(f!=18 && f!=23 && f!=45 && f!=56 && f!=64 && f!=82 && f!=120) return 0;
     const bool loading=GetFileAttributesA("reload.flag")!=INVALID_FILE_ATTRIBUTES;
     UnitClass *tank=nullptr,*peer=nullptr,*enemy=nullptr;
     auto human=HouseClass::FindByPlayerAt(HouseClass::PlayerAtA);
@@ -38,9 +38,49 @@ DEFINE_HOOK(0x55B4EB,SF_TestImmunity,5) {
     }
     checkImmune(tank && peer && enemy && tank->Type==peer->Type,"test units");
     if(f==18) {
+        checkImmune(skills.contains("freeze") && skills.contains("fragilefreeze") && !skills.contains("badfreeze"),"stasis parsed");
+        auto frozen=static_cast<UnitClass*>(spawnUnit(tank->Type,human,MapClass::Instance.GetCellAt(CellStruct{65,75})->GetCoords()));
+        checkImmune(frozen!=nullptr,"stasis fixture");
+        frozen->SetDestination(MapClass::Instance.GetCellAt(CellStruct{75,75}),true);
+        frozen->ForceMission(Mission::Move);
+        frozen->RearmTimer.Start(100);
+        grantToUnit(frozen,PassiveGrant{{"fragilefreeze"},55});
+        grantToUnit(frozen,PassiveGrant{{"freeze"},42});
+        tickStates();
+        int beforeBlast=frozen->Health;
+        MapClass::DamageArea(frozen->GetCoords(),40,enemy,WarheadTypeClass::Find("HE"),false,enemy->Owner);
+        checkImmune(frozen->Health==beforeBlast,"stasis area immunity");
+        checkImmune(Stasis::immune(frozen) && !frozen->Select() && damageUnit(frozen,enemy)==0 &&
+            enemy->GetFireError(frozen,0,true)==FireError::ILLEGAL && !frozen->TemporalTargetingMe && !frozen->BeingWarpedOut,"immune stasis blocks selection targeting and damage");
+        auto pos=frozen->Location;
+        std::ofstream("stasis.id")<<frozen->UniqueID<<" "<<pos.X<<" "<<pos.Y;
+        auto flyer=static_cast<AircraftClass*>(AircraftTypeClass::Find("ORCA")->CreateObject(human));
+        checkImmune(flyer && flyer->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{46,73})->GetCoords(),DirType::North),"stasis air fixture");
+        flyer->SetHeight(1024);
+        grantToUnit(flyer,PassiveGrant{{"freeze"},58});
+        tickStates();
+        std::ofstream("stasis-air.id")<<flyer->UniqueID<<" "<<flyer->Location.Z;
         tank->Health=tank->Type->Strength/2;
         grantToUnit(tank,PassiveGrant{{"lowhealthimmune"},-1});
         grantToUnit(tank,PassiveGrant{{"stationaryimmune"},60});
+    }
+    if(f==23 || f==56 || f==64 || f==120) {
+        DWORD id;int x,y;std::ifstream("stasis.id")>>id>>x>>y;
+        UnitClass* frozen=nullptr;
+        for(auto u:UnitClass::Array) if(u->UniqueID==id) frozen=u;
+        checkImmune(frozen!=nullptr,"stasis live");
+        std::ofstream("immune.log",std::ios::app)<<"stasis "<<f<<" pos "<<frozen->Location.X<<","<<frozen->Location.Y<<" start "<<x<<","<<y<<" rearm "<<frozen->RearmTimer.GetTimeLeft()<<" mission "<<int(frozen->CurrentMission)<<"\n";
+        if(f<73) {
+            DWORD airId;int altitude;std::ifstream("stasis-air.id")>>airId>>altitude;
+            AircraftClass* plane=nullptr;
+            for(auto u:AircraftClass::Array) if(u->UniqueID==airId) plane=u;
+            checkImmune(plane && !plane->IsCrashing && plane->Location.Z==altitude,"stasis aircraft holds altitude");
+            checkImmune(Stasis::frozen(frozen) && frozen->Location.X==x && frozen->Location.Y==y &&
+                frozen->RearmTimer.GetTimeLeft()>=98 && frozen->CurrentMission==Mission::Move,"stasis preserves movement and rearm");
+            if(f==56) checkImmune(Stasis::immune(frozen),"stasis restored");
+            if(f==64) checkImmune(!Stasis::immune(frozen) && frozen->Select() && damageUnit(frozen,enemy)>0,"vulnerable stasis selectable and damaged");
+        } else checkImmune(!Stasis::frozen(frozen) && frozen->RearmTimer.GetTimeLeft()<98 &&
+            (frozen->Location.X!=x || frozen->Location.Y!=y),"stasis expires and movement resumes");
     }
     if(f==23) {checkImmune(damageUnit(tank,enemy)>0,"delayed entry");checkImmune(!mindImmuneUnits.contains(tank->UniqueID),"mind delay");}
     if(f==45 && !loading) {

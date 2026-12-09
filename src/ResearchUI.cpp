@@ -431,8 +431,8 @@ std::wstring targetLabel(const Research::Option& option,bool compact) {
     if(option.effectList) {
         std::wstring label;
         for(const auto& effect:option.effects) {
-            Research::Option part;part.effect=effect.effect;part.cost=effect.cost;part.types=effect.types;part.technology=effect.technology;part.from=effect.from;part.to=effect.to;
-            auto value=targetLabel(part,true);
+            Research::Option part;part.effect=effect.effect;part.cost=effect.cost;part.types=effect.types;part.technologies=effect.technologies;part.from=effect.from;part.to=effect.to;
+            auto value=targetLabel(part,compact || effect.effect!=Research::Effect::Technology);
             if(value.empty() || label.find(value)!=std::wstring::npos) continue;
             if(!label.empty()) label+=L"、";
             label+=value;
@@ -444,20 +444,17 @@ std::wstring targetLabel(const Research::Option& option,bool compact) {
     if(option.effect==Research::Effect::Credits) return L"本方资金";
     if(option.effect==Research::Effect::SuperWeapon) return L"本方超武";
     if(option.effect==Research::Effect::RandomResearch || option.effect==Research::Effect::FreeResearch) return L"本方科研";
-    if(option.effect==Research::Effect::Technology) {
-        auto type=TechnoTypeClass::Find(option.technology.c_str());
-        if(type && type->UIName && *type->UIName) return type->UIName;
-        return std::wstring(option.technology.begin(),option.technology.end());
-    }
-    if(option.effect==Research::Effect::ConvertInfantry || option.effect==Research::Effect::ConvertVehicle) {
+    if(option.effect==Research::Effect::ConvertInfantry || option.effect==Research::Effect::ConvertVehicle || option.effect==Research::Effect::ConvertBuilding) {
         auto source=TechnoTypeClass::Find(option.from.c_str()),target=TechnoTypeClass::Find(option.to.c_str());
         if(source && target && source->UIName && target->UIName)
             return compact?std::wstring(source->UIName):std::wstring(source->UIName)+L" → "+target->UIName;
+        if(option.effect==Research::Effect::ConvertBuilding) return L"本方建筑";
         return option.effect==Research::Effect::ConvertVehicle?L"本方载具":L"本方步兵";
     }
     std::wstring label;
-    if(std::find(option.types.begin(),option.types.end(),"*")!=option.types.end()) return L"全部单位";
-    for(const auto& id:option.types) {
+    const auto& ids=option.effect==Research::Effect::Technology?option.technologies:option.types;
+    if(std::find(ids.begin(),ids.end(),"*")!=ids.end()) return L"全部单位";
+    for(const auto& id:ids) {
         const wchar_t* category=id=="@infantry"?L"全部步兵":id=="@vehicle"?L"全部载具":
             id=="@aircraft"?L"全部飞行器":id=="@building"?L"全部建筑":nullptr;
         auto type=category?nullptr:TechnoTypeClass::Find(id.c_str());
@@ -465,7 +462,7 @@ std::wstring targetLabel(const Research::Option& option,bool compact) {
         if(category) label+=category;
         else if(type && type->UIName && *type->UIName) label+=type->UIName;
         else label.append(id.begin(),id.end());
-        if(compact && option.types.size()>1) {label+=L"等";break;}
+        if(compact && ids.size()>1) {label+=L"等";break;}
     }
     return label;
 }

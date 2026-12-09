@@ -23,5 +23,5 @@ void tick() {
 }
 }
 bool actionLocked(const AbstractClass* unit) {
-    return empLocked(unit) || Stun::remaining(unit)>0;
+    return Stasis::frozen(unit) || empLocked(unit) || Stun::remaining(unit)>0;
 }

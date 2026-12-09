@@ -92,6 +92,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     // Preserve the original bytes/case of UI text; Windows profile API can mix code pages.
     std::ifstream file(configPath,std::ios::binary);
     std::map<string,std::map<string,string>> fields;
+    std::map<string,vector<string>> appendedIds;
     std::map<std::pair<string,string>,unsigned> lineNumbers;
     const string path=configPath;
     const string filename=path.substr(path.find_last_of("/\\")+1);
@@ -115,6 +116,12 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         if(eq==string::npos) {syntax("缺少等号，应写成 字段=值");continue;}
         auto key=lower(trim(line.substr(0,eq)));
         if(key.empty() || section.empty()) {syntax("字段名或所属段名为空");continue;}
+        if(key=="+" && (section=="starfall.researchtypes" || section=="starfall.researchbondtypes")) {
+            auto id=lower(trim(line.substr(eq+1)));
+            if(id.empty() || id.size()>127) syntax("项目 ID 为空或超过 127 字节，条目已忽略");
+            else appendedIds[section].push_back(std::move(id));
+            continue;
+        }
         fields[section][key]=trim(line.substr(eq+1));
         lineNumbers[{section,key}]=lineNumber;
     }
@@ -322,6 +329,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             if(id.empty() || id.size()>127) warn(list,std::to_string(key).c_str(),"项目 ID 为空或超过 127 字节，条目已忽略");
             else if(seen.insert(id).second) ids.push_back(id);
         }
+        for(const auto& id:appendedIds[list]) if(seen.insert(id).second) ids.push_back(id);
         return ids;
     };
     const auto ids=registryIds(list);
@@ -384,6 +392,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
             effect=="modifybuildlimit"?E::BuildLimit:effect=="executeactions"?E::ExecuteActions:
             effect=="grantsuperweapon"?E::SuperWeapon:
             (effect=="unlocktech" || effect=="unlockteck")?E::Technology:effect=="convertinfantry"?E::ConvertInfantry:
+            effect=="convertbuilding"?E::ConvertBuilding:
             effect=="convertvehicle"?E::ConvertVehicle:effect=="modifytypecost"?E::TypeCost:
             effect=="modifycategorycost"?E::CategoryCost:effect=="replaceproduction"?E::ReplaceProduction:
             effect=="grantrandomresearch"?E::RandomResearch:effect=="grantfreeresearch"?E::FreeResearch:E::Invalid;
@@ -435,7 +444,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         readEffectFields(spec,sectionId);
         spec.passives=split(field(sectionId,"Passive"));spec.types=researchTargets(spec.effect,field(sectionId,"TargetTypes"));
         spec.credits=number(field(sectionId,"Credits","0"));
-        spec.technology=lower(field(sectionId,"Technology"));
+        spec.technologies=split(field(sectionId,"Technology"));
         spec.from=lower(field(sectionId,"FromType"));spec.to=lower(field(sectionId,"ToType"));
         return spec;
     };
@@ -487,10 +496,11 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         o.effect=parseEffect(lower(field(id,"Effect","GrantPassive")));
         readEffectFields(o,id);
         o.credits=number(field(id,"Credits","0"));
-        o.technology=lower(field(id,"Technology"));
+        o.technologies=split(field(id,"Technology"));
         o.from=lower(field(id,"FromType")); o.to=lower(field(id,"ToType"));
         o.passives=split(field(id,"Passive",o.passives.empty()?"":o.passives.front()));
         o.icon=literalField(id,"Icon");
+        o.naval=readSwitch(id,"Naval",false);
         o.countries=split(field(id,"Countries"));
         o.unlockWithTech=split(field(id,"UnlockWithTech"));
         for(const auto& tech:o.unlockWithTech)
@@ -511,7 +521,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         o.types=researchTargets(o.effect,field(id,"TargetTypes",o.types.empty()?"":"MTNK"));
         auto listValue=field(id,"Effects");
         const bool hasList=hasField(id,"Effects");
-        static const std::set<string> projectKeys={"stages","counters","name","summary","detail","detail.decimals","targetlabel","icon","countries","unlockwithtech","prerequisites","excludes","replaces","grantonly","rarity","effects","effect",
+        static const std::set<string> projectKeys={"stages","counters","name","summary","detail","detail.decimals","targetlabel","icon","countries","naval","unlockwithtech","prerequisites","excludes","replaces","grantonly","rarity","effects","effect",
             "repeatable","actions","maxtargets","buildlimitmodifier","costmodifier","category","credits","technology","superweapon","fromtype","totype","passive","targettypes","excludespawned","reward.rarity","reward.count","reward.researchoptions"};
         const auto stageIds=split(field(id,"Stages"));
         o.stagesOnly=!stageIds.empty() && !hasList && field(id,"Effect").empty() && o.passives.empty();

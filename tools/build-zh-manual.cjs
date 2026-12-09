@@ -11,7 +11,7 @@ const outputPath = path.join(sourceDir, 'starfall.html');
 const index = fs.readFileSync(indexPath, 'utf8').replace(/\r\n/g, '\n');
 const home = fs.readFileSync(homePath, 'utf8').replace(/\r\n/g, '\n');
 const oldManual = fs.readFileSync(path.join(root, 'docs', 'manual.html'), 'utf8');
-const manualVersion = '0.46';
+const manualVersion = '0.47';
 const oldStyle = oldManual.match(/<style>([\s\S]*?)<\/style>/);
 if (!oldStyle) throw new Error('Cannot find the original manual stylesheet');
 
@@ -213,7 +213,10 @@ for (const p of pages) {
 }
 if (groupOpen) nav += '</details>';
 if (previousChapter) nav += '</details>';
-const homeParts = home.split(/(?=^## \[)/m);
+const homeFooterAt = home.search(/^### /m);
+const homeBody = homeFooterAt < 0 ? home : home.slice(0, homeFooterAt);
+const homeFooter = homeFooterAt < 0 ? '' : home.slice(homeFooterAt);
+const homeParts = homeBody.split(/(?=^## \[)/m);
 const homeIntro = renderMarkdown(homeParts.shift(), homePath, 'start', true);
 const homeCards = homeParts.map(part => {
   const match = part.match(/^## \[([^\]]+)\]\(([^)]+)\)\n+([\s\S]*?)\s*$/);
@@ -222,7 +225,7 @@ const homeCards = homeParts.map(part => {
   if (!pageByPath.has(dest)) throw new Error('Homepage entry is not in the manual directory: ' + match[2]);
   return '<a class="card" href="' + esc(linkTarget(match[2], homePath)) + '"><strong>' + esc(match[1]) + '<i aria-hidden="true">→</i></strong><span>' + inline(match[3].replace(/\s+/g, ' '), homePath) + '</span></a>';
 }).join('');
-let articles = '<article id="start" data-title="手册首页"><div class="crumb">规则词典 <span>/</span> 首页</div><h1>StarfallLab 流火实验室</h1>' + homeIntro + '<h3>主要功能</h3><div class="cards">' + homeCards + '</div></article>';
+let articles = '<article id="start" data-title="手册首页"><div class="crumb">规则词典 <span>/</span> 首页</div><h1>StarfallLab 流火实验室</h1>' + homeIntro + '<h3>主要功能</h3><div class="cards">' + homeCards + '</div><div class="home-footer">' + renderMarkdown(homeFooter, homePath, 'start') + '</div></article>';
 for (const p of pages) {
   const id = pageId(p.relative), text = fs.readFileSync(p.file, 'utf8');
   articles += '<article id="' + id + '" data-title="' + esc(p.title) + '"><div class="crumb">' + esc(p.chapter) + (p.group ? ' <span>/</span> ' + esc(p.group) : '') + '</div><h2>' + esc(p.title) + '</h2>' + renderMarkdown(text, p.file, id, true) + '</article>';
@@ -240,7 +243,7 @@ const script = `
 const extraStyle = '.nav-home{margin-bottom:15px}.nav-group>summary,.nav-subgroup>summary{cursor:pointer;list-style:none;user-select:none;border-radius:4px}.nav-group>summary::-webkit-details-marker,.nav-subgroup>summary::-webkit-details-marker{display:none}.nav-group>summary::before,.nav-subgroup>summary::before{content:"▸";display:inline-block;width:15px;color:#879493}.nav-group[open]>summary::before,.nav-subgroup[open]>summary::before{content:"▾"}.nav-group>summary:hover,.nav-subgroup>summary:hover{background:#f0f0e9}.nav-group>summary{padding:4px 8px;font-size:13px}.nav-subgroup>summary{padding:3px 8px 3px 17px;font-size:12px;color:#647477;font-weight:650}.sidebar a{padding-left:24px}.nav-subgroup a{padding-left:36px}.nav-home a{padding-left:9px}article ul{padding-left:1.5em}article li{margin:3px 0}article h4{font-size:16px;margin:24px 0 10px}';
 const chapterStyle = '.sidebar .nav-group+.nav-group{margin-top:8px}.sidebar .nav-group>summary{display:flex;align-items:center;gap:5px;margin:0;padding:7px 10px;border:1px solid #e1e5df;background:#f3f5f0;color:#394d4d;font-size:13px;font-weight:700;line-height:1.5;transition:background-color .15s,border-color .15s}.sidebar .nav-group>summary::before{width:13px;flex:none;color:#82918c}.sidebar .nav-group>summary:hover{background:#e9eee8;border-color:#cbd7d0}.sidebar .nav-group[open]>summary{background:#f5eae4;border-color:#e9d5c8;color:#8d432d}.sidebar .nav-group[open]>summary::before{color:#b45b3d}.sidebar summary:focus-visible{outline:3px solid #cc754e;outline-offset:2px}.nav-subgroup:first-of-type{margin-top:5px}';
 const hierarchyStyle = '.sidebar .nav-group>summary{font-size:15px}.sidebar .nav-subgroup>summary{font-size:14px}.sidebar .nav-group>a,.sidebar .nav-subgroup>a{font-size:13px}';
-const imageStyle = '.manual-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:12px;margin:0 0 20px}.manual-images img{display:block;width:100%;height:auto;border-radius:4px}';
+const imageStyle = '.manual-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:12px;margin:0 0 20px}.manual-images img{display:block;width:100%;height:auto;border-radius:4px}.home-footer img{display:block;width:80px;height:80px;object-fit:cover;border-radius:50%}.home-footer a:focus-visible{outline:3px solid #cc754e;outline-offset:3px}';
 const exampleStyle = [
   '.manual-demo:only-child{justify-self:start;min-width:0;max-width:100%}.manual-demo:only-child img{width:auto;max-width:100%}',
   '.example-launch{margin-top:8px;padding:4px 0;border:0;background:none;color:var(--hot);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}',

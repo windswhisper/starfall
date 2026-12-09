@@ -15,17 +15,38 @@ int berthCount(BuildingClass* post) {
 }
 
 namespace {
-CellClass* berth(BuildingClass* post,int index) {
-    if(index<0 || index>=berthCount(post)) return nullptr;
+CoordStruct dockCoords(BuildingClass* post,int index) {
     auto coord=post->GetCoords();
     if(!post->Type->UnitRepair && index<post->Type->DockingOffsets.Capacity)
         coord+=post->Type->DockingOffsets[index];
+    return coord;
+}
+CellClass* berth(BuildingClass* post,int index) {
+    if(index<0 || index>=berthCount(post)) return nullptr;
+    auto coord=dockCoords(post,index);
     auto& map=MapClass::Instance;
     const auto at=CellClass::Coord2Cell(coord);
     if(!map.IsWithinUsableArea(at,false)) return nullptr;
     auto cell=map.TryGetCellAt(at);
     if(!cell || std::abs(cell->GetCoordsWithBridge().Z-coord.Z)>Unsorted::LevelHeight/2) return nullptr;
     return cell;
+}
+// Pathfinding and reservations use the cell. Only a stationary guard uses
+// the berth's exact XY, at the same ground/bridge height as the cell.
+CoordStruct parkingPosition(BuildingClass* post,int index,CellClass* cell) {
+    auto pos=cell->GetCoordsWithBridge();
+    if(!post->Type->UnitRepair && index<post->Type->DockingOffsets.Capacity) {
+        auto dock=dockCoords(post,index);
+        pos.X=dock.X;
+        pos.Y=dock.Y;
+    }
+    return pos;
+}
+void alignInCell(FootClass* unit,CoordStruct pos) {
+    if(unit->GetCoords()==pos || unit->GetMapCoords()!=CellClass::Coord2Cell(pos)) return;
+    unit->Mark(MarkType::Up);
+    unit->SetLocation(pos);
+    unit->Mark(MarkType::Down);
 }
 bool freeFor(BuildingClass* post,CellClass* cell,TechnoTypeClass* type,FootClass* child) {
     if(!cell) return false;
@@ -104,6 +125,7 @@ FootClass* spawn(BuildingClass* post,TechnoTypeClass* type) {
         return nullptr;
     }
     wait(unit);
+    alignInCell(unit,parkingPosition(post,index,cell));
     post->Owner->RecheckTechTree=true;
     return unit;
 }
@@ -114,6 +136,11 @@ bool update(BuildingClass* post,FootClass* unit,GroundGuards::Slot& slot,CellCla
     const bool empty=type->Ammo>0 && unit->Ammo<=0;
     const bool servicing=slot.dock==DockState::Parked && slot.readyFrame;
     if(!recall && !empty && !servicing) {
+        if(slot.dock==DockState::Parked) {
+            // Drive tracks start at the cell center, even for an offset berth.
+            if(auto cell=berth(post,post->FindLinkIndex(unit)))
+                alignInCell(unit,cell->GetCoordsWithBridge());
+        }
         BuildingDocks::release(post,unit);
         slot.dock=DockState::Patrol;
         return false;
@@ -128,8 +155,10 @@ bool update(BuildingClass* post,FootClass* unit,GroundGuards::Slot& slot,CellCla
         return true;
     }
     auto cell=berth(post,index);
+    auto pos=parkingPosition(post,index,cell);
     auto delta=unit->GetCoords()-cell->GetCoordsWithBridge();
-    if(std::abs(delta.X)>12 || std::abs(delta.Y)>12 || std::abs(delta.Z)>Unsorted::LevelHeight/2) {
+    const bool parked=slot.dock==DockState::Parked && unit->GetCoords()==pos;
+    if(!parked && (std::abs(delta.X)>12 || std::abs(delta.Y)>12 || std::abs(delta.Z)>Unsorted::LevelHeight/2)) {
         slot.dock=DockState::Returning;
         slot.readyFrame=0;
         if(unit->Destination!=cell || (unit->CurrentMission!=Mission::Move && unit->QueuedMission!=Mission::Move)) {
@@ -139,6 +168,7 @@ bool update(BuildingClass* post,FootClass* unit,GroundGuards::Slot& slot,CellCla
         return true;
     }
     wait(unit);
+    alignInCell(unit,pos);
     slot.dock=DockState::Parked;
     if(type->Ammo>0 && unit->Ammo<type->Ammo) {
         if(!slot.readyFrame) slot.readyFrame=frame+std::max(0,post->Type->SpawnReloadRate);

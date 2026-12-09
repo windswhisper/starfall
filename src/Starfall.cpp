@@ -1,4 +1,5 @@
 #include "../modules/ActSp/PlacementRotations.h"
+#include "../modules/ActSp/PlacementExclusion.h"
 #include "HealthFormula.h"
 #include "GlobalVariables.h"
 #include "PlayerVariables.h"
@@ -27,6 +28,7 @@
 #include "ActionSequence.h"
 #include "../modules/ArtSp/Tracers.h"
 #include "../modules/ArtSp/TipsLabel.h"
+#include "TimeStasis.h"
 #include "../modules/Logistics/Logistics.h"
 #include "../modules/Logistics/HarvestArt.h"
 #include "../modules/ArtSp/VisibleCloak.h"
@@ -67,6 +69,7 @@
 #include <EBolt.h>
 #include <LaserDrawClass.h>
 #include <VocClass.h>
+#include <VoxClass.h>
 #include <GScreenClass.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -117,6 +120,8 @@
 
 using std::string;
 using std::vector;
+
+#include "../modules/ActSp/NestedOpenTopped.inc"
 
 namespace {
 using ConfigText::trim;
@@ -214,11 +219,14 @@ struct PickupType {
     string image;
     AnimTypeClass* pickupAnim=nullptr;
     string pickupSound;
+    AudioAudience pickupAudience=AudioAudience::Inherit;
     int lifetime=-1;
 };
 struct GroundPickup {
     string type;
     unsigned born;
+    int owner=-1;
+    bool allowAllies=true;
 };
 using PickupCell=std::pair<short,short>;
 std::map<string,PickupType> pickupTypes;
@@ -313,7 +321,7 @@ namespace UnitOrders {void readDefinitions(); bool registered(const string&); bo
 bool anyPassiveVisuals=false;
 #include "runtime/InfantryCastArt.inc"
 namespace EquipmentRecipes {void rebind();}
-namespace TypeRecipes {void bindTurretTypes();void bindCloakRules();}
+namespace TypeRecipes {void bindTurretTypes();void bindGlobalRules();}
 #include "runtime/PassiveRegistration.inc"
 
 struct Progress { int count=0; unsigned next=0; };
@@ -381,7 +389,7 @@ struct Event {
     DWORD holder, attacker, victim;
     int damage, hp, maxHp, state=unknownState;
     CoordStruct impact{};
-    bool hasImpact=false;
+    bool hasImpact=false, impactInAir=false;
     bool isOrder() const {return trigger=="onmoveorder" || trigger=="onattackorder";}
     std::optional<CoordStruct> blastCenter;
     int ammo=-1, passengers=-1, owner=-1;
@@ -676,7 +684,28 @@ void reconcileAllStacks() {
     for(auto unit:TechnoClass::Array) if(unit && passiveStacks.contains(unit->UniqueID)) reconcileUnitStacks(unit);
 }
 
-void playActionSound(const string& name,const CoordStruct& at);
+// These checks are presentation-only. Never gate synchronized results or
+// consume scenario randomness based on the local listener.
+bool hearsAudio(AudioAudience audience,HouseClass* owner,HouseClass* listener) {
+    if(audience==AudioAudience::All) return true;
+    if(!owner || !listener || listener->IsObserver()) return false;
+    return listener==owner || (audience==AudioAudience::Allies && owner->IsAlliedWith(listener));
+}
+#include "runtime/AudioRules.inc"
+void playActionSound(const string& name,const CoordStruct& at,HouseClass* owner,AudioAudience audience=AudioAudience::Inherit);
+void playEVA(const string& name,HouseClass* owner,AudioAudience audience=AudioAudience::Inherit) {
+    int index=VoxClass::FindIndex(name.c_str());
+    if(index>=0) AudioRules::playVoice(index,owner,audience);
+    else {
+        static string lastMissing;
+        if(lastMissing!=name) configLog("PlayEVA: unknown EVA "+name);
+        lastMissing=name;
+    }
+}
+void playTriggerAudio(const Skill& skill,HouseClass* owner,const CoordStruct& at) {
+    if(!skill.triggerSound.empty()) playActionSound(skill.triggerSound,at,owner,skill.triggerSoundAudience);
+    if(!skill.triggerEVA.empty()) playEVA(skill.triggerEVA,owner,skill.triggerEVAAudience);
+}
 #include "runtime/PassiveStates.inc"
 #include "runtime/Stun.inc"
 #include "runtime/Taunt.inc"
@@ -760,7 +789,7 @@ Event eventSnapshot(const char* name,TechnoClass* holder,TechnoClass* other,Tech
         if(target.maximum>0) {e.targetMaxHp=target.maximum;e.targetHp=std::clamp(target.current,0,target.maximum);}
     }
     if(!impactCenters.empty()) e.blastCenter=impactCenters.back().second;
-    if(victim) {e.hasImpact=true;e.impact=victim->GetCoords();}
+    if(victim) {e.hasImpact=true;e.impact=victim->GetCoords();e.impactInAir=victim->IsInAir();}
     e.ammo=type->Ammo<0?-1:holder->Ammo;
     e.passengers=holder->Passengers.NumPassengers;
     e.owner=holder->Owner?holder->Owner->ArrayIndex:-1;
@@ -924,7 +953,7 @@ void tickIntervals() {
         for(const auto& id:ids) {
             auto& timer=periodic.try_emplace({unit->UniqueID,id},PeriodicClock{frame,true}).first->second;
             timer.seen=true;
-            if(unit->TemporalTargetingMe) {++timer.start;continue;}
+            if(unit->TemporalTargetingMe || Stasis::frozen(unit)) {++timer.start;continue;}
             if(frame-timer.start<static_cast<unsigned>(skills.at(id).interval)) continue;
             timer.start=frame;
             auto aim=unit->Target;
@@ -1073,6 +1102,10 @@ void dispatch() {
     for(const auto& e:events) if(e.landing) landingSites.emplace(e.landing->unit,e.landing->cell);
     for(auto& e:events) {
         auto holder=findLive(objects,e.holder);
+        if(Stasis::frozen(holder) && e.trigger!="ondeath") {
+            if(e.landing || e.delay) pending.push_back(std::move(e));
+            continue;
+        }
         if(e.landing || e.delay) {
             if(e.landing) {
                 auto status=advanceLanding(*e.landing,objects);
@@ -1144,8 +1177,8 @@ void dispatch() {
             p.count=0;
             if(s.chance==0 || (s.chance<100 && ScenarioClass::Instance->Random.RandomRanged(1,100)>s.chance)) continue;
             bool played=s.triggerAnim && playEventAnim(s,e,holder,objects);
-            if(!s.triggerSound.empty()) {
-                playActionSound(s.triggerSound,holder?holder->GetCenterCoords():e.origin);
+            if(s.hasTriggerAudio()) {
+                playTriggerAudio(s,HouseClass::Array.GetItemOrDefault(e.owner),holder?holder->GetCenterCoords():e.origin);
                 played=true;
             }
             bool success=s.actions.empty() && played;
@@ -1163,7 +1196,7 @@ void dispatch() {
 int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* other,
                         TechnoClass* attacker,TechnoClass* victim,int damage) {
     vector<string> ids;
-    if(!interested(holder,trigger,&ids)) return damage;
+    if(Stasis::frozen(holder) || !interested(holder,trigger,&ids)) return damage;
     auto e=eventSnapshot(trigger,holder,other,attacker,victim,damage);
     for(const auto& id:ids) {
         auto it=skills.find(id);
@@ -1203,7 +1236,7 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
         progress.next=frame+skill.cooldown;
         auto animTarget=skill.animTarget=="target"?other:holder;
         if(skill.triggerAnim && animTarget) playSkillAnim(skill.triggerAnim,animTarget,animTarget->GetCenterCoords(),holder->Owner);
-        if(!skill.triggerSound.empty()) playActionSound(skill.triggerSound,holder->GetCenterCoords());
+        if(skill.hasTriggerAudio()) playTriggerAudio(skill,holder->Owner,holder->GetCenterCoords());
         recordTrigger(skill,e.holder,holder);
         if(!damage) break;
     }
@@ -1216,6 +1249,9 @@ void reset() {
     ArtSp::TurretModels::reset();
     ActSp::TurretArc::reset();
     PlacementRotations::clear();
+    ActSp::NestedOpenTopped::enabled=false;
+    ActSp::AirShrapnel::enabled=false;
+    PlacementExclusion::clear();
     ActSp::Decoys::reset();
     RegisteredTypes::types.clear();
     EquipmentRecipes::designs.clear();
@@ -1245,6 +1281,7 @@ void reset() {
     Stun::timers.clear();
     Taunt::controls.clear();Taunt::rebind=false;
     RewardText::labels.clear();
+    reinforcementPodImages.clear();
     pickupImages.clear();
     linkedGrants.clear();
     anyLinkedPassives=false;
@@ -1316,6 +1353,7 @@ void reset() {
     grantPresets.clear();
     grantRules.clear();
     warheadHouses.clear();
+    SplitFire::houses.clear();
     warheadGrants.clear();
     bulletGrantImpacts.clear();
     reapplyImpacts.clear();
@@ -1325,7 +1363,7 @@ void reset() {
     mirageUnits.clear();
     immuneUnits.clear();
     mindImmuneUnits.clear();
-    empUnits.clear();
+    empUnits.clear();Stasis::active.clear();Stasis::factories.clear();Stasis::rechargeCandidates.clear();
     VisualScale::base.clear();
     VisualScale::state.clear();
     VisualScale::clearSprites();
@@ -1377,6 +1415,10 @@ void reset() {
 }
 } // namespace
 
+bool ArtSp::ContinuousBeam::eligibleExtra(TechnoClass* firer,WeaponTypeClass* weapon,TechnoClass* target) {
+    return firer->Owner && weapon->Warhead && SplitFire::Filter(firer->Owner,weapon,weapon->Warhead).accepts(target);
+}
+
 bool SpawnSite::terrain(TerrainTypeClass* type,const CoordStruct& destination,int radius) {
     if(!type || !type->GetImage()) return false;
     auto& map=MapClass::Instance;
@@ -1403,7 +1445,7 @@ bool SpawnSite::terrain(TerrainTypeClass* type,const CoordStruct& destination,in
 void ForceMove::playJumpEffect(const JumpEffect& effect,const CoordStruct& at,HouseClass* owner) {
     if(!effect.anim.empty())
         if(auto type=AnimTypeClass::Find(effect.anim.c_str())) playSkillAnim(type,nullptr,at,owner);
-    if(!effect.sound.empty()) playActionSound(effect.sound,at);
+    if(!effect.sound.empty()) playActionSound(effect.sound,at,owner,effect.audience);
 }
 
 // Skip the vehicle body while its replacement animation is visible. Leave the
@@ -1504,6 +1546,11 @@ bool Research::Detail::Runtime::hasPassive(const string& id) { return skills.con
 // activity during scenario loading must not reroll a pending research reward.
 int Research::Detail::randomIndex(int count) { return scriptTimers.range(0,count-1,Game::Seed); }
 bool Research::Detail::Runtime::conversionSupportsTypes(const TechnoTypeClass* from,const TechnoTypeClass* to) {
+    if(from->WhatAmI()==AbstractType::BuildingType && to->WhatAmI()==AbstractType::BuildingType) {
+        auto source=static_cast<const BuildingTypeClass*>(from);
+        auto dest=static_cast<const BuildingTypeClass*>(to);
+        return BuildingSpawn::supported(source) && BuildingSpawn::supported(dest) && BuildingTransform::sameFoundation(source,dest);
+    }
     if(!IsEqualGUID(from->Locomotor,to->Locomotor))
         return switchableMovementPair(from,to) && (publicPhobosConverter() || nativeConversionTypesSafe(from,to));
     return publicPhobosConverter() || nativeConversionTypesSafe(from,to);
@@ -1594,7 +1641,7 @@ DEFINE_HOOK(0x68AD2F, SF_MapPassiveBindings, 5) {
     if(ready && !rules.empty()) reset();
     TypeRecipes::readMap(ini);
     ActSp::Decoys::pendingMapBind=true;
-    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindCloakRules();}
+    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindGlobalRules();}
     mapRules=std::move(rules);
     ActionSequence::mapFields.clear();ActionSequence::collect(ini,ActionSequence::mapFields);
     if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();}
@@ -1696,7 +1743,7 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     spawnGrants.erase(id);
     UnitHealth::pools.erase(id);gainSeen.erase(id);pendingGainUnits.erase(id);
     hitSequences.erase(id);std::erase_if(observedHits,[&](const auto& entry){return entry.first.first==id;});
-    warheadGrants.erase(id);passiveStacks.erase(id);cloakableUnits.erase(id);mirageUnits.erase(id);immuneUnits.erase(id);mindImmuneUnits.erase(id);empUnits.erase(id);projectileBase.erase(id);projectileState.erase(id);rangeBase.erase(id);rangeState.erase(id);fireRateBase.erase(id);fireRateState.erase(id);
+    warheadGrants.erase(id);passiveStacks.erase(id);cloakableUnits.erase(id);mirageUnits.erase(id);immuneUnits.erase(id);mindImmuneUnits.erase(id);empUnits.erase(id);Stasis::active.erase(id);projectileBase.erase(id);projectileState.erase(id);rangeBase.erase(id);rangeState.erase(id);fireRateBase.erase(id);fireRateState.erase(id);
     experienceState.erase(id);
     activeTooltips.erase(id);passiveTints.erase(id);VisualScale::base.erase(id);VisualScale::state.erase(id);
     std::erase_if(observedStateActive,[&](const auto& entry){return entry.first.first==id;});
@@ -1837,7 +1884,7 @@ DEFINE_HOOK(0x73A1DE,SF_GrindVehicle,6) {
 DEFINE_HOOK(0x4C7225,SF_ApplyObjectOrder,5) {
     auto source=R->EDI<TechnoClass*>();
     auto event=R->ESI<EventClass*>();
-    if(UnitMount::mounted(source)) return 0x4C8109;
+    if(Stasis::frozen(source) || UnitMount::mounted(source)) return 0x4C8109;
     UnitOrders::cancel(source);
     if(anyMoveOrders || anyAttackOrders || !UnitMount::links.empty()) handleObjectOrder(source,*event);
     BetterGarrison::applyOrder(source,event);
@@ -1846,6 +1893,7 @@ DEFINE_HOOK(0x4C7225,SF_ApplyObjectOrder,5) {
 // The separate synchronized stop event has passed its native ownership checks.
 DEFINE_HOOK(0x4C757D,SF_ApplyStopOrder,6) {
     auto source=R->ESI<TechnoClass*>();
+    if(Stasis::frozen(source)) return 0x4C8109;
     if(!FixedWing::flights.empty()) FixedWing::flights.erase(source->UniqueID);
     if(!UnitMount::links.empty()) {
         if(UnitMount::mounted(source)) return 0x4C8109;
@@ -1858,6 +1906,8 @@ DEFINE_HOOK(0x4C757D,SF_ApplyStopOrder,6) {
     });
     return 0;
 }
+#include "runtime/AudioHooks.inc"
+#include "runtime/TimeStasis.inc"
 #include "runtime/CombatHooks.inc"
 
 // PlacePowerupCrate has chosen a cell but has not allocated a crate slot yet.
@@ -1881,6 +1931,8 @@ DEFINE_HOOK(0x6D465F,SF_DrawGroundPickups,5) {
 }
 // Share the tactical flying-string draw pass used by Ares and Phobos.
 DEFINE_HOOK(0x6D4684,SF_DrawRewardText,6) {
+    GuardPoints::drawRanges();
+    PlacementExclusion::draw();
     PlacementRotations::drawTurretDirection();
     ArtSp::ContinuousBeam::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
     ArtSp::Tracers::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
@@ -1918,14 +1970,14 @@ DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
     incomingDamage.clear();
     clearCompletedVolleys();
     UnitHealth::syncAll();
+    // Rebinding grants must see the complete registry before expiry checks.
+    Research::ensureReady();
     if(recheckLoadedStages) {
         recheckLoadedStages=false;
-        Research::ensureReady();
         for(const auto& [house,projects]:Research::unlocked) {
             Research::Detail::checkBonds(house);Research::Detail::checkStages(house);
         }
     }
-    BuildingResearch::tickBuildings();
     refreshSpawnGrants();
     expireWarheadGrants();
     refreshAuras();
@@ -1936,6 +1988,8 @@ DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
     tickGains();
     observeTransitions();
     tickStates();
+    Stasis::pauseRecharge();
+    BuildingResearch::tickBuildings();
     Taunt::tick();
     tickIntervals();
     collectPickups();
@@ -1988,9 +2042,28 @@ DEFINE_HOOK(0x6DD8B0, SF_MapAction, 6) {
 // it to the team. Use the native pod locomotor in place of ground placement.
 DEFINE_HOOK(0x65E1D5, SF_ReinforcementDropPod, 6) {
     auto unit=R->EBP<FootClass*>();
-    if(unit->WhatAmI()!=AbstractType::Infantry || !unit->InLimbo || !unit->Team ||
+    if(!unit->InLimbo || !unit->Team ||
        !reinforcementPodTeam(unit->Team->Type)) return 0;
     return launchReinforcementPod(unit,R->Stack<CellStruct>(0x14)) ? 0x65E442 : 0x65E5A4;
+}
+
+// At the native world-body dispatch, visibility, projection and clipping
+// are already resolved. Infantry has its own native pod drawing path.
+DEFINE_HOOK(0x5F4CF5,SF_DrawReinforcementPodBody,5) {
+    if(!originalPodProcess) return 0;
+    auto object=R->ECX<ObjectClass*>();
+    const auto kind=object->WhatAmI();
+    if(kind!=AbstractType::Unit && kind!=AbstractType::Aircraft) return 0;
+    auto unit=static_cast<FootClass*>(object);
+    if(!unit->Locomotor || !locomotion_cast<DropPodLocomotionClass*>(unit->Locomotor) ||
+       !unit->Team || !reinforcementPodTeam(unit->Team->Type) || unit->GetHeight()<=0) return 0;
+    auto image=reinforcementPodImage(unit->GetTechnoType());
+    if(!image || image->Frames<=0 || !DSurface::Temp) return 0;
+    auto at=R->Stack<Point2D>(0x18);
+    const int frame=std::clamp(int(unit->Locomotor->Drawing_Code()),0,int(image->Frames)-1);
+    DSurface::Temp->DrawSHP(FileSystem::UNITx_PAL,image,frame,&at,R->EBX<RectangleStruct*>(),
+        BlitterFlags::Centered,0,unit->GetZAdjustment(),ZGradient::Deg90,1000,0,nullptr,0,0,0);
+    return 0x5F4D03;
 }
 
 // Airborne pod members must land before the team starts issuing orders.
@@ -2024,6 +2097,6 @@ SYRINGE_HANDSHAKE(info) {
     if(!info || info->cbSize<sizeof(SyringeHandshakeInfo)) return E_INVALIDARG;
     if(info->exeCRC!=0x54CC0A13) return E_FAIL;
     if(info->Message && info->cchMessage>0)
-        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.46");
+        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.47");
     return S_OK;
 }

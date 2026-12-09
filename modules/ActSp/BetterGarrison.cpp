@@ -14,6 +14,8 @@
 #include <tuple>
 #include <vector>
 #include "ActSp.h"
+#include "GuardPoints.h"
+#include <MouseClass.h>
 #include "BetterGarrison.h"
 #include "HighPlatforms.h"
 
@@ -473,7 +475,15 @@ DEFINE_HOOK(0x447548,ActSp_GarrisonGroundAction,6) {
 
 // Choose the stationary pointer before the engine or Ares tests the building's own weapon range.
 DEFINE_HOOK(0x4AB34A,ActSp_GarrisonAttackPointer,8) {
-    if(R->Stack<Action>(0x10)!=Action::Attack) return 0;
+    const auto action=R->Stack<Action>(0x10);
+    if(action==Action::NoMove) {
+        auto cell=R->Stack<const CellStruct*>(0x24);
+        if(cell && GuardPoints::blockedSelection(*cell)) {
+            MouseClass::Instance.SetCursor(MouseCursorType::Cursor_4B,R->Stack<bool>(0x34));
+            return 0x4AB5C3;
+        }
+    }
+    if(action!=Action::Attack) return 0;
     const auto& selected=ObjectClass::CurrentObjects;
     if(!selected.Count) return 0;
     for(auto object:selected) if(!interactive(abstract_cast<BuildingClass*>(object))) return 0;

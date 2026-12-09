@@ -4,6 +4,7 @@
 #include <FootClass.h>
 #include <BulletClass.h>
 #include <WeaponTypeClass.h>
+#include <Unsorted.h>
 #include <climits>
 #include <unordered_map>
 
@@ -89,8 +90,8 @@ const Style* select(unsigned firer,WeaponTypeClass* weapon) {
     return &binding.style;
 }
 void forget(unsigned firer) { countdowns.erase(firer); }
-const Style* onShot(unsigned firer,BulletClass* bullet,const CoordStruct& muzzle,unsigned frame) {
-    const Style* style=bullet?select(firer,bullet->WeaponType):nullptr;
+const Style* onShot(unsigned firer,WeaponTypeClass* weapon,BulletClass* bullet,const CoordStruct& muzzle,unsigned frame) {
+    const Style* style=bullet?select(firer,weapon):nullptr;
     if(!style) return nullptr;
     CoordStruct end=bullet->TargetCoords;
     if(bullet->Type->Inviso && bullet->Type->FlakScatter) end=bullet->Location;
@@ -102,4 +103,16 @@ const Style* onShot(unsigned firer,BulletClass* bullet,const CoordStruct& muzzle
     launch(*style,muzzle,end,frame);
     return style;
 }
+}
+
+// Shrapnel launches outside TechnoClass::Fire. ESI still holds the child weapon,
+// including when the engine hasn't assigned BulletClass::WeaponType.
+DEFINE_HOOK_AGAIN(0x46AD2F, ArtSp_Shrapnel_Tracer, 5)
+DEFINE_HOOK(0x46A87B, ArtSp_Shrapnel_Tracer, 5) {
+    if(R->AL()) {
+        auto bullet=R->Stack<BulletClass*>(R->Origin()==0x46A87B?0x4C:0x44);
+        if(bullet->Owner) ArtSp::Tracers::onShot(bullet->Owner->UniqueID,R->ESI<WeaponTypeClass*>(),
+            bullet,R->Stack<CoordStruct>(0x78),Unsorted::CurrentFrame);
+    }
+    return 0;
 }

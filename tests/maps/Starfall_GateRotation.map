@@ -468,6 +468,8 @@ Level=0.000000
 [BuildingTypes]
 999=GAGATE_B
 998=SFGCALT
+997=SFGATE_C
+996=SFGATE_D
 
 [NASAM]
 Placement.RotateTurret=yes
@@ -506,7 +508,7 @@ Adjacent=8
 Owner=British,French,Germans,Americans,Alliance
 
 [GAGATE_A]
-Placement.Rotations=GAGATE_B
+Placement.Rotations=GAGATE_B,SFGATE_C,SFGATE_D
 TechLevel=1
 Prerequisite=GACNST
 BuildLimit=1
@@ -531,6 +533,16 @@ GateCloseDelay=.2
 Repairable=yes
 BaseNormal=no
 Owner=British,French,Germans,Americans,Alliance,Russians,Confederation,Africans,Arabs,YuriCountry
+
+[SFGATE_C]
+Image=GAGATE_A
+TechLevel=-1
+BuildCat=Combat
+
+[SFGATE_D]
+Image=GAGATE_B
+TechLevel=-1
+BuildCat=Combat
 
 [GAPILL]
 Prerequisite=GAGATE_A

@@ -1,4 +1,5 @@
 #include <BuildingClass.h>
+#include "PlacementExclusion.h"
 #include "../../src/BuildingResearch.h"
 #include <BulletClass.h>
 #include <BulletTypeClass.h>
@@ -896,7 +897,8 @@ DEFINE_HOOK(0x47CA33,ActSp_PlatformWaterFoundation,6) {
 
 DEFINE_HOOK(0x464AC0,ActSp_CheckPlatformPlacement,6) {
     const auto cell=R->Stack<const CellStruct*>(4);
-    if(cell && !allowed(R->ECX<BuildingTypeClass*>(),*cell)) {
+    auto type=R->ECX<BuildingTypeClass*>();
+    if(cell && (!allowed(type,*cell) || PlacementExclusion::blocked(type,R->Stack<HouseClass*>(8),*cell))) {
         R->EAX(0);
         return 0x464ACC;
     }
@@ -906,7 +908,8 @@ DEFINE_HOOK(0x464AC0,ActSp_CheckPlatformPlacement,6) {
 DEFINE_HOOK(0x4A8EB0,ActSp_CheckPlatformPreview,5) {
     auto type=abstract_cast<BuildingTypeClass*>(R->Stack<ObjectTypeClass*>(4));
     const auto cell=R->Stack<const CellStruct*>(0x10);
-    if(type && cell && *cell!=CellStruct::Empty && !allowed(type,*cell)) {
+    if(type && cell && *cell!=CellStruct::Empty && (!allowed(type,*cell) ||
+        PlacementExclusion::blocked(type,HouseClass::Array.GetItemOrDefault(R->Stack<int>(8)),*cell))) {
         R->EAX(0);
         return 0x4A9063;
     }

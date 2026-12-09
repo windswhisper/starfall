@@ -81,6 +81,12 @@ bool emerge(const Link& l,CoordStruct at) {
     if(placed) child->ForceMission(Mission::Guard);
     return placed;
 }
+void syncExperience(const Link& link) {
+    if(!link.shareExperience || !link.child->GetTechnoType()->Trainable) return;
+    if(link.child->Veterancy.Veterancy==link.parent->Veterancy.Veterancy) return;
+    link.child->Veterancy=link.parent->Veterancy;
+    link.child->MarkForRedraw();
+}
 bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullptr,TechnoTypeClass* type=nullptr) {
     if(!alive(parent) || !parent->Owner || !parent->IsOnMap || parent->InLimbo ||
        UnitMount::mounted(parent)) return false;
@@ -91,6 +97,7 @@ bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullp
     Link l;
     if(!placement(parent,a,l)) return false;
     l.parent=parent;l.parentId=parent->UniqueID;l.excluded=a.excludeParentPassives;l.transportFire=a.transportFire;
+    l.shareExperience=a.shareExperience;
     const auto at=position(l);
     if(!MapClass::Instance.TryGetCellAt(CellClass::Coord2Cell(at))) return false;
     FootClass* carrier=nullptr;
@@ -128,6 +135,7 @@ bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullp
     auto id=child->UniqueID;
     links.emplace(id,l); // Occupation hooks must already know the child during Unlimbo.
     if(emerge(l,at)) {
+        syncExperience(l);
         if(existing) {
             child->QueueUpToEnter=nullptr;child->FrozenStill=false;
             child->SetDestination(nullptr,true);child->SetTarget(nullptr);
@@ -235,13 +243,20 @@ void interruptAttack(FootClass* child) {
     child->QueuedMission=Mission::None;
     child->ForceMission(Mission::Sleep);
 }
+// Orders and virtual passenger fire must use the same carrier. A blocked
+// chain leaves the child hidden and has no controller until it opens again.
+TechnoClass* transportFor(TechnoClass* parent) {
+    auto carrier=parent->Transporter;
+    if(!carrier || !carrier->Transporter) return carrier;
+    return ActSp::NestedOpenTopped::enabled ? ActSp::NestedOpenTopped::outer(carrier,true) : nullptr;
+}
 enum class Command { Engage, Move, Stop, Release };
 void order(TechnoClass* source,AbstractClass* target,Command command=Command::Engage) {
     if(!source) return;
     bindLoaded();
     for(auto& [id,l]:links) {
         if(!l.parent) continue;
-        auto controller=l.parent->Transporter?l.parent->Transporter:l.parent;
+        auto controller=l.parent->Transporter?transportFor(l.parent):l.parent;
         if(source!=controller) continue;
         l.ordered=abstract_cast<TechnoClass*>(target);l.orderId=l.ordered?l.ordered->UniqueID:0;
         l.groundOrder=target && target->WhatAmI()==AbstractType::Cell?static_cast<CellClass*>(target)->MapCoords:CellStruct{-1,-1};
@@ -307,6 +322,7 @@ void finishFrame() {
     }
 }
 void update(Link& l) {
+    syncExperience(l);
     auto child=l.child;auto parent=l.parent;
     if(child->Owner!=parent->Owner) {
         child->SetOwningHouse(parent->Owner,false);
@@ -314,7 +330,7 @@ void update(Link& l) {
         l.clearOrder();
     }
     if(child->IsSelected) child->Deselect();
-    auto carrier=parent->Transporter;
+    auto carrier=transportFor(parent);
     const DWORD carrierId=carrier?carrier->UniqueID:0;
     if(l.carrierId!=carrierId) {
         l.carrierId=carrierId;l.clearOrder();child->SetTarget(nullptr);
@@ -323,7 +339,7 @@ void update(Link& l) {
     if(!justInterrupted) l.interruptedFrame=-1;
     const bool hold=justInterrupted;
     if(hold && child->Target) interruptAttack(child);
-    bool hidden=carrier || !parent->IsOnMap || parent->InLimbo || parent->CloakState!=CloakState::Uncloaked || parent->Disguised;
+    bool hidden=parent->Transporter || !parent->IsOnMap || parent->InLimbo || parent->CloakState!=CloakState::Uncloaked || parent->Disguised;
     if(hidden) {
         trackAir(l,false);
         if(!child->InLimbo) child->Limbo();

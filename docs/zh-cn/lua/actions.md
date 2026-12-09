@@ -23,4 +23,8 @@ Lua 可查询和注册单位、建筑、武器与弹头类型，详见 [Lua 规�
 
 `GrantPassive` 允许在 Lua 参数中使用 `TauntTarget` 单位句柄指定嘲讽目标；省略时使用施法者。`FireWeapon` 可选用 `Origin` 指定本次开火的起点，详见[武器开火脚本](weapon.md)。
 
+使用 `ctx:action("ShowMessage", {Text="补给已送达", ["Text.Allies"]="盟友已收到补给"})` 向自己和其他盟友分别显示左上角文本。敌方文本用 `["Text.Enemies"]`。
+
+例如 `ctx:action("PlayEVA", {EVA="EVA_InsufficientFunds", ["EVA.Audience"]="Self"})` 仅向自己播放语音。音效使用 `["Sound.Audience"]`。
+
 在被动脚本中调用 `ctx:action("SpawnUnit", ...)` 后，可以用 `ctx:action("Promote", {Target="Spawned", Levels=1})` 晋升这一批新单位。`SpawnUnit` 的返回值仍为布尔值。`ctx:schedule` 的回调另起一次执行，不继承这一批目标。

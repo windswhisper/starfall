@@ -195,15 +195,37 @@ DEFINE_HOOK(0x702E4E, SF_Kill, 6) {
 // The engine has ruled out allied kills. Supply the rank-adjusted victim value
 // to the shared entry of vanilla and Ares experience distribution.
 DEFINE_HOOK(0x702E79,SF_KillExperience,6) {
-    if(experienceState.empty() || R->EBP<int>()<=0) return 0;
+    if((experienceState.empty() && UnitMount::links.empty()) || R->EBP<int>()<=0) return 0;
     const auto killer=R->EDI<TechnoClass*>();
     const auto factor=experienceState.find(killer->UniqueID);
-    if(factor==experienceState.end()) return 0;
+    const auto link=UnitMount::links.find(killer->UniqueID);
+    const bool shared=link!=UnitMount::links.end() && link->second.shareExperience;
+    if(!shared && factor==experienceState.end()) return 0;
     const auto& rank=R->ESI<TechnoClass*>()->Veterancy;
     const int weight=rank.IsElite()?3:(rank.IsVeteran()?2:1);
     const auto points=static_cast<long long>(R->EBP<int>())*weight;
+    const double multiplier=factor==experienceState.end()?1.0:factor->second;
+    const int award=static_cast<int>(std::lround(std::min(static_cast<double>(INT_MAX),points*multiplier)));
+    if(shared) {
+        // Award before the native child Trainable check. Skip distribution only,
+        // keeping the original killer and unscaled value for the score path.
+        const auto& mount=link->second;
+        auto parent=mount.parent;
+        if(award>0 && alive(parent) && parent->Owner && parent->Owner==killer->Owner &&
+           parent->GetTechnoType()->Trainable && RulesClass::Instance->VeteranRatio>0) {
+            const int cost=parent->GetTechnoType()->GetActualCost(parent->Owner);
+            if(cost>0) {
+                // Match the engine rounding at rank boundaries.
+                reinterpret_cast<void(__thiscall*)(VeterancyStruct*,int,int)>(0x74FF50)(&parent->Veterancy,cost,award);
+                parent->MarkForRedraw();
+                Mount::syncExperience(mount);
+            }
+        }
+        R->EBP(static_cast<int>(points));
+        return 0x702FF5;
+    }
     unscaledKillScores[R->ESP()]=static_cast<int>(points);
-    R->EBP(static_cast<int>(std::lround(std::min(static_cast<double>(INT_MAX),points*factor->second))));
+    R->EBP(award);
     return 0x702E9D;
 }
 DEFINE_HOOK(0x702FF5,SF_RestoreKillScore,7) {
@@ -316,6 +338,7 @@ DEFINE_HOOK(0x6F3330,SF_SelectEnabledSlot,5) {
     R->EAX(other);return 0x6F3813;
 }
 DEFINE_HOOK(0x6FC0B0,SF_DisabledSlotCheck,8) {
+    if(Stasis::immune(R->Stack<AbstractClass*>(4))) {R->EAX(int(FireError::ILLEGAL));return 0x6FC876;}
     if(ActSp::Decoys::enabled() && R->Stack<int>(8)==1) {
         auto mount=R->ECX<TechnoClass*>()->GetWeapon(1);
         if(mount && ActSp::Decoys::isLauncher(mount->WeaponType)) {R->EAX(int(FireError::ILLEGAL));return 0x6FC876;}
@@ -355,7 +378,7 @@ DEFINE_HOOK(0x6FDD7D,SF_StartFiring,5) {
     pendingShotRearm.erase(key);
     int slot=R->Base<int>(12);
     if(ActSp::Decoys::isLauncher(R->EBX<WeaponTypeClass*>())) return 0x6FDE03;
-    if(ActSp::TurretArc::outside(u,R->Base<AbstractClass*>(8)) || ForceMove::locked(u) || actionLocked(u)) return 0x6FDE03;
+    if(Stasis::immune(R->Base<AbstractClass*>(8)) || ActSp::TurretArc::outside(u,R->Base<AbstractClass*>(8)) || ForceMove::locked(u) || actionLocked(u)) return 0x6FDE03;
     if(!UnitMount::links.empty()) {
         auto it=UnitMount::links.find(u->UniqueID);
         if(it!=UnitMount::links.end() && it->second.interruptedFrame==Unsorted::CurrentFrame)
@@ -477,7 +500,7 @@ DEFINE_HOOK(0x6FF031,SF_MultiShotLaunch,10) {
     auto bullet=R->EBX<BulletClass*>();
     applyRandomShot(R->EBP(),unit,bullet);
     auto origin=R->Stack<CoordStruct>(0x44);
-    auto tracer=ArtSp::Tracers::onShot(unit->UniqueID,bullet,origin,Unsorted::CurrentFrame);
+    auto tracer=ArtSp::Tracers::onShot(unit->UniqueID,bullet?bullet->WeaponType:nullptr,bullet,origin,Unsorted::CurrentFrame);
     ArtSp::ContinuousBeam::takeExtras(R->EBP());
     if(anyMultiShot && !applyingDamage && passiveDetonations.empty()) {
         const int slot=R->Base<int>(12);

@@ -1,5 +1,47 @@
 # 流火更新日志
 
+## 0.47（2026-12-10）
+
+- `[CombatDamage] Shrapnel.TargetAir=yes` 启用对空碎片搜索，默认关闭。命中空中单位时，对空型 `ShrapnelWeapon` 可按碎片武器射程弹射至附近其他空中目标，支持 Phobos B48 的武器目标筛选。
+- `ShrapnelWeapon` 子武器配置的 `Tracer` 现在会从分裂点向各自目标绘制。
+
+- 小队设置 `Starfall.DropPod=yes` 即可将步兵、载具和战机分舱投送。载具和战机在下降期间显示空降舱贴图。
+
+- 自定义拾取物支持用 `Action.Owner` 指定所属方。默认所属方和当前盟友可以拾取，设置 `Action.AllowAllies=no` 可仅限所属方拾取。其他玩家的单位可直接穿过。
+
+- 修复旋转建筑放置成功后按 Q 或 W 会再次拿起无效建造虚影的问题。
+
+- 新增科研结果 `ConvertBuilding`，可原地转换己方同占地建筑。
+- 地面守卫载具停靠时支持原版 `DockingOffsetN` 的半格及更小偏移，寻路和占位仍按格处理。
+- 守卫建筑出售时，飞行子机和地面守卫自毁。建筑易主时，现有守卫同步转属。
+- 新增建筑 `RallyPoint.Range`，限制工厂集结点和守卫警戒格的距离，选中时显示范围圈。守卫建筑支持原版集结虚线和 EVA 提示。
+
+- 多重射击按实际开火的武器和弹头筛选额外目标，支持友军治疗、维修和增益。持续光束同步保留符合条件的友军分支。
+
+- 科研结果 `Effect=UnlockTech` 的 `Technology` 支持逗号分隔的多个类型 ID，一次解锁多项生产许可。
+
+- 新增一次性结果 `Action=ShowMessage`，可分别向自己、其他盟友和敌人显示左上角文本。
+
+- 原版及 ActionSequence 超武可用 `Starfall.Message`、`Starfall.Message.Allies`、`Starfall.Message.Enemies` 分别设置发射方、其他盟友和敌方看到的发射提示。
+
+- soundmd.ini 和 evamd.ini 的资源段支持 `Audience=Self/Allies/All`。流火播放时可单独覆盖，部分原版播放入口按来源所属方筛选听众。
+
+- `Starfall.ini` 的被动与主动技能、科研项目、羁绊、拾取物、物流物品、单位指令和 Lua 脚本列表支持连续使用 `+=`，可与编号混用，无需开启 `StrictCase`。
+
+- 特殊行为新增 `[CombatDamage] OpenTopped.Nested=yes`，允许多层敞篷载具中的乘客自动索敌并开火，默认关闭。挂载子单位使用 `FollowTransport` 时也会跟随最外层载具开火并响应指令。
+
+- 新增 `PlayEVA` 和 `TriggerEVA`。音效与 EVA 支持 `.Audience=Self/Allies/All`，默认 All。拾取和跳跃起落音效也可分别设置听众。
+
+- ActSp 新增建筑排斥范围 `Placement.ExclusionRange`，支持指定建筑类型和所属方，玩家放置时用红灰斜纹标出禁建区，可用 `Placement.ExclusionSHP` 自定义贴图，AI 选址同样受限。
+
+- 凝滞建筑暂停供电、耗电、物流和科研点产出，仍满足科技前提。同一超武没有其他可用提供建筑时暂停充能。
+
+- 持续性被动新增 `Modifier.TimeStasis=yes`。凝滞期间单位暂停行动并呈半透明，默认免伤、不可选中和指定。可用 `Modifier.TimeStasis.Immune=no` 关闭这三项保护。
+
+- 科研项目可设 `Naval=yes`，排除纯陆地、水域不足和全部船厂被科技等级禁用的地图。默认关闭。
+
+- 挂载结果 `AttachUnit` 新增 `Action.ShareExperience=yes`。子单位的击杀经验归母体，可升级的子单位同步母体经验和等级。默认关闭。
+
 ## 0.46（2026-12-07）
 
 ### 升级须知

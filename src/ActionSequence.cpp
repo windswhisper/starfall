@@ -6,8 +6,32 @@
 #include <HouseClass.h>
 #include <MapClass.h>
 #include <SuperClass.h>
+#include <MessageListClass.h>
+#include <StringTable.h>
 #include <Unsorted.h>
 #include <WarheadTypeClass.h>
+
+bool PassiveRules::PlayerMessage::decode(const string& raw,std::wstring& value) {
+    if(!_strnicmp(raw.c_str(),"csf:",4)) {
+        auto label=ConfigText::trim(raw.substr(4));
+        if(label.empty() || label.size()>31) return false;
+        if(auto resolved=StringTable::LoadString(label.c_str())) value=resolved;
+    } else value=ConfigText::displayText(raw);
+    // Leave room for the native message terminator.
+    if(value.size()>160) {
+        value.resize(160);
+        if(IS_HIGH_SURROGATE(value.back())) value.pop_back();
+    }
+    return true;
+}
+
+void PassiveRules::PlayerMessage::show(HouseClass* owner) const {
+    HouseClass* viewer=HouseClass::CurrentPlayer;
+    if(!owner || !viewer || viewer->IsObserver()) return;
+    auto& line=viewer==owner?self:owner->IsAlliedWith(viewer)?allies:enemies;
+    if(!line.empty()) MessageListClass::Instance.PrintMessage(line.c_str(),
+        RulesClass::Instance->MessageDelay,owner->ColorSchemeIndex,true);
+}
 
 namespace ActionSequence {
 using namespace PassiveRules;
@@ -25,11 +49,12 @@ std::map<DWORD,Cast> casts;
 DWORD lastCast=0;
 
 #include "../modules/ActSp/SequenceTargeting.inc"
+#include "../modules/ActSp/SuperMessages.inc"
 
 bool fieldName(const string& key) {
     // The saved map overlay also retains custom unit labels and warhead house flags.
-    return key=="starfall.detonatescript" || key=="starfall.detonatefunction" ||
-        key=="starfall.firescript" || key=="starfall.firefunction" || key=="affectsowner" || key=="affectsenemies" || key=="affectsneutral" ||
+    return SuperMessages::field(key) || key=="starfall.detonatescript" || key=="starfall.detonatefunction" ||
+        key=="starfall.firescript" || key=="starfall.firefunction" || key=="cantargethouses" || key=="affectsowner" || key=="affectsenemies" || key=="affectsneutral" ||
         key=="tipslabel" || key=="starfall.actions" || key=="starfall.target" || key=="action" || key=="script" || key=="function" ||
         key.starts_with("action.") || key.starts_with("script.param.") || Targeting::field(key);
 }
@@ -70,7 +95,7 @@ ScriptFields fields(const Sections& rules,const string& id) {
         for(const auto& [key,value]:found->second) storeField(values,key,value);
     return values;
 }
-bool houseAction(const string& name) {return name=="changeplayervariable" || name=="setplayervariable" || name=="changeresearchcounter" || name=="givecredits" || name=="giveresearchpoints" || name=="grantrandomresearch" || name=="grantfreeresearch" || name=="grantresearch" || name=="grantproductionlicense";}
+bool houseAction(const string& name) {return name=="showmessage" || name=="changeplayervariable" || name=="setplayervariable" || name=="changeresearchcounter" || name=="givecredits" || name=="giveresearchpoints" || name=="grantrandomresearch" || name=="grantfreeresearch" || name=="grantresearch" || name=="grantproductionlicense";}
 // Translate the SW's point and house to the location/owner paths in the
 // existing action executor. A unit action in Lua must carry a real unit handle.
 bool prepare(ScriptFields& f,bool selected) {
@@ -104,6 +129,7 @@ bool bindWarheadScript(WarheadTypeClass* wh,const ScriptFields& cfg) {
     return true;
 }
 void load() {
+    SuperMessages::messages.clear();
     Targeting::byType.clear();
     warheadScripts.clear();
     definitions.clear();
@@ -112,10 +138,12 @@ void load() {
     collect(CCINIClass::INI_Rules,rules);
     for(auto wh:WarheadTypeClass::Array) if(wh) bindWarheadScript(wh,fields(rules,lower(wh->ID)));
     for(auto sw:SuperWeaponTypeClass::Array) {
-        if(!sw || sw->Type!=type) continue;
+        if(!sw) continue;
         auto id=lower(sw->ID);
-        auto& steps=definitions[id];
         auto settings=fields(rules,id);
+        SuperMessages::configure(sw,settings);
+        if(sw->Type!=type) continue;
+        auto& steps=definitions[id];
         if(!Targeting::configure(sw->ID,settings)) continue;
         const auto& raw=settings["starfall.actions"];
         vector<string> list;
@@ -176,7 +204,7 @@ void retire(DWORD id) {
     for(const auto& [order,task]:timers.queue) if(task.owner==id) return;
     timers.forget(id);casts.erase(id);
 }
-void reset() {Targeting::byType.clear();warheadScripts.clear();definitions.clear();mapScripts.clear();mapFields.clear();casts.clear();lastCast=0;timers={};}
+void reset() {SuperMessages::messages.clear();Targeting::byType.clear();warheadScripts.clear();definitions.clear();mapScripts.clear();mapFields.clear();casts.clear();lastCast=0;timers={};}
 
 static bool fireSequence(SuperClass* sw,CellStruct point) {
     if(!sw->Owner || sw->Owner->Defeated || !ActiveSkills::playable(point)) return false;
@@ -186,6 +214,7 @@ static bool fireSequence(SuperClass* sw,CellStruct point) {
     if(steps==definitions.end() || steps->second.empty() || lastCast==UINT32_MAX) return false;
     auto id=++lastCast;
     auto& cast=casts.emplace(id,Cast{sw->Type->ID,sw->Owner->ArrayIndex,point}).first->second;
+    SuperMessages::show(sw);
     executeSteps(id,cast,steps->second);
     retire(id);
     return true;
@@ -264,7 +293,10 @@ DEFINE_HOOK(0x6CBAF9,SF_ActionSequenceClick,8) {
 // Direct engine launches (e.g. scripted launches) bypass ClickFire.
 DEFINE_HOOK(0x6CC390,SF_ActionSequenceLaunch,6) {
     auto sw=R->ECX<SuperClass*>();
-    if(sw->Type->Type!=ActionSequence::type) return 0;
+    if(sw->Type->Type!=ActionSequence::type) {
+        ActionSequence::SuperMessages::show(sw);
+        return 0;
+    }
     if(auto point=R->Stack<CellStruct*>(4)) ActionSequence::fireSequence(sw,*point);
     return 0x6CC482;
 }

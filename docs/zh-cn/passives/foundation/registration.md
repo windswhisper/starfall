@@ -12,7 +12,7 @@
 ```ini
 [Starfall.PassiveTypes]
 0=(被动 ID)
-; 注册对应的被动配置节。合并时使用未占用的非负整数编号。
+; Starfall.ini 中可连续写 +=被动ID，也可与数字编号混用。
 
 [被动 ID]
 Trigger=(触发时机)

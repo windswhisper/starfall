@@ -99,6 +99,12 @@ Icon=(text or ID)
 ; PNG or engine-loadable PCX path.
 ; Default: built-in fallback
 
+Naval=(yes or no)
+; Default: no. When enabled, the playable area must have enough water for the footprint
+; of a BuildNavalYard entry whose TechLevel is between 0 and the rules tech level.
+; Ownership, prerequisites and temporary obstructions are ignored. With an empty
+; yard list, one playable water cell is sufficient. Country and tech matches cannot bypass this filter.
+
 Countries=(list)
 ; Country IDs or *; comma-separated.
 ; Default: unrestricted when both filters are omitted
@@ -323,9 +329,10 @@ SuperWeapon=NukeSpecial
 Effect=UnlockTech
 ; Grants permission to produce an existing unit or building type.
 
-Technology=(registered type ID)
-; Selects the unit or building to unlock.
-; Required
+Technology=SNIPE,CLEG
+; Required. Supply one or more comma-separated unit or building IDs.
+; Duplicate IDs are ignored. An unregistered ID invalidates the entire effect.
+; If some licenses are already held, the project can still unlock the remaining types.
 ```
 
 #### GrantFreeResearch
@@ -409,6 +416,17 @@ FromType=(vehicle type ID)
 ToType=(vehicle type ID)
 ; Destination vehicle type.
 ; Required
+```
+
+#### ConvertBuilding
+
+Converts eligible buildings owned by the acquiring player at the time of acquisition. The source and destination must have matching foundations and bibs. A project with this single effect requires an eligible building. Construction, selling, active production, occupants and installed upgrades can prevent conversion.
+
+```ini
+[RetrofitBarracks]
+Effect=ConvertBuilding
+FromType=NAHAND
+ToType=GAPOWR
 ```
 
 #### Research targeting for variants

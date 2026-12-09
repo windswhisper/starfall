@@ -159,6 +159,13 @@ DEFINE_HOOK(0x4494DC,ActSp_EntityWallSellWithoutBuildup,6) {
     return !building->HasBuildUp && noSellRefund(building) ? 0x4494E6 : 0;
 }
 
+// BuildingClass::Sell checks HasBuildUp again when executing the command.
+// Retain normal sell controls and mission handling for walls without buildup art.
+DEFINE_HOOK(0x447113,ActSp_EntityWallExecuteSale,6) {
+    auto building=R->ESI<BuildingClass*>();
+    return !building->HasBuildUp && !building->Type->Unsellable && noSellRefund(building) ? 0x447121 : 0;
+}
+
 // BuildingClass::Mi_Selling, after GetRefund and before HouseClass::GiveMoney.
 // Soylent=0 falls back to Cost. Override only the sale of an opted-in wall.
 DEFINE_HOOK(0x44A21B,ActSp_EntityWallSellRefund,6) {

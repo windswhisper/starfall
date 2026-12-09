@@ -76,6 +76,8 @@ The first actual shot at the firer's locked unit or building establishes the bea
 
 ## Weapon tracers
 
+To draw a tracer for each shrapnel fragment, set `Tracer` on the child weapon named by `ShrapnelWeapon`. Each fragment starts at the impact point and aims at its own target. `Tracer.Every` counts launched fragments. This also works with native ground shrapnel when air targeting is disabled.
+
 ArtSp is included in `Starfall.dll`. A tracer draws a short, moving streak between the muzzle and the point aimed at when a weapon fires. Set the weapon and firing interval in `rulesmd.ini`. Define the visual style in `artmd.ini`. Several weapons can reference the same section directly.
 
 For a golden tracer on the first, fourth and seventh M60 rounds, add this to `rulesmd.ini`.

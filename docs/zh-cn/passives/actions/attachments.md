@@ -35,7 +35,13 @@ Action.FLH=(前,左,高整数偏移)
 
 Action.TransportFire=(FollowTransport 或 Disabled)
 ; 母体在开放式运输工具中时是否允许挂载单位开火。
+; 启用 OpenTopped.Nested 后，FollowTransport 跟随最外层敞篷载具索敌、开火及接收指令。
 ; 默认值：FollowTransport。
+
+Action.ShareExperience=(布尔值)
+; yes 时子单位的击杀经验只计入母体，可升级的子单位同步母体的经验和等级。
+; Trainable=no 的子单位仍可贡献经验，自身不晋升。解除挂载后各自独立。
+; 默认值：no。
 
 Action.ExcludeParentPassives=(被动 ID 列表)
 ; 指定不从母体继承的普通状态被动；默认值：空。

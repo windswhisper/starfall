@@ -25,6 +25,10 @@ void readMap(CCINIClass* ini) {
         }
     };
     collect(TechnoTypeClass::Array);collect(WeaponTypeClass::Array);collect(WarheadTypeClass::Array);
+    auto combat=sectionFields(ini,"CombatDamage");
+    for(const char* key:{"OpenTopped.Nested","Shrapnel.TargetAir"})
+        if(auto field=combat.find(key);field!=combat.end())
+            mapOverrides["combatdamage"].insert(*field);
     auto visual=sectionFields(ini,"AudioVisual");
     for(const char* key:{"Cloak.Visible","Cloak.Opacity"}) {
         if(auto field=visual.find(key);field!=visual.end())
@@ -35,7 +39,7 @@ void readMap(CCINIClass* ini) {
     if(ini) for(auto section=ini->Sections.First();section && section->IsValid();section=section->Next()) {
         if(section->Name && !mapOverrides.contains(lower(section->Name)) &&
            (ini->ReadBool(section->Name,"Decoy",false) || ini->Exists(section->Name,"TechnoType.CountsAs") ||
-            ini->Exists(section->Name,"Placement.Rotations") || ini->Exists(section->Name,"Placement.RotateTurret")))
+            ini->Exists(section->Name,"RallyPoint.Range") || ini->Exists(section->Name,"Placement.ExclusionRange") || ini->Exists(section->Name,"Placement.Rotations") || ini->Exists(section->Name,"Placement.RotateTurret")))
             mapOverrides.emplace(lower(section->Name),sectionFields(ini,section->Name));
     }
 }
@@ -75,6 +79,11 @@ std::optional<string> iniField(TechnoTypeClass* type,const char* key) {
 
 void bindPlacementRules() {
     PlacementRotations::clear();
+    PlacementExclusion::clear();
+    for(auto type:BuildingTypeClass::Array) if(auto range=iniField(type,"Placement.ExclusionRange"))
+        PlacementExclusion::configure(type,*range,iniField(type,"Placement.ExclusionTypes").value_or(""),
+            iniField(type,"Placement.ExclusionHouses").value_or("All"),
+            iniField(type,"Placement.ExclusionSHP").value_or(""));
     for(auto type:TechnoTypeClass::Array) {
         if(auto raw=iniField(type,"TechnoType.CountsAs")) {
             auto parent=TechnoTypeClass::Find(trim(*raw).c_str());
@@ -116,7 +125,20 @@ void bindFixedWing(UnitTypeClass* type) {
         else configLog(string("[")+type->ID+"] invalid Jumpjet.FixedWing (requires Jumpjet vehicle and yes/no)");
     }
 }
-void bindCloakRules() {
+void bindGlobalRules() {
+    GuardPoints::clearRanges();
+    for(auto type:BuildingTypeClass::Array) if(auto range=iniField(type,"RallyPoint.Range"))
+        GuardPoints::configureRange(type,*range);
+    auto combatFlag=[](const char* key) {
+        auto value=PassiveRules::read("CombatDamage",key,"no");
+        if(auto section=mapOverrides.find("combatdamage");section!=mapOverrides.end())
+            if(auto it=section->second.find(key);it!=section->second.end()) value=lower(it->second);
+        if(value=="yes" || value=="true" || value=="1") return true;
+        if(value!="no" && value!="false" && value!="0") PassiveRules::invalidField("CombatDamage",key);
+        return false;
+    };
+    ActSp::NestedOpenTopped::enabled=combatFlag("OpenTopped.Nested");
+    ActSp::AirShrapnel::enabled=combatFlag("Shrapnel.TargetAir");
     auto field=[](const char* key) {
         if(auto section=mapOverrides.find("audiovisual");section!=mapOverrides.end())
             if(auto it=section->second.find(key);it!=section->second.end()) return it->second;
@@ -270,6 +292,8 @@ Type* derive(Type* base,Fields overrides) {
     if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::InfantryType)
         ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
     if constexpr(Type::AbsID==AbstractType::UnitType) {bindTurretModel(type);bindFixedWing(type);}
+    if constexpr(Type::AbsID==AbstractType::BuildingType)
+        if(auto range=iniField(type,"RallyPoint.Range")) GuardPoints::configureRange(type,*range);
     if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::BuildingType) bindTurretArc(type);
     byRecipe.emplace(std::move(key),type);
     bindings.erase(id);mountedBindings.erase(id);

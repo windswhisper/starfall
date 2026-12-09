@@ -6,6 +6,10 @@
 
 namespace {
 DWORD grizzlyId=0,grizzlyTargetId=0;
+int rallyVoices=0;
+float rallyRadius=-1;
+BuildingClass* tracedPost=nullptr;
+AbstractClass* lineTarget=nullptr;
 bool grizzlyShot=false;
 void check(bool value,const char* label) {
     std::ofstream("actsp.log",std::ios::app)<<(value?"PASS ":"FAIL ")<<label<<"\n";
@@ -38,6 +42,7 @@ BuildingClass* placeBuilding(const char* id,CellStruct at,HouseClass* house) {
 #include "GroundCheck.inc"
 #include "InfantryGuardCheck.inc"
 #include "GarrisonCheck.inc"
+#include "GuardLifecycleCheck.inc"
 void captureOutpost(CoordStruct center) {
     auto surface=DSurface::Composite;
     auto [p,visible]=TacticalClass::Instance->CoordsToClient(center);
@@ -59,6 +64,19 @@ void captureOutpost(CoordStruct center) {
     }
     surface->Unlock();
 }
+}
+DEFINE_HOOK(0x75270A,ActSp_TestRallyVoice,6) {
+    auto name=R->EDI<const char*>();
+    if(name && !_stricmp(name,"EVA_NewRallyPointEstablished")) ++rallyVoices;
+    return 0;
+}
+DEFINE_HOOK(0x456980,ActSp_TestRallyRadius,6) {
+    if(tracedPost) rallyRadius=R->Stack<float>(0x14);
+    return 0;
+}
+DEFINE_HOOK(0x6DAB2A,ActSp_TestRallyLine,6) {
+    if(tracedPost && R->EDI<BuildingClass*>()==tracedPost) lineTarget=R->ECX<AbstractClass*>();
+    return 0;
 }
 DEFINE_HOOK(0x6FF672,ActSp_TestGrizzlyCannon,10) {
     auto firer=R->ESI<TechnoClass*>();
@@ -97,9 +115,13 @@ DEFINE_HOOK(0x55B4EB,ActSp_TestFlight,5) {
         check(factory && factory->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{65,79})->GetCoords(),DirType::North),
               "placed guard factory");
     }
-    static int excavatorStart=-1;
+    static int excavatorStart=-1, saleStart=-1;
+    if(saleStart>=0) {
+        if(GuardLifecycleCheck::tick(f-saleStart,house)) TerminateProcess(GetCurrentProcess(),0);
+        return 0;
+    }
     if(excavatorStart>=0) {
-        if(ExcavatorCheck::tick(f-excavatorStart,house)) TerminateProcess(GetCurrentProcess(),0);
+        if(ExcavatorCheck::tick(f-excavatorStart,house)) saleStart=f;
         return 0;
     }
     GroundCheck::tick(f,load,house);
@@ -145,10 +167,32 @@ DEFINE_HOOK(0x55B4EB,ActSp_TestFlight,5) {
     if(child && child->GetHeight()>0 && dest(child)==CellStruct{84,71}) fixed=true;
     if(f==50 && !load) {
         check(a->SpawnManager->CountDockedSpawns()==1 && b->SpawnManager->CountDockedSpawns()==1,"unset outposts await orders");
+        rallyVoices=0;
         rally(a,{70,74});
+        check(rallyVoices==1,"guard rally plays native EVA once");
         rally(b,{75,83});
         check(factory && factory->IsUnitFactory(),"native factory rally available");
         rally(factory,{67,77});
+        CellStruct edge{76,80},outside{77,80},distantPoint{89,85};
+        check(GuardPoints::inRange(a,edge) && !GuardPoints::inRange(a,outside),"rally inclusive 3-4-5 boundary");
+        for(auto building:{a,factory}) {
+            check(building->MouseOverCell(&distantPoint)==Action::NoMove,"out-of-range rally cursor action");
+            MapClass::UnselectAll();
+            check(building->Select(),"select limited building");
+            auto& mouse=MouseClass::Instance;
+            mouse.ConvertAction(distantPoint,false,nullptr,Action::NoMove,false);
+            check(mouse.MouseCursorIndex==MouseCursorType::Cursor_4B,"native forbidden rally pointer");
+            tracedPost=building;rallyRadius=-1;
+            GuardPoints::drawRanges();
+            check(rallyRadius==(building==a?5.f:6.f),"selected building draws native radius");
+            tracedPost=nullptr;building->Deselect();
+            auto voices=rallyVoices;
+            auto before=EventClass::OutList.Count;
+            building->CellClickedAction(Action::Move,&distantPoint,&distantPoint,false);
+            check(EventClass::OutList.Count==before && voices==rallyVoices,"invalid click does not queue a rally");
+            EventClass order(house->ArrayIndex,EventType::Archive,TargetClass(building),TargetClass(distantPoint));
+            check(EventClass::OutList.Add(order),"submitted out-of-range archive");
+        }
     }
     if(f==100 && !load) {
         check(a->ArchiveTarget==MapClass::Instance.GetCellAt(CellStruct{70,74}) &&
@@ -163,8 +207,18 @@ DEFINE_HOOK(0x55B4EB,ActSp_TestFlight,5) {
         check(guards(a,{70,74}) && guards(b,{71,82}),"distinct rally and Lua stations retained");
         check(guards(guard,{85,71}),"Lua moved mobile carrier station");
         auto factoryRally=factory->ArchiveTarget;
+        auto distantPoint=CellStruct{89,85};
+        check(a->ArchiveTarget==MapClass::Instance.GetCellAt(CellStruct{70,74}) &&
+            factoryRally && factoryRally!=MapClass::Instance.GetCellAt(distantPoint) &&
+            factory->MouseOverCell(&distantPoint)==Action::NoMove && !GuardPoints::set(b,distantPoint),"rally limit preserves factory and guard points");
         check(factoryRally && factoryRally->WhatAmI()==AbstractType::Cell &&
               guards(factory,static_cast<CellClass*>(factoryRally)->MapCoords),"factory drones follow production rally");
+        MapClass::UnselectAll();
+        check(b->Select(),"select guard for line");
+        tracedPost=b;lineTarget=nullptr;
+        reinterpret_cast<void(__thiscall*)(TacticalClass*,int)>(0x6DA9D0)(TacticalClass::Instance,0);
+        check(lineTarget==MapClass::Instance.GetCellAt(CellStruct{71,82}),"native guard line follows Lua rally");
+        tracedPost=nullptr;b->Deselect();
         rally(b,{75,82});
     }
     auto loc=escort->GetMapCoords();

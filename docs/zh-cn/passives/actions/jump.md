@@ -33,6 +33,9 @@ Action.Jump.TakeoffSound=(音效 ID 或 WAV 路径)
 ; 成功起跳时播放的音效；WAV 路径使用 wav: 前缀。
 ; 默认值：不播放。
 
+Action.Jump.TakeoffSound.Audience=(听众)
+; Self 跳跃单位所属方，Allies 所属方和盟友，All 所有玩家。未填写时沿用资源段的 Audience，缺省为 All。
+
 Action.Jump.LandAnim=(动画 ID)
 ; 落地时播放的已注册动画。
 ; 默认值：不播放。
@@ -40,6 +43,9 @@ Action.Jump.LandAnim=(动画 ID)
 Action.Jump.LandSound=(音效 ID 或 WAV 路径)
 ; 落地时播放的音效；WAV 路径使用 wav: 前缀。
 ; 默认值：不播放。
+
+Action.Jump.LandSound.Audience=(听众)
+; Self 跳跃单位所属方，Allies 所属方和盟友，All 所有玩家。未填写时沿用资源段的 Audience，缺省为 All。
 ```
 载具跳跃落地时会发动单位原生的碾压能力，可以摧毁目标点的步兵或载具，若目标格被占据又无法碾压时会改为寻找附近空地着陆。
 

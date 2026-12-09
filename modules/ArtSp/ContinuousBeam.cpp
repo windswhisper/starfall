@@ -222,9 +222,8 @@ void tick() {
         updateRay(lock.primary,firer,lock.weapon,muzzle);
         std::erase_if(lock.extras,[&](Ray& ray){
             auto extra=ray.target;
-            if(!onMap(extra) || !extra->Owner || !firer->Owner || firer->Owner==extra->Owner ||
-               firer->Owner->IsAlliedWith(extra->Owner) || extra->Owner->IsNeutral() ||
-               (extra->Disguised && !extra->IsClearlyVisibleTo(firer->Owner)) ||
+            if(!onMap(extra) || !eligibleExtra(firer,lock.weapon,extra) ||
+               (extra->Disguised && !firer->Owner->IsAlliedWith(extra->Owner) && !extra->IsClearlyVisibleTo(firer->Owner)) ||
                !detects(extra,firer->Owner) || !firer->IsCloseEnough(extra,lock.slot)) return true;
             updateRay(ray,firer,lock.weapon,muzzle);
             return false;

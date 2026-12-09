@@ -3,6 +3,9 @@
 #include <HouseClass.h>
 #include <MapClass.h>
 #include <TargetClass.h>
+#include <SpawnManagerClass.h>
+#include <RulesClass.h>
+#include "../../src/UnitHealth.h"
 #include <Unsorted.h>
 #include "ActSp.h"
 #include "GroundGuards.h"
@@ -100,7 +103,7 @@ bool syncOwner(BuildingClass* post,Slot& slot,FootClass* child) {
 }
 void update(BuildingClass* post,const Config& config,DWORD frame) {
     if(!post->IsAlive || post->Health<=0 || !post->Owner || post->Owner->Defeated) return;
-    auto point=GuardPoints::station(post->UniqueID,config.initialPoint);
+    auto point=GuardPoints::station(post,config.initialPoint);
     const bool docks=config.useBuildingDocks && GroundDocks::berthCount(post)>0;
     auto& map=MapClass::Instance;
     auto station=point.X>=0 && point.Y>=0 && map.IsWithinUsableArea(point,false)?map.TryGetCellAt(point):nullptr;
@@ -141,7 +144,58 @@ void update(BuildingClass* post,const Config& config,DWORD frame) {
 }
 }
 
+namespace {
+bool boundAircraft(BuildingClass* post,SpawnControl* node) {
+    return node && !node->IsSpawnMissile && UnitHealth::alive(node->Unit) &&
+           node->Unit->SpawnOwner==post && !node->Unit->IsCrashing;
+}
+
+void destroyGuard(BuildingClass* post,FootClass* child) {
+    BuildingDocks::release(post,child);
+    if(child->InLimbo || !child->IsOnMap) {
+        child->UnInit();
+        return;
+    }
+    int damage=UnitHealth::read(child).current;
+    child->ReceiveDamage(&damage,0,RulesClass::Instance->C4Warhead,nullptr,true,false,nullptr);
+}
+}
+
+// Confirmed sale only. Generic building removal still releases ground guards.
+DEFINE_HOOK(0x44A1E8,ActSp_GuardPostSold,5) {
+    auto post=R->EBP<BuildingClass*>();
+    auto slot=slots.extract(post->UniqueID);
+    if(!slot.empty()) {
+        auto unit=findChild(slot.mapped().child);
+        if(unit && unit->Owner==post->Owner) destroyGuard(post,unit);
+    } else if(GuardPoints::airGuard(post)) {
+        auto manager=post->SpawnManager;
+        manager->ResetTarget();
+        for(auto node:manager->SpawnedNodes) {
+            if(!boundAircraft(post,node)) continue;
+            auto child=node->Unit;
+            node->Unit=nullptr;
+            node->Status=SpawnNodeStatus::Dead;
+            child->SpawnOwner=nullptr;
+            destroyGuard(post,child);
+        }
+    }
+    return 0;
+}
+
 void ownerChanged(BuildingClass* post) {
+    if(post->Owner && GuardPoints::airGuard(post)) {
+        auto manager=post->SpawnManager;
+        manager->ResetTarget();
+        for(auto node:manager->SpawnedNodes) {
+            if(!boundAircraft(post,node)) continue;
+            auto child=node->Unit;
+            if(child->Owner!=post->Owner) child->SetOwningHouse(post->Owner,false);
+            child->SetTarget(nullptr);
+            if(node->Status==SpawnNodeStatus::Attacking) node->Status=SpawnNodeStatus::Preparing;
+        }
+        return;
+    }
     auto it=slots.find(post->UniqueID);
     if(it!=slots.end() && post->Owner) syncOwner(post,it->second,findChild(it->second.child));
 }

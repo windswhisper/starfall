@@ -213,6 +213,29 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
                   !tank->InOpenToppedTransport,"first boarded tank becomes the same live mounted unit");
             check(!UnitMount::mounted(spare) && fort->Passengers.NumPassengers==1 && fort->Passengers.FirstPassenger==spare &&
                   spare->Transporter==fort,"full slot keeps the second tank aboard");
+            auto victim=static_cast<UnitClass*>(UnitTypeClass::Find("MTNK")->CreateObject(HouseClass::FindByPlayerAt(HouseClass::PlayerAtB)));
+            check(victim && UnitMount::links.at(tank->UniqueID).shareExperience,"shared attachment parsed");
+            auto score=owner->PointTotal;
+            victim->RegisterDestruction(fort);
+            auto points=owner->PointTotal-score;
+            float gain=fort->Veterancy.Veterancy;
+            check(gain>0 && points>0,"parent baseline");
+            fort->Veterancy.Reset();score=owner->PointTotal;
+            victim->RegisterDestruction(tank);
+            std::ofstream("mount.log",std::ios::app)<<"expected "<<gain<<" score "<<points<<" parent "<<fort->Veterancy.Veterancy
+                <<" child "<<tank->Veterancy.Veterancy<<" score "<<owner->PointTotal-score<<" cost "<<fort->GetTechnoType()->GetActualCost(owner)<<"\n";
+            check(fort->Veterancy.Veterancy==gain && tank->Veterancy.Veterancy==gain &&
+                owner->PointTotal-score==points,"shared kill awards parent once and preserves score");
+            auto type=tank->GetTechnoType();
+            const bool trained=type->Trainable;
+            type->Trainable=false;
+            fort->Veterancy.Reset();tank->Veterancy.Reset();
+            victim->RegisterDestruction(tank);Mount::tick();
+            check(fort->Veterancy.Veterancy==gain && tank->Veterancy.Veterancy==0,"untrainable child transfers experience");
+            type->Trainable=trained;
+            fort->Veterancy.SetElite();Mount::tick();
+            check(tank->Veterancy.IsElite(),"mounted child follows parent elite");
+            victim->UnInit();
             capture("onkill",fort,spare,fort,spare,0);dispatch();
             check(!UnitMount::mounted(tank) && tank->IsOnMap && !tank->InLimbo && tank->Health==100 &&
                   tank->GetMapCoords()!=fort->GetMapCoords() && !tank->Transporter,"detach releases the original tank beside its carrier");
@@ -232,7 +255,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         auto second=std::next(links.begin())->second.child;
         check(consumeTarget(second),"child removed independently");
         auto named=a;named.mountSlot.clear();named.mountNode="right";
+        named.shareExperience=true;
         check(Mount::create(parent,named),"vacated named slot reused");
+        auto shared=links.rbegin()->second.child;
+        parent->Veterancy.SetElite();Mount::tick();
+        check(!l.shareExperience && child->Veterancy.IsRookie() && shared->Veterancy.IsElite(),"independent and shared slots coexist");
+        parent->Veterancy.Reset();Mount::tick();
         check(!Mount::create(parent,a),"named install reserves automatic slot");
         Mount::order(parent,dummy);Mount::tick();
         check(child->Target==dummy,"child follows explicit parent attack");
@@ -314,6 +342,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         Mount::bindLoaded();auto& links=UnitMount::links;
         check(links.size()==8 && links.begin()->second.parent && links.begin()->second.child,"restored slots and references");
         auto& l=links.begin()->second;
+        check(!l.shareExperience && std::next(links.begin())->second.shareExperience,"sharing flags survive load");
         auto p=static_cast<FootClass*>(l.parent);
         auto carrier=p->Transporter;
         check(carrier && carrier->Passengers.NumPassengers==1 && l.child->InLimbo &&

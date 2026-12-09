@@ -27,7 +27,7 @@ inline bool matchesTarget(const std::vector<std::string>& targets,std::string_vi
 }
 constexpr int choices=3;
 inline constexpr const char* legacyIds[]={"sf_repair","sf_drain","sf_riposte"};
-enum class Effect { Passive, Credits, Technology, ConvertInfantry, ConvertVehicle, TypeCost, CategoryCost, ReplaceProduction, RandomResearch, FreeResearch, SuperWeapon, BuildLimit, ExecuteActions, Invalid };
+enum class Effect { Passive, Credits, Technology, ConvertInfantry, ConvertVehicle, TypeCost, CategoryCost, ReplaceProduction, RandomResearch, FreeResearch, SuperWeapon, BuildLimit, ExecuteActions, ConvertBuilding, Invalid };
 enum class Rarity { Common, Rare, Epic, Insane, Invalid };
 enum class CostCategory { Building, Defense, Infantry, Vehicle, Invalid };
 inline constexpr const wchar_t* categoryName(CostCategory category) {
@@ -52,7 +52,8 @@ struct ProjectReward {
 struct EffectSpec {
     Effect effect=Effect::Invalid;
     std::vector<std::string> passives;
-    std::string technology,from,to;
+    std::vector<std::string> technologies;
+    std::string from,to;
     std::vector<std::string> types;
     int credits=0;
     CostChange cost;
@@ -83,7 +84,8 @@ struct Option {
     bool validChain=false;
     Effect effect=Effect::Passive;
     int credits=0;
-    std::string technology, from, to;
+    std::vector<std::string> technologies;
+    std::string from,to;
     std::vector<EffectSpec> effects;
     bool effectList=false;
     Rarity rarity=Rarity::Common;
@@ -103,6 +105,7 @@ struct Option {
     int maxTargets=0;
     std::map<std::string,int> initialCounters;
     bool excludeSpawned=true;
+    bool naval=false;
 };
 struct BondTier {
     std::string id;

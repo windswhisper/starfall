@@ -12,7 +12,7 @@ struct Link {
     FootClass* child=nullptr;
     std::string slot;
     CoordStruct offset{};
-    bool turret=false, transportFire=true;
+    bool turret=false, transportFire=true,shareExperience=false;
     std::vector<std::string> excluded;
     int trackerIndex=-1;
     DWORD carrierId=0,orderId=0;

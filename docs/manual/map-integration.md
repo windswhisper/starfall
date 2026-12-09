@@ -48,9 +48,9 @@ These are three separate example trigger records, not a complete map. See [the r
 
 ### Drop pod reinforcements
 
-Set `Starfall.DropPod=yes` and `Droppod=no` on a team defined in the map's `[TeamTypes]` list. Reinforcement (`7`) uses the team's `Waypoint`. Reinforcement at Waypoint (`80`) uses the waypoint selected in the trigger action. The team keeps its house, task force, and script.
+Set `Starfall.DropPod=yes` on a team defined in the map's `[TeamTypes]` list. Reinforcement (`7`) uses the team's `Waypoint`. Reinforcement at Waypoint (`80`) uses the waypoint selected in the trigger action. The team keeps its house, task force, and script.
 
-Each infantry member gets a pod. The game looks for available landing cells within four cells of the resolved drop zone. Infantry without a landing cell are skipped. Other members use their original placement. The team starts issuing script orders once the pods have landed. Pod art, descent, and weapons use the game's DropPod rules. Descent can be saved and resumed.
+Each infantry, vehicle and aircraft member gets its own pod. Vehicles and aircraft display `POD.SHP` or their type’s `DropPod.AirImage` during descent and resume their usual appearance on landing. The game looks for available landing cells within four cells of the resolved drop zone. Members assigned a pod need an available landing cell. The team starts issuing script orders once the pods have landed. Pod art, descent, and weapons use the game's DropPod rules. Descent can be saved and resumed.
 
 Team script action `9601` takes only the preset number and affects current eligible team members, then advances to the next line:
 

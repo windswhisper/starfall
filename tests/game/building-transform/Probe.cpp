@@ -128,6 +128,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingTransform,5) {
             tickStates();
             check(!ownsPassive(unit,"temporarybuilding") && !unit->IsIronCurtained() && !unit->IsCloakable() &&
                   std::abs(unit->FirepowerMultiplier-1.0)<0.0001,"temporary effects expire at original time");
+            auto outsider=place(to,HouseClass::FindNeutral(),{60,70});
+            auto other=place(to,house,{56,70});
+            const DWORD otherId=other->UniqueID;
+            Research::award(house->ArrayIndex,100);
+            check(Research::available(0) && Research::purchase(house->ArrayIndex,0,house->Type->ID),
+                  "purchased building conversion research");
+            check(findBuilding(second)->Type==from && findBuilding(otherId)->Type==from &&
+                  outsider->Type==to && !Research::canApply(house->ArrayIndex,0),"converted both owned targets only");
             identities();TerminateProcess(GetCurrentProcess(),0);
         }
     }

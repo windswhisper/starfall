@@ -551,6 +551,13 @@ Action=SpawnPickup
 Action.PickupType=(拾取物 ID)
 ; 指定已注册的拾取物类型。
 ; 必填。
+
+Action.Owner=(None、Self、Attacker、Victim、Neutral 或 Player1–Player8)
+; 默认 None，任何玩家均可拾取。
+
+Action.AllowAllies=(yes 或 no)
+; 仅对有归属的拾取物生效。yes 允许所属方和当前盟友拾取，no 仅允许所属方拾取。
+; 默认值：yes。没有拾取资格的单位可以直接穿过。
 ```
 
 ### 移除自定义拾取物
@@ -849,6 +856,44 @@ Action=PlaySound
 Action.Sound=(音效 ID 或 WAV 路径)
 ; 使用原版音效 ID，或 wav: 后接 WAV 文件路径。
 ; 必填。
+
+Action.Sound.Audience=(听众)
+; Self 仅自己，Allies 自己和盟友，All 所有玩家。未填写时沿用资源段的 Audience，缺省为 All。
+; 按事件发起方判断，保留原有的位置和可见性限制。
+```
+
+### 播放 EVA 语音
+
+```ini
+[被动 ID 或结果节 ID]
+Action=PlayEVA
+; 通过原版 EVA 队列播放语音。
+
+Action.EVA=(EVA 语音 ID)
+; 指定需要播放的 EVA 语音。
+; 必填。
+
+Action.EVA.Audience=(听众)
+; 按事件发起方判断：Self 仅自己，Allies 自己和盟友，All 所有玩家。
+; 默认值：沿用资源段的 Audience；资源段未设置时为 All；不受播放位置限制。
+```
+
+### 显示左上角文本
+
+```ini
+[被动 ID 或结果节 ID]
+Action=ShowMessage
+; 在原版左上角消息栏显示提示，沿用原版时长和发起方颜色。
+; 以下至少填写一项，支持直接文本或 csf:标签。未填写的一方不显示。
+
+Action.Text=(文本)
+; 仅发起方自己可见。
+
+Action.Text.Allies=(文本)
+; 仅发起方的其他盟友可见。
+
+Action.Text.Enemies=(文本)
+; 仅发起方的敌人可见。
 ```
 
 ### 屏幕震动

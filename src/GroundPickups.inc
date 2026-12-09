@@ -26,7 +26,7 @@ bool redirectCrateFromPickup(CellStruct& at) {
     return false;
 }
 
-bool placePickup(const string& id,CellStruct origin) {
+bool placePickup(const string& id,CellStruct origin,HouseClass* owner=nullptr,bool allowAllies=true) {
     auto& map=MapClass::Instance;
     if(!pickupTypes.contains(id) || !map.IsWithinUsableArea(origin,false)) return false;
     for(int radius=0;radius<=3;++radius) {
@@ -37,7 +37,7 @@ bool placePickup(const string& id,CellStruct origin) {
             auto cell=map.TryGetCellAt(at);
             if(!cell || hasNativeCrate(cell) || cell->GetBuilding() || cell->LandType==LandType::Wall ||
                cell->LandType==LandType::Rock || cell->LandType==LandType::None) continue;
-            groundPickups.emplace(PickupCell{at.X,at.Y},GroundPickup{id,static_cast<unsigned>(Unsorted::CurrentFrame)});
+            groundPickups.emplace(PickupCell{at.X,at.Y},GroundPickup{id,static_cast<unsigned>(Unsorted::CurrentFrame),owner?owner->ArrayIndex:-1,allowAllies});
             cell->MarkForRedraw();
             return true;
         }
@@ -78,6 +78,7 @@ void collectPickups() {
         auto type=pickupTypes.find(it->second.type);
         const unsigned age=static_cast<unsigned>(Unsorted::CurrentFrame)-it->second.born;
         if(cell && type!=pickupTypes.end() && (type->second.lifetime<0 || age<static_cast<unsigned>(type->second.lifetime))) {
+            auto owner=HouseClass::Array.GetItemOrDefault(it->second.owner);
             TechnoClass* collector=nullptr;
             for(auto object=cell->GetContent();object;object=object->NextObject) {
                 if(object->WhatAmI()!=AbstractType::Unit && object->WhatAmI()!=AbstractType::Infantry) continue;
@@ -85,6 +86,8 @@ void collectPickups() {
                 if(!alive(unit) || !unit->IsOnMap || unit->InLimbo || unit->Transporter ||
                    unit->IsSinking || unit->IsBeingWarpedOut() || unit->IsInAir() ||
                    unit->GetCell()!=cell || !unit->Owner) continue;
+                if(it->second.owner>=0 && unit->Owner!=owner &&
+                   (!it->second.allowAllies || !owner || !owner->IsAlliedWith(unit->Owner))) continue;
                 if(!collector || unit->UniqueID<collector->UniqueID) collector=unit;
             }
             if(!collector) {++it;continue;}
@@ -92,7 +95,7 @@ void collectPickups() {
             event.snapshot={it->second.type};
             event.hasImpact=true;event.impact=cell->GetCoordsWithBridge();
             if(type->second.pickupAnim) playSkillAnim(type->second.pickupAnim,nullptr,event.impact,collector->Owner);
-            if(!type->second.pickupSound.empty()) playActionSound(type->second.pickupSound,event.impact);
+            if(!type->second.pickupSound.empty()) playActionSound(type->second.pickupSound,event.impact,collector->Owner,type->second.pickupAudience);
             pending.push_back(std::move(event));
         }
         if(cell) cell->MarkForRedraw();

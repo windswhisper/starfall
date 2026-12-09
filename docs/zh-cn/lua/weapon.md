@@ -20,3 +20,5 @@ Starfall.FireFunction=(函数名)
 无效脚本或函数会记录配置错误并保留普通开火；已接受射击后的运行错误仍会消耗本轮射击。`Suicide`、`Spawner`、`LimboLaunch` 和 `DiskLaser` 等不支持此入口。
 
 通过 Lua 的 `FireWeapon` 结果可使用可选的 `Origin` 指定本次发射位置。地图点的横向坐标以格为单位，可使用小数；`height` 表示相对地面或桥面的高度。也可使用存活且在地图上的单位句柄。指定的发射位置只影响本次开火，并优先于武器自身的发射位置设置。
+
+`ctx:drawTracer(weaponId, origin, destination)` 使用该武器配置的 `Tracer` 绘制一条曳光。起点和终点与 `Origin` 支持相同的坐标或单位句柄。这个接口只绘制曳光，同步伤害拦截回调不可使用。

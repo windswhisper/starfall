@@ -334,6 +334,37 @@ bool stateActive(TechnoClass* unit,const Skill& s,int bits,UnitHealth::Values hp
     return active;
 }
 std::set<DWORD> mirageUnits,immuneUnits,mindImmuneUnits,empUnits,cloakableUnits;
+namespace Stasis {
+using States=std::map<DWORD,bool>;
+States active;
+std::set<DWORD> factories;
+std::set<SuperClass*> rechargeCandidates;
+void trackBuilding(TechnoClass* unit) {
+    if(unit->WhatAmI()!=AbstractType::Building) return;
+    auto building=static_cast<BuildingClass*>(unit);
+    if(auto factory=building->Factory) factories.insert(factory->UniqueID);
+    auto owner=building->Owner;
+    if(!owner) return;
+    auto collect=[&](BuildingTypeClass* type) {
+        if(!type) return;
+        for(int index:{type->SuperWeapon,type->SuperWeapon2}) {
+            if(index<0) continue;
+            auto sw=owner->Supers.GetItemOrDefault(index);
+            if(sw && sw->IsPresent && !sw->IsOneTime) rechargeCandidates.insert(sw);
+        }
+    };
+    collect(building->Type);
+    for(auto upgrade:building->Upgrades) collect(upgrade);
+}
+bool frozen(const AbstractClass* unit) {
+    return !active.empty() && unit && active.contains(unit->UniqueID);
+}
+bool immune(const AbstractClass* unit) {
+    if(active.empty() || !unit) return false;
+    auto it=active.find(unit->UniqueID);
+    return it!=active.end() && it->second;
+}
+}
 bool empLocked(const AbstractClass* unit) {return unit && empUnits.contains(unit->UniqueID);}
 // Derived from current skills each frame. Rendering never changes game state.
 struct PassiveTint {
@@ -470,7 +501,7 @@ size_t appendMountStates(TechnoClass* child,vector<string>& ids,TechnoClass*& pa
 void tickStates() {
     auto previousShields=ProjectileShield::active;
     ProjectileShield::clear();
-    if(UnitMount::links.empty() && buildingPower.empty() && !anyStateSkills && !anyPassiveVisuals && attachedAnims.empty() && activeAnimStates.empty() && applied.empty() && stateTimers.empty() && mirageUnits.empty() && immuneUnits.empty() && mindImmuneUnits.empty() && empUnits.empty() && cloakableUnits.empty()) return;
+    if(UnitMount::links.empty() && buildingPower.empty() && !anyStateSkills && !anyPassiveVisuals && attachedAnims.empty() && activeAnimStates.empty() && applied.empty() && stateTimers.empty() && mirageUnits.empty() && immuneUnits.empty() && mindImmuneUnits.empty() && empUnits.empty() && Stasis::active.empty() && cloakableUnits.empty()) return;
     auto previousTooltips=std::move(activeTooltips);
     activeTooltips.clear();
     AnimFrame animFrame;
@@ -478,6 +509,9 @@ void tickStates() {
     std::set<TimerKey> nextAnimStates;
     std::set<DWORD> nextMirage,nextImmune,nextMindImmune,nextEmp,nextCloakable;
     std::map<DWORD,ShotBonus> nextRandomShot;
+    Stasis::States nextStasis;
+    Stasis::factories.clear();
+    Stasis::rechargeCandidates.clear();
     vector<TargetClass> empCrashes;
     const unsigned frame=static_cast<unsigned>(Unsorted::CurrentFrame);
     for(auto& [key,sample]:nearbySamples) sample.seen=false;
@@ -496,6 +530,10 @@ void tickStates() {
             if(mirageUnits.contains(id)) nextMirage.insert(id);
             if(immuneUnits.contains(id)) nextImmune.insert(id);
             if(mindImmuneUnits.contains(id)) nextMindImmune.insert(id);
+            if(auto it=Stasis::active.find(id);it!=Stasis::active.end()) {
+                nextStasis.insert(*it);
+                Stasis::trackBuilding(unit);
+            }
             if(empUnits.contains(id)) nextEmp.insert(id);
             if(cloakableUnits.contains(id)) nextCloakable.insert(id);
             continue;
@@ -552,7 +590,7 @@ void tickStates() {
                 }
                 if(s.trigger!="whilestate" || !active) continue;
                 if(onMap && !inherited && !s.tooltipText.empty()) activeTooltips[unit->UniqueID].push_back(&s);
-                if(!inherited && onMap && (s.triggerAnim || !s.triggerSound.empty())) {
+                if(!inherited && onMap && (s.triggerAnim || s.hasTriggerAudio())) {
                     TimerKey key{unit->UniqueID,id};
                     if(!activeAnimStates.contains(key)) {
                         AbstractClass* aim=s.animTarget=="self"?unit:unit->Target;
@@ -560,7 +598,7 @@ void tickStates() {
                             auto target=(aim->AbstractFlags&AbstractFlags::Techno)!=AbstractFlags::None?static_cast<TechnoClass*>(aim):nullptr;
                             playSkillAnim(s.triggerAnim,target,aim->GetCoords(),unit->Owner);
                         }
-                        if(!s.triggerSound.empty()) playActionSound(s.triggerSound,unit->GetCenterCoords());
+                        if(s.hasTriggerAudio()) playTriggerAudio(s,unit->Owner,unit->GetCenterCoords());
                     }
                     nextAnimStates.insert(std::move(key));
                 }
@@ -587,6 +625,11 @@ void tickStates() {
                 scaleFactor*=multipliers[visualScaleMultiplierIndex];
                 projectileFactor*=multipliers[projectileScaleMultiplierIndex];
                 if(!inherited) powerFactor=std::min(10000.0,powerFactor*multipliers[powerMultiplierIndex]);
+                if(s.timeStasis) {
+                    if(!nextStasis.contains(unit->UniqueID)) Stasis::trackBuilding(unit);
+                    nextStasis[unit->UniqueID]|=s.stasisImmune;
+                    immune|=s.stasisImmune;
+                }
                 emp|=s.emp;
                 berserk|=s.berserk;
                 mirage|=!inherited && s.mirage;
@@ -639,7 +682,7 @@ void tickStates() {
             reinterpret_cast<EnterBerserk>(0x70F890)(unit,2);
         }
         if(unit->WhatAmI()==AbstractType::Building)
-            updateBuildingPower(static_cast<BuildingClass*>(unit),powerFactor);
+            updateBuildingPower(static_cast<BuildingClass*>(unit),nextStasis.contains(unit->UniqueID)?0.0:powerFactor);
         auto scaleId=unit->UniqueID;
         VisualScale::setStateFactor(unit,scaleFactor);
         if(projectileFactor!=1.0) projectileState[scaleId]=projectileFactor;
@@ -662,6 +705,18 @@ void tickStates() {
     std::erase_if(activeTooltips,[](const auto& entry){return entry.second.empty();});
     animFrame.finish();
     mirageUnits.swap(nextMirage);
+    if(Stasis::active!=nextStasis) {
+        for(auto u:TechnoClass::Array) if(alive(u)) {
+            auto it=nextStasis.find(u->UniqueID);
+            if((it!=nextStasis.end())!=Stasis::frozen(u)) u->MarkForRedraw();
+            if(it!=nextStasis.end() && it->second && u->IsSelected) u->Deselect();
+            if(u->Target && it==nextStasis.end()) {
+                auto t=nextStasis.find(u->Target->UniqueID);
+                if(t!=nextStasis.end() && t->second) u->SetTarget(nullptr);
+            }
+        }
+    }
+    Stasis::active.swap(nextStasis);
     empUnits.swap(nextEmp);
     for(auto& handle:empCrashes)
         if(auto unit=handle.As_Foot();unit && alive(unit) && unit->IsInAir()) unit->Crash(nullptr);

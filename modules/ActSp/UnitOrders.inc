@@ -27,9 +27,9 @@ void readDefinitions() {
     definitions.clear();
     CommandBarOrders::entries.clear();
     const string registryName="Starfall.UnitOrders";
-    for(const auto& key:sectionKeys(registryName)) {
+    for(const auto& entry:registryValues(registryName)) {
         Definition def;
-        def.name=readRaw(registryName,key.c_str());
+        def.name=entry;
         string id=lower(def.name);
         if(id.empty() || id.size()>127 || definitions.contains(id)) continue;
         const auto type=read(id,"Type");

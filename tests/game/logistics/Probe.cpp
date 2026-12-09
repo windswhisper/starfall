@@ -78,7 +78,13 @@ DEFINE_HOOK(0x55B4EB,CheckLogistics,5) {
         std::ifstream("queue-blocker.txt")>>blockerId;
         TargetClass obj;obj.m_ID=blockerId;obj.m_RTTI=static_cast<unsigned char>(AbstractType::Abstract);
         auto blocker=obj.As_Unit();check(blocker!=nullptr,"restored the blocking vehicle");
-        blocker->UnInit();released=frame;
+        grantToUnit(b,PassiveGrant{{"freezedepot"},30});
+        tickStates();
+        blocker->UnInit();released=frame+30;
+    }
+    if(reload && released>=0 && frame==released-10) {
+        check(Stasis::frozen(b) && !b->GetNthLink(0) && !stock && cargo==6 && booked==6,
+            "frozen depot preserves cargo and pauses docking");
     }
     if(reload && released>=0 && frame==released+2) {
         check(b->GetNthLink(0)!=nullptr && b->GetNthLink(0)->UniqueID!=blockerId,

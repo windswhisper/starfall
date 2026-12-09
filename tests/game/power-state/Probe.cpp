@@ -33,12 +33,43 @@ DEFINE_HOOK(0x55B4EB,SF_TestPowerState,5) {
         check(skills.contains("plantboost") && skills.contains("efficiency") &&
             !skills.contains("invalidoutput") && !skills.contains("invaliddrain"),"configuration");
         auto plant=place("GAPOWR",house,{50,65});
-        place("GAPOWR",house,{56,65});
+        auto other=place("GAPOWR",house,{56,65});
         auto barracks=place("GAPILE",house,{62,65});
         house->UpdatePower();
         const int baseOut=house->PowerOutput,baseDrain=house->PowerDrain;
         const int gen=plant->GetPowerOutput(),draw=barracks->GetPowerDrain();
         check(gen>0 && draw>0 && baseOut>=gen*2 && baseDrain>=draw,"native grid");
+        for(auto b:{plant,other,barracks}) {b->CurrentMission=Mission::Guard;b->GoOnline();}
+        auto owned=house->CountOwnedNow(plant->Type);
+        BuildingResearch::trackBuilding(plant);
+        BuildingResearch::tickBuildings();
+        auto income=[&](){return Research::producers.at(plant->UniqueID).elapsed;};
+        check(Research::producers.contains(plant->UniqueID) && income()>0,"producer running");
+        auto progress=income();
+        auto sw=house->Supers.GetItemOrDefault(0);
+        check(sw && sw->Type,"shared timer fixture");
+        const auto oldTimer=sw->RechargeTimer;
+        bool present=sw->IsPresent,once=sw->IsOneTime,ready=sw->IsReady,suspended=sw->IsSuspended;
+        int original=plant->Type->SuperWeapon;
+        plant->Type->SuperWeapon=sw->Type->ArrayIndex;
+        sw->IsPresent=true;sw->IsOneTime=false;sw->IsReady=false;sw->IsSuspended=false;
+        sw->RechargeTimer.Start(100);sw->RechargeTimer.StartTime-=5;
+        grantToUnit(plant,PassiveGrant{{"freezesite"},-1});
+        grantToUnit(barracks,PassiveGrant{{"freezesite"},-1});
+        tickStates();Stasis::pauseRecharge();house->UpdatePower();BuildingResearch::tickBuildings();
+        check(house->PowerOutput==baseOut-gen && house->PowerDrain==baseDrain-draw,"stasis suspends output and drain");
+        check(income()==progress,"stasis holds producer progress");
+        check(owned>=2 && house->CountOwnedNow(plant->Type)==owned,"frozen buildings still owned");
+        check(sw->RechargeTimer.GetTimeLeft()==95,"second provider keeps recharge running");
+        grantToUnit(other,PassiveGrant{{"freezesite"},-1});
+        tickStates();Stasis::pauseRecharge();
+        check(sw->RechargeTimer.GetTimeLeft()==96,"all providers frozen pause once");
+        warheadGrants.erase(plant->UniqueID);warheadGrants.erase(other->UniqueID);warheadGrants.erase(barracks->UniqueID);
+        tickStates();Stasis::pauseRecharge();house->UpdatePower();BuildingResearch::tickBuildings();
+        check(income()==progress+1 && house->PowerOutput==baseOut && house->PowerDrain==baseDrain &&
+            sw->RechargeTimer.GetTimeLeft()==96,"thaw restores power income and recharge");
+        plant->Type->SuperWeapon=original;sw->RechargeTimer=oldTimer;
+        sw->IsPresent=present;sw->IsOneTime=once;sw->IsReady=ready;sw->IsSuspended=suspended;
         grantToUnit(plant,PassiveGrant{{"efficiency"},-1});
         grantToUnit(barracks,PassiveGrant{{"efficiency"},-1});
         passiveStacks[plant->UniqueID]["efficiency"]=1;

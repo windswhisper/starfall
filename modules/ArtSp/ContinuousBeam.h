@@ -14,6 +14,7 @@ void bindRules(WeaponTypeClass* weapon,CCINIClass* rules);
 void reset();
 void stop(TechnoClass* firer);
 void forget(TechnoClass* unit);
+bool eligibleExtra(TechnoClass* firer,WeaponTypeClass* weapon,TechnoClass* target);
 bool collectExtra(unsigned shot,TechnoClass* firer,AbstractClass* primary,WeaponTypeClass* weapon,TechnoClass* target);
 std::vector<TechnoClass*> takeExtras(unsigned shot);
 bool onShot(TechnoClass* firer,AbstractClass* aim,WeaponTypeClass* weapon,int slot,const CoordStruct& muzzle,

@@ -334,6 +334,7 @@ void grantProjectRewards(int house,int option,const char* country) {
     rewardChain.clear();
 }
 void reset() {
+    Detail::navalMap.reset();
     Detail::changedPassiveHouses.clear();
     clearPresentationCaches(true);
     Detail::rarityNameOverrides={};

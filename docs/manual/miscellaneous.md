@@ -8,7 +8,9 @@ Register each type in `[Starfall.PickupTypes]`. Its section accepts `Image` (opt
 
 To clear all remaining wave tokens, use `Action=RemovePickup`, `Action.Range=-1`, and `Action.PickupTypes=SF_WaveToken`. Range uses the actual landing cell. Unknown IDs invalidate the action. Lua accepts the same fields, for example `ctx:action("RemovePickup", {Target=ctx.point, Range=5, PickupTypes={"SF_MedKit","SF_SupplyBox"}})`. It returns true if at least one pickup was removed.
 
-A ground infantry or vehicle on the cell collects it once, regardless of owner. Self and Target resolve to the collector, VictimLocation to the pickup cell. If several units occupy the same cell, the lowest object ID wins. A full-health collector still consumes a healing pickup. Ground pickups persist in saves.
+Ground infantry and vehicles collect pickups once. On SpawnPickup, Action.Owner defaults to None for public access. Self, Attacker, Victim, Neutral and Player1 through Player8 assign an owner at spawn time. Action.AllowAllies defaults to yes for the owner and its current allies. Set it to no for owner-only collection. Public items remain open to every player. Other units pass through. Ownership persists in saved games. Self and Target resolve to the collector, VictimLocation to the pickup cell. If several units occupy the same cell, the eligible unit with the lowest object ID wins. A full-health collector still consumes a healing pickup. Ground pickups persist in saves.
+
+`PickupSound.Audience` accepts Self (collector), Allies (collector and allies) or All. If omitted, it inherits the soundmd.ini Audience (default All).
 
 `PickupAnim` (animation ID) and `PickupSound` (sound ID or `wav:path`) each default to empty. Each plays once at the pickup cell when a unit collects the item. Expiration and `RemovePickup` skip both.
 
@@ -42,6 +44,19 @@ Action.PickupType=SF_MedKit
 ```
 
 `Action.CrateType` accepts `Random,Money,Unit,HealBase,Cloak,Explosion,Napalm,Squad,Darkness,Reveal,Armor,Speed,Firepower,ICBM,Invulnerability,Veteran,IonStorm,Gas,Tiberium,Pod`. `Random` uses the current native `[Powerups]` weights.
+
+## Superweapon launch messages
+
+Native and ActionSequence superweapon sections accept separate launch messages. Set only `Starfall.Message` for an owner-only notice. Each omitted relation stays silent. Observers receive none.
+
+```ini
+[IronCurtainSpecial]
+Starfall.Message=Iron Curtain activated.
+Starfall.Message.Allies=An ally has activated the Iron Curtain.
+Starfall.Message.Enemies=An enemy has activated the Iron Curtain.
+```
+
+Each field accepts literal text or `csf:LABEL`. The native message list uses the launching player's color and the standard message delay. Allies excludes the launcher.
 
 ## ActionSequence superweapons
 

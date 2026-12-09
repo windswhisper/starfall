@@ -2,6 +2,14 @@
 #include <DisplayClass.h>
 #include <chrono>
 namespace {
+std::vector<std::wstring> notices;
+}
+DEFINE_HOOK(0x5D3BA0,SF_TestSuperMessage,6) {
+    auto line=R->Stack<const wchar_t*>(12);
+    if(line && !wcsncmp(line,L"SFMessage",9)) notices.emplace_back(line);
+    return 0;
+}
+namespace {
 void check(bool ok,const char* label) {
     std::ofstream("sequence.log",std::ios::app)<<(ok?"PASS ":"FAIL ")<<label<<"\n";
     if(!ok) TerminateProcess(GetCurrentProcess(),2);
@@ -227,6 +235,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         check(tank && tank->Owner==h && tank->Type==UnitTypeClass::Find("MTNK") && h->Available_Money()==initialMoney+500,"reinforcement and credits");
         check(Research::Detail::hasProductionLicense(h,TechnoTypeClass::Find("SNIPE")),
             "sequence grants a production license to the caster");
+        check(notices==vector<std::wstring>{L"SFMessageOwn"},"one message for duplicate command");
         testPresentation(tank,h->Buildings.Items[0]);
         auto well=h->Supers.Items[b->ArrayIndex];
         check(!h->Supers.Items[a->ArrayIndex]->IsReady && well->IsReady,"independent charge");
@@ -247,10 +256,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         ActionSequence::consumeCommand(h->ArrayIndex,b->ArrayIndex,tank->GetMapCoords());
         ActionSequence::consumeCommand(h->ArrayIndex,b->ArrayIndex,{46,64});
         check(well->IsReady && ActionSequence::lastCast==1,"invalid commands preserve charge");
+        check(notices.size()==1,"invalid commands are silent");
         selectPoint(well,target->GetMapCoords(),"second selected index");
     }
     if(!load && !saved && (ActionSequence::lastCast>=2 || f==280)) {
         saved=true;
+        check(notices.size()==2 && notices.back()==L"SFMessageWell","second message before save");
         check(ActionSequence::casts.size()==1 && ActionSequence::timers.queue.size()==1,"one pending launch");
         DWORD targetId=0,capturedId=0,soldierId=0;
         std::ifstream("sequence.id")>>targetId>>capturedId>>soldierId;
@@ -283,12 +294,23 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         check(instance && !instance->IsPresent && !captured->IsIronCurtained(),"native bonus launch starts unowned");
         check(launch("IronCurtainSpecial") && captured->IsIronCurtained() && !instance->IsPresent,
               "bonus launch invokes native iron curtain without granting it");
+        check(notices.size()==(load?1u:3u) && notices.back()==L"SFMessageNative","native message once and no replay");
         auto originalCast=ActionSequence::lastCast;
         auto custom=h->Supers.Items[a->ArrayIndex];
         const bool ready=custom->IsReady;
         auto timeLeft=custom->RechargeTimer.GetTimeLeft();
         check(launch(a->ID) && ActionSequence::lastCast==originalCast+1 && custom->IsReady==ready &&
               custom->RechargeTimer.GetTimeLeft()==timeLeft,"bonus launch runs custom sequence without consuming charge");
+        check(notices.size()==(load?2u:4u) && notices.back()==L"SFMessageOwn","custom bonus message once");
+        auto foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
+        auto previous=foe->Allies;
+        auto beforeMessages=notices.size();
+        check(ActionSequence::launchBonus(foe,iron,{60,75}) && notices.size()==beforeMessages+1 &&
+              notices.back()==L"SFMessageEnemies","enemy message");
+        foe->Allies.Add(h);
+        check(ActionSequence::launchBonus(foe,iron,{61,75}) && notices.size()==beforeMessages+2 &&
+              notices.back()==L"SFMessageAllies","ally message");
+        foe->Allies=previous;
         check(victim && victim->Health==1970,"delayed damage");
         check(ActionSequence::casts.empty() && ActionSequence::timers.queue.empty(),"retired cast");
         if(!load) testNearby(h);

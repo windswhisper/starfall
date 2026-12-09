@@ -164,7 +164,7 @@ CellClass* usable(int x,int y) {
 }
 CellClass* station(const Rules& rules,SpawnManagerClass* manager,int slot) {
     if(rules.mode==Mode::Guard) {
-        const auto at=GuardPoints::station(manager->Owner->UniqueID,rules.point);
+        const auto at=GuardPoints::station(manager->Owner,rules.point);
         return usable(at.X,at.Y);
     }
     const auto center=manager->Owner->GetMapCoords();
@@ -277,8 +277,20 @@ bool GuardPoints::eligible(TechnoClass* owner) {
        !CCINIClass::INI_Rules) return false;
     auto manager=owner->SpawnManager;
     if(!manager) return owner->WhatAmI()==AbstractType::Building && GroundGuards::config(static_cast<BuildingClass*>(owner));
-    return manager->Owner==owner && manager->SpawnCount>0 && manager->SpawnType && !manager->SpawnType->MissileSpawn &&
+    return airGuard(owner);
+}
+bool GuardPoints::airGuard(TechnoClass* owner) {
+    auto manager=owner->SpawnManager;
+    return manager && CCINIClass::INI_Rules && manager->Owner==owner && manager->SpawnCount>0 && manager->SpawnType && !manager->SpawnType->MissileSpawn &&
            rulesFor(owner->GetTechnoType()).mode==Mode::Guard;
+}
+
+// Retain the guard squad until the building capture callback can transfer it.
+// All other spawn managers keep the engine's KillNodes behavior.
+DEFINE_HOOK(0x701574,ActSp_KeepGuardSpawnsOnCapture,6) {
+    auto owner=R->ESI<TechnoClass*>();
+    return owner->SpawnManager && owner->WhatAmI()==AbstractType::Building &&
+        GuardPoints::airGuard(owner) ? 0x701583 : 0;
 }
 
 // Only relax the absent-target gate. Native launch timing, placement and node setup follow.

@@ -9,7 +9,7 @@
 ```ini
 [Starfall.PickupTypes]
 0=(拾取物 ID)
-; 注册拾取物配置节。
+; Starfall.ini 中可连续写 +=拾取物ID。
 ; 合并时使用未占用的键。
 
 [拾取物 ID]
@@ -22,10 +22,16 @@ Lifetime=(整数帧)
 ; 默认值：-1，永久；临时存在时填写正整数帧。
 
 PickupAnim=(动画 ID)
-; 拾取时在拾取格播放一次。默认值：空。
+; 拾取时在拾取格播放一次。
+; 默认值：空。
+
+PickupSound.Audience=(听众)
+; Self 拾取方，Allies 拾取方和盟友，All 所有玩家。
+; 默认值：沿用资源段的 Audience；资源段未设置时为 All。
 
 PickupSound=(音效 ID 或 wav:文件路径)
-; 拾取时在拾取格播放一次。默认值：空。
+; 拾取时在拾取格播放一次。
+; 默认值：空。
 
 Action=(结果名称)
 ; 拾取时执行单个结果，参数使用 Action. 前缀。
@@ -45,7 +51,7 @@ RandomActions.Count=(整数)
 ; 默认值：1；范围：1–256。
 ```
 
-`Action`、`Actions` 和 `RandomActions` 是互斥的结果配置方式。拾取时 `Self` 和 `Target` 指拾取单位，`VictimLocation` 指拾取格；同格有多个单位时由对象 ID 最小者拾取。
+`Action`、`Actions` 和 `RandomActions` 是互斥的结果配置方式。拾取时 `Self` 和 `Target` 指拾取单位，`VictimLocation` 指拾取格；同格有多个单位时由有拾取资格且对象 ID 最小的单位拾取。
 
 ## 生成与移除
 
@@ -57,6 +63,14 @@ Action=SpawnPickup
 Action.PickupType=(拾取物 ID)
 ; 指定已注册的拾取物类型。
 ; 必填。
+
+Action.Owner=(None、Self、Attacker、Victim、Neutral 或 Player1–Player8)
+; 指定拾取物所属方；None 表示公共拾取物。
+; 默认值：None，任何玩家均可拾取。
+
+Action.AllowAllies=(布尔值)
+; 仅对有归属的拾取物生效。yes 允许所属方和当前盟友拾取，no 仅允许所属方拾取。
+; 默认值：yes。没有拾取资格的单位可以直接穿过。
 ```
 
 ```ini

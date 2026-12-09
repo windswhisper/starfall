@@ -227,8 +227,8 @@ void discoverScripts(std::set<string>& ids) {
         auto name=path.filename().u8string();
         discover(string(name.begin(),name.end()),&path);
     }
-    for(const auto& key:sectionKeys("Starfall.LuaScripts")) {
-        auto name=read("Starfall.LuaScripts",key.c_str());
+    for(const auto& entry:registryValues("Starfall.LuaScripts")) {
+        auto name=lower(entry);
         if(!name.empty()) discover(name.ends_with(".lua")?name:name+".lua",nullptr);
     }
 }
@@ -265,6 +265,26 @@ bool bindWeaponScript(WeaponTypeClass* weapon,const string& file,const string& f
     weaponFireScripts[weapon]=&weaponScripts.insert_or_assign(id,std::move(script)).first->second;
     return true;
 }
+// GetFireError also accepts force-fire. Only dedicated support weapons should
+// acquire friendly units automatically, even when ordinary splash can hurt allies.
+namespace SplitFire {
+enum Relation { Self=1, Ally=2, Enemy=4, Team=Self|Ally, All=Team|Enemy };
+std::unordered_map<WeaponTypeClass*,unsigned> houses;
+void bind(WeaponTypeClass* weapon,const string& value) {
+    unsigned mask=0;
+    for(const auto& token:split(value)) {
+        if(token=="owner" || token=="self") mask|=Self;
+        else if(token=="allies" || token=="ally") mask|=Ally;
+        else if(token=="enemies" || token=="enemy") mask|=Enemy;
+        else if(token=="team") mask|=Team;
+        else if(token=="others") mask|=Ally|Enemy;
+        else if(token=="all") mask|=All;
+        else if(token!="none") return;
+    }
+    if(value.empty() || mask==All) houses.erase(weapon);
+    else houses[weapon]=mask;
+}
+}
 void readWeaponScripts() {
     for(auto weapon:WeaponTypeClass::Array) {
         const auto overlay=ActionSequence::mapFields.find(lower(weapon->ID));
@@ -275,6 +295,14 @@ void readWeaponScripts() {
             }
             return readRaw(weapon->ID,key,fallback);
         };
+        if(anyMultiShot) {
+            auto it=overlay==ActionSequence::mapFields.end()?nullptr:&overlay->second;
+            if(it && it->contains("cantargethouses")) SplitFire::bind(weapon,it->at("cantargethouses"));
+            else if(auto ini=CCINIClass::INI_Rules) {
+                char value[128]{};
+                if(ini->ReadString(weapon->ID,"CanTargetHouses","",value,sizeof(value))) SplitFire::bind(weapon,value);
+            }
+        }
         auto file=setting("Starfall.FireScript");
         if(!file.empty()) bindWeaponScript(weapon,file,setting("Starfall.FireFunction","onFire"));
     }
@@ -325,8 +353,8 @@ void loadPassiveDefinitions() {
     }
     for(const auto& id:mapPassiveIds(registry)) addPassive(id);
     const string pickupRegistry="Starfall.PickupTypes";
-    for(const auto& key:sectionKeys(pickupRegistry)) {
-        auto id=read(pickupRegistry,key.c_str());
+    for(const auto& entry:registryValues(pickupRegistry)) {
+        auto id=lower(entry);
         if(!id.empty()) pickupTypes.try_emplace(id);
     }
     UnitOrders::readDefinitions();
@@ -405,22 +433,22 @@ void loadPassiveDefinitions() {
            std::any_of(s.senderKinds.begin(),s.senderKinds.end(),[](const auto& x){return !includes({"all","infantry","vehicle","aircraft","building","other","none"},x);})) {invalidField(id,"Filter.Sender*");continue;}
         bool hasAction=fields.contains("action") || fields.contains("actions") || fields.contains("randomactions") || fields.contains("randomactions.weights") || fields.contains("randomactions.count") ||
             std::any_of(fields.begin(),fields.end(),[](const string& key){return key.starts_with("action.");});
-        if(s.trigger=="onbeforefire" && (fields.contains("actions") || s.count!=1 || s.chance!=100 || s.cooldown || s.maxTriggers || s.triggerAnim || !s.triggerSound.empty())) {
+        if(s.trigger=="onbeforefire" && (fields.contains("actions") || s.count!=1 || s.chance!=100 || s.cooldown || s.maxTriggers || s.triggerAnim || s.hasTriggerAudio())) {
             invalidField(id,"OnBeforeFire allows one weapon choice and requires default trigger controls");continue;
         }
         ActiveSkills::Spec spec;
         if(active && !readActive(id,fields,spec)) continue;
         // Explicit caster-only art can define a skill for just one unit category.
         const bool explicitArt=fields.contains("active.infantrysequence") || fields.contains("active.vehicleanim") || fields.contains("active.buildinganim");
-        if(active && (hasAction || s.triggerAnim || !s.triggerSound.empty() || !explicitArt)) {
+        if(active && (hasAction || s.triggerAnim || s.hasTriggerAudio() || !explicitArt)) {
             if(!fields.contains("active.infantrysequence")) spec.infantrySequence=Sequence::FireUp;
             if(!fields.contains("active.vehicleanim")) spec.vehicleFire=true;
         }
-        spec.casterAnimationOnly=!hasAction && !s.triggerAnim && s.triggerSound.empty() &&
+        spec.casterAnimationOnly=!hasAction && !s.triggerAnim && !s.hasTriggerAudio() &&
             spec.hasCasterAnimation();
         if(spec.casterAnimationOnly && spec.infantrySequence!=Sequence::Nothing && !fields.contains("active.interruptorders"))
             spec.interruptOrders=false;
-        if((hasAction || (!s.triggerAnim && s.triggerSound.empty() && !spec.casterAnimationOnly)) && !readActions(s,fields)) continue;
+        if((hasAction || (!s.triggerAnim && !s.hasTriggerAudio() && !spec.casterAnimationOnly)) && !readActions(s,fields)) continue;
         if(s.trigger=="onbeforefire" && (s.actions.empty() || std::any_of(s.actions.begin(),s.actions.end(),[](const auto& action){
             return action.action!="replaceweapon";
         }))) {
@@ -435,7 +463,7 @@ void loadPassiveDefinitions() {
             auto unsupported=std::find_if(fields.begin(),fields.end(),[](const auto& k){
                 return !activeField(k) && !actionField(k) && !k.starts_with("script.param.") &&
                     !k.starts_with("condition.nearby.") &&
-                    !includes({"trigger","cooldown","actions","tint.color","tint.strength","gainanim","triggeranim","triggeranim.target","triggersound",
+                    !includes({"trigger","cooldown","actions","tint.color","tint.strength","gainanim","triggeranim","triggeranim.target","triggersound","triggersound.audience","triggereva","triggereva.audience",
                         "condition.formula","condition.ownerpower","condition.selfpowered","condition.selfmoving","condition.selfcloak",
                         "condition.selfdeployed","condition.statedurationseconds"},k);
             });
@@ -446,7 +474,7 @@ void loadPassiveDefinitions() {
             if(command!=s.actions.end()) {
                 if(fields.contains("actions")) {invalidField(id,command->action+" requires a direct Action for active targeting");continue;}
                 auto ignored=std::find_if(fields.begin(),fields.end(),[](const auto& k){
-                    return actionField(k) && !includes({"action","action.order","action.jump.height","action.jump.duration","action.jump.takeoffanim","action.jump.takeoffsound","action.jump.landanim","action.jump.landsound","action.eject.openheight","action.eject.horizontalspeed","action.eject.interval"},k);
+                    return actionField(k) && !includes({"action","action.order","action.jump.height","action.jump.duration","action.jump.takeoffanim","action.jump.takeoffsound","action.jump.landanim","action.jump.landsound","action.jump.takeoffsound.audience","action.jump.landsound.audience","action.eject.openheight","action.eject.horizontalspeed","action.eject.interval"},k);
                 });
                 if(ignored!=fields.end()) {invalidField(id,*ignored+" is unavailable for this active command");continue;}
             }
@@ -505,10 +533,12 @@ void loadPassiveDefinitions() {
             if(!type.pickupAnim) valid=invalidField(id,"PickupAnim="+anim);
         }
         type.pickupSound=soundSpec(readLiteral(id,"PickupSound"));
+        if(keys.contains("pickupsound.audience") && !readAudience(read(id,"PickupSound.Audience"),type.pickupAudience))
+            valid=invalidField(id,"PickupSound.Audience requires Self, Allies or All");
         if(!_stricmp(type.pickupSound.c_str(),"wav:")) valid=invalidField(id,"PickupSound requires a WAV path after wav:");
         for(const auto& key:keys) {
             if(key.starts_with("script.param.")) type.reward.scriptParams[key.substr(13)]=readLiteral(id,key.c_str());
-            else if(!actionField(key) && !includes({"image","lifetime","pickupanim","pickupsound","actions","randomactions","randomactions.count","randomactions.weights"},key))
+            else if(!actionField(key) && !includes({"image","lifetime","pickupanim","pickupsound","pickupsound.audience","actions","randomactions","randomactions.count","randomactions.weights"},key))
                 valid=invalidField(id,key);
         }
         if(valid && readActions(type.reward,keys)) {
@@ -603,6 +633,6 @@ void readSkills() {
     ActSp::Decoys::readRules();
     EquipmentRecipes::rebind();
     TypeRecipes::bindTurretTypes();
-    TypeRecipes::bindCloakRules();
+    TypeRecipes::bindGlobalRules();
     ready=true;
 }

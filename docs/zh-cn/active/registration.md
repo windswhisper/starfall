@@ -7,7 +7,7 @@
 ```ini
 [Starfall.PassiveTypes]
 0=(主动技能 ID)
-; 注册主动技能配置节。
+; Starfall.ini 中可连续写 +=主动技能ID。
 ; 使用未占用的非负整数编号。
 
 [主动技能 ID]

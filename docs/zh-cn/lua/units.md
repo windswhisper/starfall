@@ -13,6 +13,8 @@
 | `unit:type()` | 字符串 | 当前规则类型 ID；Lua 字符串比较区分大小写。 |
 | `unit:kind()` | 字符串 | 对象类别：`infantry`、`vehicle`、`aircraft`、`building` 或 `other`。 |
 | `unit:position()` | 坐标表或 `nil` | 在地图上时返回整数格坐标；离场或处于隐藏状态时返回 `nil`。 |
+| `unit:worldPosition()` | 坐标表或 `nil` | 返回精确格坐标 `x`、`y` 和相对地面或桥面的 `height`，均以格为单位。 |
+| `unit:inAir()` | 布尔值或 `nil` | 单位当前是否在空中。 |
 | `unit:owner()` | 整数 | 所属玩家数组索引；无所属方为 `-1`。 |
 | `unit:health()` | 整数 | 当前生命值。 |
 | `unit:maxHealth()` | 整数 | 当前最大生命值，包含支持的最大生命增量。 |

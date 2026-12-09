@@ -7,7 +7,7 @@
 ```ini
 [Starfall.LogisticsItems]
 0=(物品 ID)
-; 注册一种物品；不同物品使用不同编号。
+; Starfall.ini 中可连续写 +=物品ID。
 ; ID 最长 100 字符，引用时忽略大小写。
 ```
 

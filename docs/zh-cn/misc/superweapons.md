@@ -2,6 +2,33 @@
 
 [返回目录](../index.md)
 
+## 发射提示
+
+原版超武和流火自定义超武均可在发射时向不同玩家显示不同的左上角消息。只填 `Starfall.Message` 时，仅发射方自己可见。
+
+```ini
+[超武 ID]
+Starfall.Message=(文本)
+; 发射方自己看到的消息。
+
+Starfall.Message.Allies=(文本)
+; 其他友方玩家看到的消息，不含发射方。
+
+Starfall.Message.Enemies=(文本)
+; 敌方玩家看到的消息。
+```
+
+```ini
+[IronCurtainSpecial]
+Starfall.Message=已启动铁幕。
+Starfall.Message.Allies=盟友已启动铁幕。
+Starfall.Message.Enemies=敌方已启动铁幕。
+```
+
+各项默认留空，不显示提示。可直接填写中文或使用 `csf:标签名`。提示使用发射方颜色和原版消息时长，观察者不显示。
+
+## 点选结果序列
+
 ActionSequence 是由流火提供的点选超武类型，可以顺序执行位置类结果、玩家奖励或 Lua 脚本。超武通过原版超武注册和建筑授权使用。
 
 ```ini

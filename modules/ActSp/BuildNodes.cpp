@@ -1,4 +1,5 @@
 #include "BuildNodes.h"
+#include "PlacementExclusion.h"
 #include "../../src/ForceMove.h"
 #include "../../src/UnitMount.h"
 #include <AircraftTypeClass.h>
@@ -91,10 +92,11 @@ DEFINE_HOOK(0x4FB1E4,ActSp_BuildNodePlace,6) {
     auto product=abstract_cast<BuildingClass*>(R->ESI<TechnoClass*>());
     if(!product || !house->IsControlledByHuman()) return 0;
     auto type=product->Type;
+    auto origin=R->Stack<CellStruct>(0x4C);
+    if(PlacementExclusion::blocked(type,house,origin)) return 0x4FB35F;
     if(type->PlaceAnywhere || type->PowersUpBuilding[0]) return 0;
     load();
     if(enabled.empty()) return 0;
-    auto origin=R->Stack<CellStruct>(0x4C);
     return orderProximity(type,house,origin)?0:0x4FB35F;
 }
 }

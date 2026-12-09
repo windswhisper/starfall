@@ -15,6 +15,7 @@
 | `ctx.event.selfType`、`ctx.event.targetType` | 事件记录的持有者及对方类型 ID；无法确定时不提供。单位消失后仍可用于查询类型。 |
 | `ctx.event.selfPoint` | `OnDeath` 记录的死亡地图格。 |
 | `ctx.event.targetPoint` | 支持的开火事件和武器开火脚本记录的目标格，包括点地目标。 |
+| `ctx.event.hitPosition`、`ctx.event.hitInAir` | `OnDealDamage` 记录的受击位置和空地状态。位置可用作 `FireWeapon` 的 `Origin` 或附近查询的中心。击毁目标后仍可读取。 |
 | `ctx.point` | 入口提供的位置；主动技能和武器开火脚本可提供目标格。 |
 | `ctx.area` | 区域主动技能的区域数据，包含 `center` 和 `radius`。 |
 | `ctx.direction` | 方向主动技能的单位方向向量。 |

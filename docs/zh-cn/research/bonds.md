@@ -7,7 +7,7 @@
 ```ini
 [Starfall.ResearchBondTypes]
 0=(羁绊 ID)
-; 注册科研羁绊。
+; Starfall.ini 中可连续写 +=羁绊ID，按书写顺序追加到编号项之后。
 
 [羁绊 ID]
 Name=(文本或文本 ID)

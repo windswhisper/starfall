@@ -59,11 +59,16 @@ bool bind(AbstractTypeClass* type,const Fields& fields,CCINIClass* ini) {
     if(type->WhatAmI()==AbstractType::WeaponType) {
         auto gun=static_cast<WeaponTypeClass*>(type);
         bindDecoy(gun,fields);
+        if(auto it=fields.find("CanTargetHouses");it!=fields.end()) SplitFire::bind(gun,it->second);
         auto pitch=fields.find("RockerPitch"),travel=fields.find("RockerPitch.TurretTravel");
         if(pitch!=fields.end() || travel!=fields.end())
             ActSp::RockerPitch::bind(gun,pitch==fields.end()?"":pitch->second,travel==fields.end()?"":travel->second);
         ArtSp::Tracers::bindRules(gun,ini);
         ArtSp::ContinuousBeam::bindRules(gun,ini);
+    } else if(type->WhatAmI()==AbstractType::WarheadType) {
+        auto wh=static_cast<WarheadTypeClass*>(type);
+        warheadHouses[wh]={ini->ReadBool(wh->ID,"AffectsOwner",wh->AffectsAllies),
+            ini->ReadBool(wh->ID,"AffectsEnemies",true),ini->ReadBool(wh->ID,"AffectsNeutral",true)};
     }
     return true;
 }

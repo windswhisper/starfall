@@ -79,7 +79,7 @@ Trigger=OnBeforeFire
 
 可直接填写一个 `ReplaceWeapon`，也可用 [随机结果](../actions/random.md) 按权重选择。随机列表中的每一项都须为 `ReplaceWeapon`，并指定 `Action.Weapon`。每轮只抽一次，后续连发沿用同一把武器。抽中的武器无法攻击当前目标时，本轮使用原武器。
 
-`RandomActions.Count` 只接受 `1`。触发计数、概率、冷却、触发上限和最小伤害需使用默认值。`Actions`、`TriggerAnim` 和 `TriggerSound` 不适用于此触发时机。
+`RandomActions.Count` 只接受 `1`。触发计数、概率、冷却、触发上限和最小伤害需使用默认值。`Actions`、`TriggerAnim`、`TriggerSound` 和 `TriggerEVA` 不适用于此触发时机。
 
 ![百变武器：多功能步兵车在开火前随机替换武器](../media/ifv-random-weapon.webp)
 [查看示例代码](../../../../examples/Passive&Active/example_rules_1.ini#FV,SFDemo_IFVRandomWeapon,sfdemo_ifvmachinegun,sfdemo_ifvmissile,sfdemo_ifvlaser,sfdemo_ifvbolt)

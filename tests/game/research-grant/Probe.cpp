@@ -48,6 +48,34 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchGrant,5) {
             checkExternalList(h,"\0",2),"external DLL distinguishes missing house and empty ownership");
         check(skills.contains("rarereward") && skills.contains("epicreward") && skills.contains("scriptreward") &&
             !skills.contains("badrarity") && !skills.contains("badrarityfield"),"random research configuration validated");
+        auto navalEligible=[&] {return Research::canOfferFree(h,house->Type->ID,{"navalgrant"},{},-1);};
+        check(Research::options.at(16).naval && !Research::options.at(0).naval,"naval option parsed and defaults off");
+        auto& gameMap=MapClass::Instance;
+        auto rules=RulesClass::Instance;
+        check(!Research::available(16) && !navalEligible() && Research::available(0) &&
+            Research::grantNamed(h,house->Type->ID,"navalgrant")==-1,"dry map excludes naval project");
+        std::vector<std::pair<CellClass*,LandType>> water;
+        auto flood=[&](short x,short y) {
+            auto cell=gameMap.GetCellAt(CellStruct{x,y});
+            water.emplace_back(cell,cell->LandType);
+            cell->LandType=LandType::Water;
+        };
+        for(short x=55;x<67;++x) flood(x,45);
+        Research::Detail::navalMap.reset();
+        check(!Research::available(16),"narrow channel cannot fit shipyard");
+        for(short y=46;y<57;++y) for(short x=55;x<67;++x) flood(x,y);
+        Research::Detail::navalMap.reset();
+        check(Research::available(16) && navalEligible(),"water allows naval research without owning shipyard");
+        std::vector<std::pair<BuildingTypeClass*,int>> levels;
+        for(auto yard:rules->BuildNavalYard) {
+            levels.emplace_back(yard,yard->TechLevel);
+            yard->TechLevel=levels.size()==1?-1:11;
+        }
+        Research::Detail::navalMap.reset();
+        check(!Research::available(16) && !navalEligible(),"disabled shipyards exclude naval research");
+        for(auto [yard,level]:levels) yard->TechLevel=level;
+        for(auto [cell,land]:water) cell->LandType=land;
+        Research::Detail::navalMap.reset();
         auto hornet=AircraftTypeClass::Find("HORNET");
         auto orca=AircraftTypeClass::Find("ORCA");
         check(hornet && hornet->Spawned && orca && !orca->Spawned,"native aircraft flags");

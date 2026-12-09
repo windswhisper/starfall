@@ -29,7 +29,7 @@
 ```ini
 [Starfall.UnitOrders]
 0=(指令 ID)
-; 注册持续单位指令。
+; Starfall.ini 中可连续写 +=指令ID。
 
 [指令 ID]
 Type=(AreaAttack 或 AutoEnter)

@@ -24,6 +24,7 @@ string readLiteral(const string& section,const char* key,const char* fallback=""
 std::wstring readDisplayText(const string& section,const char* key,const char* fallback="");
 string read(const string& section,const char* key,const char* fallback="");
 std::set<string> sectionKeys(const string& section);
+vector<string> registryValues(const string& section);
 vector<string> standalonePassiveIds(const string& registry);
 bool validateRuleSectionCase(const string& owner,const char* field,const string& section);
 bool validateRuleKeyCase(const string& section,const char* key);
@@ -39,6 +40,7 @@ void copyRecipeFields(const string& section,ScriptFields& fields);
 bool activeField(const string& key);
 bool positionalAction(std::string_view name);
 string soundSpec(string value);
+bool readAudience(const string& value,AudioAudience& audience);
 inline AbstractType registrationKind(std::string_view name) {
     if(name=="registervehicle") return AbstractType::UnitType;
     if(name=="registerinfantry") return AbstractType::InfantryType;

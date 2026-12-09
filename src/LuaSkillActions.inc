@@ -46,6 +46,18 @@ void pushPoint(lua_State* L,CellStruct cell) {
     lua_pushinteger(L,cell.X);lua_setfield(L,-2,"x");
     lua_pushinteger(L,cell.Y);lua_setfield(L,-2,"y");
 }
+void pushWorldPoint(lua_State* L,CoordStruct at) {
+    auto& map=MapClass::Instance;
+    const auto site=CellClass::Coord2Cell(at);
+    auto cell=map.TryGetCellAt(site);
+    if(!cell || !map.IsWithinUsableArea(site,false)) {lua_pushnil(L);return;}
+    auto floor=at;
+    floor.Z=map.GetCellFloorHeight(floor);
+    lua_createtable(L,0,3);
+    lua_pushnumber(L,at.X/256.0-0.5);lua_setfield(L,-2,"x");
+    lua_pushnumber(L,at.Y/256.0-0.5);lua_setfield(L,-2,"y");
+    lua_pushnumber(L,(at.Z-cell->FixHeight(floor).Z)/256.0);lua_setfield(L,-2,"height");
+}
 CellStruct pointAt(lua_State* L,int index) {
     luaL_checktype(L,index,LUA_TTABLE);
     index=lua_absindex(L,index);
@@ -69,6 +81,10 @@ int unitProperty(lua_State* L) {
     else if(prop=="position") {
         if(unit->IsOnMap && !unit->InLimbo) pushPoint(L,unit->GetMapCoords());else lua_pushnil(L);
     }
+    else if(prop=="worldPosition") {
+        if(unit->IsOnMap && !unit->InLimbo) pushWorldPoint(L,unit->GetCenterCoords());else lua_pushnil(L);
+    }
+    else if(prop=="inAir") lua_pushboolean(L,unit->IsInAir());
     else if(prop=="stunFrames") lua_pushinteger(L,Stun::remaining(unit));
     else if(prop=="health") lua_pushinteger(L,UnitHealth::read(unit).current);
     else if(prop=="maxHealth") lua_pushinteger(L,UnitHealth::read(unit).maximum);
@@ -122,7 +138,7 @@ void units(lua_State* L) {
     if(!luaL_newmetatable(L,"Starfall.Unit")) {lua_pop(L,1);return;}
     lua_pushcfunction(L,sameUnit);lua_setfield(L,-2,"__eq");
     lua_newtable(L);
-    for(auto name:{"id","alive","position","health","maxHealth","cost","ammo","passengers","rank","type","kind","owner","trainable","stunFrames","hasPassive","stack"}) {
+    for(auto name:{"id","alive","position","worldPosition","inAir","health","maxHealth","cost","ammo","passengers","rank","type","kind","owner","trainable","stunFrames","hasPassive","stack"}) {
         lua_pushstring(L,name);lua_pushcclosure(L,unitProperty,1);lua_setfield(L,-2,name);
     }
     static constexpr luaL_Reg orders[]={{"occupants",occupants},{"moveTo",moveOrder},{"attack",attackOrder},{"deploy",deployOrder},
@@ -197,11 +213,12 @@ struct NearbyFilter {
         return true;
     }
 };
+CoordStruct firingPoint(lua_State* L,int index);
 int nearby(lua_State* L) {
     bool point=lua_istable(L,2);
     TechnoClass* center=nullptr;
     CoordStruct pos{};
-    if(point) pos=MapClass::Instance.GetCellAt(pointAt(L,2))->GetCoordsWithBridge();
+    if(point) pos=firingPoint(L,2);
     else center=live(L,handle(L,2));
     auto radius=luaL_checknumber(L,3);
     if(!std::isfinite(radius) || radius<0 || radius>128) return luaL_error(L,"nearbyUnits range must be 0..128 cells");
@@ -254,6 +271,23 @@ CoordStruct firingPoint(lua_State* L,int index) {
     return at;
 }
 
+int drawTracer(lua_State* L) {
+    auto& f=frame(L);
+    if(f.damage) return luaL_error(L,"drawTracer is not available during damage interception");
+    charge(L,1);
+    auto weapon=WeaponTypeClass::Find(luaL_checkstring(L,2));
+    const auto origin=firingPoint(L,3);
+    const auto destination=firingPoint(L,4);
+    const auto style=weapon?ArtSp::Tracers::select(f.event.holder,weapon):nullptr;
+    const bool drawn=style && origin!=destination;
+    if(drawn) {
+        ArtSp::Tracers::launch(*style,origin,destination,Unsorted::CurrentFrame);
+        f.changed=true;
+    }
+    lua_pushboolean(L,drawn);
+    return 1;
+}
+
 struct ActionPositions {
     std::optional<DWORD> selected,tauntTarget;
     std::optional<CellStruct> point;
@@ -284,7 +318,8 @@ void arguments(lua_State* L,int table,ScriptFields& fields,ActionPositions& posi
         if(key=="action.offset" || key=="action.mode" || key=="action.center" || key=="action.distance" || key=="action.height" || key=="action.tilt" || key=="action.easing" || key=="action.ignorecollision" ||
            key=="action.blowweight" || key=="action.affectsironcurtain" || key=="action.airborneheight")
             key="action.forcemove."+key.substr(7);
-        if(key=="action.takeoffanim" || key=="action.takeoffsound" || key=="action.landanim" || key=="action.landsound")
+        if(key=="action.takeoffanim" || key=="action.takeoffsound" || key=="action.landanim" || key=="action.landsound" ||
+           key=="action.takeoffsound.audience" || key=="action.landsound.audience")
             key="action.jump."+key.substr(7);
         if(key=="action.openheight" || key=="action.interval" || key=="action.horizontalspeed") key="action.eject."+key.substr(7);
         const auto canonical=key=="action.duration"?string("action.forcemove.duration"):key;
@@ -419,7 +454,7 @@ int fromIni(lua_State* L) {
     string section=lower(luaL_checkstring(L,2));
     ScriptFields fields;ActionPositions positions;
     for(const auto& key:sectionKeys(section)) if(!key.starts_with("action.set.") && (actionField(key) || key.starts_with("action.")))
-        fields[key]=read(section,key.c_str());
+        fields[key]=(key=="action.text" || key.starts_with("action.text."))?readLiteral(section,key.c_str()):read(section,key.c_str());
     copyRecipeFields(section,fields);
     if(frame(L).event.sequenceCast) {
         for(auto& [key,value]:ActionSequence::fields({},section))
@@ -626,6 +661,10 @@ int invoke(lua_State* L) {
     if((weaponFire || e.trigger=="onfire") && e.hasImpact) {
         pushPoint(L,CellClass::Coord2Cell(e.impact));lua_setfield(L,-2,"targetPoint");
     }
+    if(e.trigger=="ondealdamage" && e.hasImpact) {
+        pushWorldPoint(L,e.impact);lua_setfield(L,-2,"hitPosition");
+        lua_pushboolean(L,e.impactInAir);lua_setfield(L,-2,"hitInAir");
+    }
     lua_pushinteger(L,e.hp);lua_setfield(L,-2,"selfHealth");
     if(auto type=resultUnitType({ActionTypeRef::Source::Self},e,nullptr)) {
         lua_pushstring(L,type->ID);lua_setfield(L,-2,"selfType");
@@ -645,7 +684,7 @@ int invoke(lua_State* L) {
     lua_setmetatable(L,-2);lua_setfield(L,-2,"state");
     lua_pushinteger(L,Unsorted::CurrentFrame);lua_setfield(L,-2,"frame");
     if(f.taskId) {lua_pushinteger(L,f.taskId);lua_setfield(L,-2,"taskId");}
-    static const luaL_Reg methods[]={{"schedule",schedule},{"cancel",cancel},{"randomInt",randomInt},{"randomPoint",randomPoint},{"nearbyUnits",nearby},{"house",houseInfo},{"action",direct},{"actions",sequence},{"runAction",fromIni},{"spawnDeathCopy",spawnDeathCopy},{"canTransform",canTransform},{"spawnAnim",spawnAnim},{"moveAnim",moveAnim},{"removeAnim",removeAnim},{nullptr,nullptr}};
+    static const luaL_Reg methods[]={{"schedule",schedule},{"cancel",cancel},{"randomInt",randomInt},{"randomPoint",randomPoint},{"nearbyUnits",nearby},{"house",houseInfo},{"action",direct},{"actions",sequence},{"runAction",fromIni},{"spawnDeathCopy",spawnDeathCopy},{"canTransform",canTransform},{"spawnAnim",spawnAnim},{"moveAnim",moveAnim},{"removeAnim",removeAnim},{"drawTracer",drawTracer},{nullptr,nullptr}};
     luaL_setfuncs(L,methods,0);
     luaL_setfuncs(L,typeMethods,0);
     if(f.taskData) LuaTaskData::push(L,*f.taskData);

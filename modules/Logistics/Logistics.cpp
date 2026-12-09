@@ -9,6 +9,7 @@
 #include <Unsorted.h>
 #include <charconv>
 #include "Logistics.h"
+#include "../../src/TimeStasis.h"
 #include "TerrainSupply.h"
 #include "Workers.h"
 #include "HarvestArt.h"
@@ -159,6 +160,11 @@ void harvestFrame() {
         auto found=trips.find(*current);
         if(found==trips.end() || found->second.harvestCell<0) {harvesters.erase(current);continue;}
         auto& t=found->second;
+        if(TimeStasis::frozen(*current) || TimeStasis::frozen(t.home)) {
+            ++t.harvestDue;
+            ++t.artStart;
+            continue;
+        }
         TargetClass target;
         target.m_RTTI=static_cast<unsigned char>(AbstractType::Abstract);
         target.m_ID=*current;auto u=target.As_Foot();
@@ -216,7 +222,7 @@ BuildingClass* homeFor(FootClass* u,const Trip& t,const Buildings& world,const L
     BuildingClass* result=nullptr;
     std::pair<int,int> best{2,INT_MAX};
     for(auto [id,b]:world) {
-        if(!compatible(u,b) || !requests(b,t) || !reachable(u,b) || (id==t.avoid && t.retry>0)) continue;
+        if(TimeStasis::frozen(id) || !compatible(u,b) || !requests(b,t) || !reachable(u,b) || (id==t.avoid && t.retry>0)) continue;
         bool demand=false;
         for(auto& [item,r]:depots.at(b->Type)) {
             if(t.loaded && item!=t.item) continue;
@@ -240,7 +246,7 @@ void dispatch(FootClass* u,Trip& t,BuildingClass* home,const Buildings& world,co
         int supplier=0;
         int nearest=INT_MAX,amount=0;
         for(auto [id,b]:world) {
-            if(b==home || !compatible(u,b) || (id==t.avoid && t.retry>0)) continue;
+            if(b==home || TimeStasis::frozen(id) || !compatible(u,b) || (id==t.avoid && t.retry>0)) continue;
             const auto& rules=depots.at(b->Type);
             auto it=rules.find(item);
             if(it==rules.end() || !it->second.supply) continue;
@@ -298,8 +304,7 @@ void yieldBerth(FootClass* u,Trip& t,BuildingClass* b,const Buildings& world) {
 void readItems() {
     items.clear();
     std::string registry="Starfall.LogisticsItems";
-    for(auto& key:PassiveRules::sectionKeys(registry)) {
-        auto id=PassiveRules::readLiteral(registry,key.c_str());
+    for(const auto& id:PassiveRules::registryValues(registry)) {
         if(!id.empty() && id.size()<=100) items.emplace(ConfigText::lower(id),id);
     }
 }
@@ -408,6 +413,10 @@ bool canCross(BuildingClass* b,FootClass* u) {
 }
 void tick() {
     if(depots.empty()) return;
+    if(TimeStasis::any()) for(auto& [id,station]:stations) {
+        if(station.workers.empty() || !TimeStasis::frozen(id)) continue;
+        for(auto& slot:station.workers) if(!slot.id && slot.ready) ++slot.ready;
+    }
     HarvestArt::tick();
     if(!harvesters.empty()) harvestFrame();
     if(!dockWaiters.empty()) retryDockWaiters();
@@ -449,7 +458,10 @@ void tick() {
     for(int id:dockWaiters) if(auto it=trips.find(id);it!=trips.end() && it->second.waitCell>=0) staging[it->second.waitCell]=id;
     for(auto [id,u]:fleet) {
         auto& t=trips.at(id);
-        if(!available(u)) continue;
+        // Keep booked cargo and berths. A frozen station has not disappeared.
+        if(!available(u) || TimeStasis::frozen(id) || TimeStasis::frozen(t.home) ||
+            (!t.loaded && TimeStasis::frozen(t.source)) ||
+            (parents.contains(id) && TimeStasis::frozen(parents.at(id)))) continue;
         if(t.harvestCell>=0) {harvestCells.insert(t.harvestCell);continue;}
         if(t.retry>0) t.retry-=15;
         if(t.departing && !u->GetCell()->GetBuilding()) t.departing=0;

@@ -1,4 +1,5 @@
 #include "Workers.h"
+#include "../../src/TimeStasis.h"
 #include "Flight.h"
 #include "TerrainSupply.h"
 #include "../../src/PassiveRules.h"
@@ -89,7 +90,7 @@ void update(BuildingClass* post,Station& station,Fleet& fleet,std::map<int,int>&
     const auto& rule=r->second;
     auto house=post->Owner->ArrayIndex;
     auto frame=uint32_t(Unsorted::CurrentFrame);
-    bool spawning=post->CurrentMission!=Mission::Construction && post->CurrentMission!=Mission::Selling &&
+    bool spawning=!TimeStasis::frozen(post->UniqueID) && post->CurrentMission!=Mission::Construction && post->CurrentMission!=Mission::Selling &&
         !post->Deactivated && !post->IsUnderEMP() && !post->IsBeingWarpedOut();
     while(station.workers.size()>static_cast<size_t>(rule.count)) {
         standDown(findWorker(station.workers.back().id));

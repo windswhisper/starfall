@@ -8,8 +8,10 @@
 - [Continuous unit orders](#continuous-unit-orders)
 - [Recoil pitch](#recoil-pitch)
 - [Turret facing and firing arcs](#turret-facing-and-firing-arcs)
+- [Rally point range](#rally-point-range)
 - [Drone behavior](#drone-behavior)
 - [Advanced garrison](#advanced-garrison)
+- [Nested open-topped transports](#nested-open-topped-transports)
 - [Raised platform](#raised-platform)
 - [Mobile build nodes](#mobile-build-nodes)
 - [Building placement rotations and type identity](#building-placement-rotations-and-type-identity)
@@ -18,6 +20,7 @@
 - [Lua projectile motion](#lua-projectile-motion)
 - [Target-relative weapon origin](#target-relative-weapon-origin)
 - [Piercing projectiles](#piercing-projectiles)
+- [Air-to-air shrapnel targeting](#air-to-air-shrapnel-targeting)
 - [Decoy flares](#decoy-flares)
 - [Fixed-wing Jumpjet vehicles](#fixed-wing-jumpjet-vehicles)
 - [ActionSequence superweapons](miscellaneous.md#actionsequence-superweapons)
@@ -209,6 +212,19 @@ Radius=6
 
 Add `AutoBoard` to the desired `ButtonList`. To offer a transport-only button, set `AutoEnter.Kinds=Transport`. Area active abilities and Lua can start the same order by its ID.
 
+### Rally point range
+
+```ini
+[GAPILE]
+RallyPoint.Range=10
+```
+
+Factories and guard buildings accept an integer radius in cells. The default `-1` leaves rally points unrestricted. Values from 0 to 724 use the horizontal distance from the building center to the cell center, including the boundary. Selecting a controlled building shows its radius. An out-of-range click shows the prohibited cursor and keeps the previous order. The factory's corrected destination must also be in range.
+
+Guard posts use the native rally line when selected. A successful local click plays `EVA_NewRallyPointEstablished` once. Lua updates the guard line silently. Factories with guards keep their native production rally line.
+
+The same limit applies to an initial `Drone.GuardCell` and to `unit:setDroneGuardCell(point)` on buildings. Lua returns `false` for an out-of-range point. `Drone.GuardRange` still controls acquisition around the guard point.
+
 ### Drone behavior
 
 #### Aircraft spawns
@@ -292,7 +308,7 @@ Drone.GroundRespawnDelay=300
 Drone.GuardRange=5
 ```
 
-Use `Drone.GroundUnit=E1` to dispatch a GI. Once assigned a guard cell, the building dispatches its guard from a passable empty cell next to its foundation. It waits if all exits are blocked. The guard uses its own pathfinding and weapons. `Drone.GroundRespawnDelay` is measured in game frames and defaults to `300` (`0..1000000`). When the building changes owner, its existing ground guard transfers with it. A pending replacement retains its remaining delay. If the building is sold or destroyed, a surviving guard becomes an ordinary unit. The guard assignment and replacement timer survive save/load. [Ground outpost example](../../examples/GrizzlyGroundOutpost/README.md)
+Use `Drone.GroundUnit=E1` to dispatch a GI. Once assigned a guard cell, the building dispatches its guard from a passable empty cell next to its foundation. It waits if all exits are blocked. The guard uses its own pathfinding and weapons. `Drone.GroundRespawnDelay` is measured in game frames and defaults to `300` (`0..1000000`). When a guard building changes hands, its airborne and docked drones and ground guards transfer with it. Pending replacements retain their remaining delay. Selling the building destroys its guards. If the building is destroyed in combat, a surviving ground guard becomes an ordinary unit. The guard assignment and replacement timer survive save/load. [Ground outpost example](../../examples/GrizzlyGroundOutpost/README.md)
 
 #### Parking a ground vehicle at its building
 
@@ -305,6 +321,8 @@ Drone.GroundUnit=MTNK
 Drone.UseBuildingDocks=yes
 NumberOfDocks=1
 ```
+
+Set `DockingOffset0=-128,0,0` in the building image section of `artmd.ini` to offset the first berth by half a cell along negative X (256 units per cell). Ground guards park at the exact X/Y offset on the ground or bridge surface. Pathfinding and occupancy use the containing cell. Repair facilities (`UnitRepair=yes`) retain center parking.
 
 The vehicle appears at a free berth and waits there, visible on the map. Set a rally point beyond the cells touching the foundation to dispatch it. Set the rally on the foundation, on a berth, or on a cell touching the foundation to recall it. The same commands work through `setDroneGuardCell`. A returning vehicle drives along the ground and waits if the berth is reserved or occupied.
 
@@ -355,6 +373,15 @@ BetterGarrison.FireRateMultiplier=(number)
 ; Default: 1.0. Accepted range: 0.01..100.
 
 ```
+
+### Nested open-topped transports
+
+```ini
+[CombatDamage]
+OpenTopped.Nested=yes
+```
+
+Defaults to `no`. When every carrier in the chain has `OpenTopped=yes`, passengers inside another transport can acquire targets and fire from the outermost carrier's position. Mounted children using `Action.TransportFire=FollowTransport` also fire from the outermost carrier and follow its orders. Unloading an inner carrier returns control to it. Normal passenger size, capacity and firing restrictions still apply.
 
 ### Raised platform
 
@@ -409,6 +436,22 @@ A turret rotation variant with no `ROT` setting and no native turn rate uses the
 Rotation variants count as the original for building prerequisites, its build limit, research passive grants, price adjustments and type filters. Independent variants can declare `TechnoType.CountsAs=OriginalID` on a type of the same category. A filter naming the variant specifically matches that branch. Creation, conversion and Lua type IDs keep the actual type.
 
 [Playable gate example](../../tests/maps/Starfall_GateRotation.map)
+
+### Building placement exclusion
+
+Configure the building being placed. A site is rejected if the shortest straight-line distance between occupied cell centers of the two foundations is at most the configured range. Players and AI use the same limit. Nearby forbidden cells show translucent red and gray diagonal stripes. Overlapping areas are drawn once.
+
+```ini
+[WINDPOWER]
+Placement.ExclusionRange=4
+; Placement.ExclusionTypes=WINDPOWER,OTHERPLANT
+; Placement.ExclusionHouses=Self,Allies
+; Placement.ExclusionSHP=exclude.shp
+```
+
+Optional `Placement.ExclusionSHP` draws frame 0 on each cell using the current theater unit palette. Use a 60×30 diamond with transparent corners. An absent or unavailable image falls back to stripes.
+
+The integer range is 0–64 cells (default 0, disabled). Types default to the building itself. Houses default to All and accept Self, Allies (excluding self), Enemies, Neutral or None. At range 4, leave four empty cells in a straight line. Configure both types for mutual exclusion. Rotated variants inherit the base rule unless they specify their own range.
 
 ### Mobile build nodes
 
@@ -574,6 +617,12 @@ FireOrigin.Offset=(x,y,z integer leptons)
 Lua can override the launch point per shot using the [FireWeapon Origin argument](lua.md#weapon-firing-scripts).
 
 Range, fire permission, ownership and target tracking follow the original weapon and projectile. Physical rounds and instant hits use the new launch point, including for shield intersection. Ordinary lasers, electric bolts and radiation beams use it for their visual source as well. Each burst round and each multishot branch uses its own target. A continuous beam follows that target while connected. Railguns, sonic and magnetic waves, temporal beams, disk lasers and spawner weapons use their own firing systems and are outside this option.
+
+### Air-to-air shrapnel targeting
+
+Set `Shrapnel.TargetAir=yes` in `[CombatDamage]` to enable this behavior. The default is `no`, which keeps native shrapnel targeting.
+
+When a projectile with `ShrapnelWeapon` hits an airborne unit, an AA-capable shrapnel projectile can target other airborne units. The search uses the shrapnel weapon's `Range` in three dimensions from the impact point. Each eligible unit receives at most one fragment, nearest first, up to the original `ShrapnelCount`. Spare fragments are discarded. Ground impacts retain their original behavior. Phobos B48's `Shrapnel.UseWeaponTargeting` filters still apply when enabled.
 
 ### Piercing projectiles
 

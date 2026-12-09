@@ -65,13 +65,29 @@ Important lookup rules:
 1. For captured map passive and action sections, a field present on the map takes precedence. Otherwise, ordinary passive fields read `Starfall.ini` and fall back to the engine's merged rules when the file value is empty.
 2. Research configuration has a separate reader: an explicitly present file field wins, including an empty value; otherwise it falls back to merged rules.
 3. ActionSequence fields merge engine rules, then file fields, then the captured map overlay. Do not assume this precedence applies to every subsystem.
-4. Passive registry values from the available sources are collected and normalized. Research registration uses nonnegative numeric keys; file entries replace merged-rule entries with the same numeric key.
+4. Passive registry values from the available sources are collected and normalized. Numbered research entries in the file replace merged-rule entries with the same numeric key. Appended entries follow numbered entries in file order.
 
 Use UTF-8 for authored files. IDs and most enumerated values are normalized case-insensitively; prefer consistent ASCII IDs. Display text and `Script.Param.*` values preserve case. UTF-8 display text falls back to the Windows code page if necessary. Semicolons introduce configuration comments; do not depend on semicolons inside a string value being preserved.
 
 Use `yes` or `no` for booleans unless a field explicitly documents additional forms. Most passive booleans do not accept `true` or `1`. Lists normally use ASCII commas. List duplicate behavior is context-specific: ordinary ID lists deduplicate; passive `Actions` preserves repeated steps; research `Effects` deduplicates effect IDs.
 
 Keep IDs and values short. Skill/project IDs should not exceed 127 bytes. Many ordinary INI fields use a 2,048-byte read buffer. Avoid huge action lists and split complex logic into scripts or reusable sections.
+
+### Sound and EVA audiences
+
+Set `Audience=Self`, `Allies` (owner and allies), or `All` (default) on a sound in `soundmd.ini` or a voice in `evamd.ini`. An explicit Starfall playback setting such as `Action.Sound.Audience=All` overrides the resource. Direct WAV playback has no bank setting.
+
+```ini
+; soundmd.ini
+[HornetTakeoff]
+Audience=Allies
+
+; evamd.ini
+[EVA_InsufficientFunds]
+Audience=Self
+```
+
+Supported native sources include map audio and EVA actions, waypoint sounds, and selected unit, building, animation and superweapon calls. The filter only narrows existing playback. Native calls without an identified source retain the original behavior. No house is inferred from nearby objects.
 
 ## Registries and a complete passive example
 
@@ -101,7 +117,14 @@ SF01=(superweapon section ID)
 ; Registers a native superweapon that can use Type=ActionSequence.
 ```
 
-For grant and map-script preset numbers, use canonical nonnegative decimal integers without leading zeros. Use unused numeric slots in passive/research registries when merging into an existing mod.
+For grant and map-script preset numbers, use canonical nonnegative decimal integers without leading zeros. In `Starfall.ini`, repeat `+=ID` on separate lines to append entries alongside numbered keys. This works for PassiveTypes (including active skills), ResearchTypes, ResearchBondTypes, PickupTypes, LogisticsItems, UnitOrders and LuaScripts with either StrictCase setting.
+
+```ini
+[Starfall.PassiveTypes]
+0=First
++=Second
++=Third
+```
 
 **Complete Starfall.ini example**, assuming the native `MTNK` unit type exists:
 

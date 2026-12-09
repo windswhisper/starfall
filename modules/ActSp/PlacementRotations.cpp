@@ -293,18 +293,24 @@ bool command(EventClass* event) {
             applyTurretRate(variant);
             ActSp::TurretArc::placed(variant,step);
         }
-        if(!replace) return true;
         if(owner==HouseClass::CurrentPlayer) {
-            auto& d=DisplayClass::Instance;
-            if(d.CurrentBuildingCopy==original) {d.CurrentBuildingCopy=variant;d.CurrentBuildingTypeCopy=type;}
-            if(d.CurrentBuilding==original) {d.CurrentBuilding=variant;d.CurrentBuildingType=type;}
-            // Native Q/W references to the last purchased building.
-            for(auto slot:{0xB0FE5Cu,0xB0FE60u}) {
-                auto& last=*reinterpret_cast<BuildingClass**>(slot);
-                if(last==original) last=variant;
+            auto& display=DisplayClass::Instance;
+            // Q/W can still hold the originally paid object after the factory
+            // handed off its variant. Retire only this completed placement.
+            original->ClearSidebarTabObject();
+            if(replace) variant->ClearSidebarTabObject();
+            if(display.CurrentBuildingCopy==original || display.CurrentBuildingCopy==variant) {
+                display.CurrentBuildingCopy=nullptr;
+                display.CurrentBuildingTypeCopy=nullptr;
+                display.CurrentFoundationCopy_Data=nullptr;
+            }
+            if(display.CurrentBuilding==original || display.CurrentBuilding==variant) {
+                display.SetActiveFoundation(nullptr);
+                display.CurrentBuilding=nullptr;
+                display.CurrentBuildingType=nullptr;
             }
         }
-        original->UnInit();
+        if(replace) original->UnInit();
     }
     else if(replace) {factory->Object=original;variant->UnInit();}
     return true;

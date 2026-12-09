@@ -72,6 +72,14 @@ if ($Case -in 'conversion','spawn-docks','ground-docks','projectile-blocker','pi
     Copy-Item -LiteralPath (Join-Path $fixture 'SpawnRules.ini') -Destination $run
     [IO.File]::WriteAllText((Join-Path $run 'rules_include.ini'),"[#include]`r`n1=rules_triumph.ini`r`n2=SpawnRules.ini`r`n")
 }
+if ($Case -eq 'ground-docks') {
+    Copy-Item -LiteralPath (Join-Path $fixture 'GroundDock.art.ini') -Destination $run
+    [IO.File]::WriteAllLines((Join-Path $run 'art_include.ini'),@('[#include]','1=art_triumph.ini','2=GroundDock.art.ini'))
+}
+if ($Case -eq 'piercing') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'game/multi-shot/Tracer.art.ini') -Destination $run
+    [IO.File]::WriteAllLines((Join-Path $run 'art_include.ini'),@('[#include]','1=art_triumph.ini','2=Tracer.art.ini'))
+}
 if ($Case -eq 'projectile-script') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'game/mix-assets/expandmd97.mix') -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'ReturnWave.lua') -Destination $run
@@ -89,8 +97,8 @@ if ($Case -eq 'actsp') {
     # The test game's rulesmd.ini includes rules_include.ini through Ares.
     $rules=[IO.File]::ReadAllText((Join-Path $fixture 'rules_include.ini')).Replace('1=rules_triumph.ini',"1=rules_triumph.ini`r`n2=GrizzlyOutpost.rules.ini")
     [IO.File]::WriteAllText((Join-Path $run 'rules_include.ini'),$rules)
-    $grizzly=Join-Path $root 'examples/GrizzlyOutpost'
-    Copy-Item -LiteralPath (Join-Path $root 'examples/GrizzlyGroundOutpost/GrizzlyGround.rules.ini') -Destination $run
+    $grizzly=Join-Path $fixture 'GrizzlyOutpost'
+    Copy-Item -LiteralPath (Join-Path $grizzly 'GrizzlyGround.rules.ini') -Destination $run
     foreach ($name in 'GrizzlyOutpost.rules.ini','GrizzlyOutpost.art.ini','asgrdrn.vxl','asgrdrn.hva') {
         Copy-Item -LiteralPath (Join-Path $grizzly $name) -Destination $run
     }
@@ -229,6 +237,10 @@ if ($Case -eq 'research-hud') {
     Copy-Item -LiteralPath (Join-Path $fixture 'ui-test.wav') -Destination $run
 }
 Copy-Item -LiteralPath $map -Destination (Join-Path $run 'spawnmap.ini')
+if ($Case -eq 'super-messages') {
+    Copy-Item -LiteralPath (Join-Path $fixture 'Notify.lua') -Destination $run
+    [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Rules.ini')))
+}
 if ($Case -eq 'hex-test-lab') {
     Copy-Item -LiteralPath (Join-Path $hexRoot 'HexDemo/Starfall_HexResearchLab.map') -Destination (Join-Path $run 'spawnmap.ini') -Force
 }
@@ -292,6 +304,8 @@ if($SpawnerOverride) {
 }
 $records = (New-Item -Force -ItemType Directory (Join-Path $PSScriptRoot 'local/records')).FullName
 if ($Case -eq 'action-sequence') { $spawn=$spawn.Replace('Superweapons=False','Superweapons=True') }
+# Keep the multi-shot probe cells free of randomly placed starting escorts.
+if ($Case -eq 'multi-shot') { $spawn=$spawn.Replace('UnitCount=10','UnitCount=0') }
 $freshSpawn=$spawn
 $phases=if($PhobosPackageDirectory -and $definition.PSObject.Properties['PhobosPhases']) {@($definition.PhobosPhases)} else {@($definition.Phases)}
 foreach ($phase in $phases) {

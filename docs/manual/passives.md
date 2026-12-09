@@ -505,6 +505,20 @@ Modifier.SecondaryWeapon=(text or ID)
 ; Replace standard secondary slot.
 ; Accepted value: Existing weapon ID
 
+Modifier.TimeStasis=(boolean)
+; Suspend actions, movement, turning and rearming. Aircraft hold altitude.
+; Use the native translucent temporal effect without erasing the unit.
+; Buildings stop producing and consuming power. Production, logistics and research
+; income pause. The building still counts toward prerequisites.
+; Shared recharge pauses only if no other operational building provides that superweapon.
+; One-time grants keep their own timers.
+; Accepted value: yes / no (default no)
+
+Modifier.TimeStasis.Immune=(boolean)
+; Prevent damage, selection and targeting during stasis. Set to no to allow all three.
+; Requires Modifier.TimeStasis=yes. Any active immune source takes precedence.
+; Accepted value: yes / no (default yes)
+
 Modifier.EMP=(boolean)
 ; Starfall-managed stoppage; airborne vehicles/aircraft can crash.
 ; Accepted value: yes / no
@@ -655,7 +669,7 @@ Weapon-slot disabling takes precedence over replacement. Multiple active replace
 
 Ivan bombs snapshot the planter’s firepower and projectile scale at planting, applying the scale to the native explosion radius. Native rocket-locomotor impacts (including V3 missiles) also honor the missile’s firepower and projectile scale; their impact animations scale with the blast. The missile’s own VisualScale controls its body. Shared warhead radii are restored after each synchronous impact.
 
-Projectile scale is captured at launch; later state changes do not resize an already launched shot. Scaling an original `CellSpread=0` does not create an area. Each multishot branch keeps its own eligible enemy while the primary target, weapon and firing slot stay the same. Vacant branches acquire the nearest remaining eligible enemies on the next volley. Saving and loading preserves these assignments. Each enemy receives at most one extra projectile. Contributions add, fractional counts round down, and negative formula results contribute zero. Extra shots do not consume additional ammo or recursively emit `OnFire`. Electric bolts, lasers, radiation beams and directed particles are drawn separately for each target. Sonic weapons retain their native primary wave. Each extra hit sends three curved refraction fronts toward the target position recorded at launch. Weapons with `IsMagBeam=yes` fire only at their primary target, regardless of the multishot count. Native spawner, disk laser and `LimboLaunch` weapons keep their own firing paths.
+Projectile scale is captured at launch; later state changes do not resize an already launched shot. Scaling an original `CellSpread=0` does not create an area. Multishot uses the current firing slot, including replacement weapons. Extra targets must pass the weapon's range, air/ground, armor and native fire checks. Ordinary attacks select enemies even on forced fire. Negative-damage weapons select wounded friendly units. Friendly-only support weapons can select healthy units. The firer and primary target are excluded. Each multishot branch keeps its own eligible target while the primary target, weapon and firing slot stay the same. Vacant branches acquire the nearest remaining eligible targets on the next volley. Saving and loading preserves these assignments. Each target receives at most one extra projectile. Contributions add, fractional counts round down, and negative formula results contribute zero. Extra shots do not consume additional ammo or recursively emit `OnFire`. Electric bolts, lasers, radiation beams and directed particles are drawn separately for each target. Sonic weapons retain their native primary wave. Each extra hit sends three curved refraction fronts toward the target position recorded at launch. Weapons with `IsMagBeam=yes` fire only at their primary target, regardless of the multishot count. Native spawner, disk laser and `LimboLaunch` weapons keep their own firing paths.
 
 Starfall EMP is separate from Ares timers and native `IsUnderEMP`. Multiple Starfall sources must all expire before it releases. Native iron curtain/force shield presentation takes precedence over tint; ordinary immunity does not promise to block forced damage or every third-party effect.
 
@@ -911,6 +925,7 @@ Action=ChangeOwner
 
 Action=SpawnPickup
 ; Required Action.PickupType, an ID registered in [Starfall.PickupTypes].
+; Action.Owner=None (public), Self, Attacker, Victim, Neutral or Player1 through Player8. Action.AllowAllies=yes (default) admits the owner and its current allies. Set it to no for owner-only collection.
 ; Place a non-blocking ground pickup at the selected cell, searching outward up to 3 cells if necessary.
 
 Action=RemovePickup
@@ -1007,6 +1022,18 @@ Action=PlayAnim
 Action=PlaySound
 ; Action.Sound.
 ; Native sound ID or wav: followed by a PCM WAV path.
+; Action.Sound.Audience=All (Self, Allies or All). Spatial restrictions still apply.
+
+Action=PlayEVA
+; Action.EVA=EVA_InsufficientFunds uses the native EVA queue.
+; Action.EVA.Audience=All (Self, Allies or All).
+
+Action=ShowMessage
+; Use the native upper-left message list, default message delay and source player's color.
+; Set at least one line using literal text or csf:LABEL. Omitted audiences see nothing.
+Action.Text=Supply delivered
+Action.Text.Allies=An ally received supplies
+Action.Text.Enemies=An enemy received supplies
 
 Action=ShakeScreen
 ; Action.ShakeX=0, Action.ShakeY=4, Action.ShakeLocal=yes.
@@ -1127,7 +1154,12 @@ Action.FLH=(forward,left,height integer offsets)
 ; Signed forward, left and height offsets, default 0,0,0. One horizontal cell equals 256 leptons. Each component accepts −8192 through 8192. Added to the named node's FLH when present.
 
 Action.TransportFire=(FollowTransport or Disabled)
-; FollowTransport (default) permits fire from an open-topped transport carrying the parent. Disabled suppresses mounted fire during transport.
+; FollowTransport (default) permits fire from an open-topped transport carrying the parent. Disabled suppresses mounted fire during transport. With OpenTopped.Nested=yes, FollowTransport uses the outermost carrier for targeting, firing and orders when every carrier is open-topped.
+
+Action.ShareExperience=(yes or no)
+; Default: no. When enabled, only the parent receives the child's kill experience.
+; Trainable children mirror the parent's veterancy while attached, including at installation.
+; A Trainable=no child contributes experience without ranking up. Detaching ends sharing.
 
 Action.ExcludeParentPassives=(list)
 ; Comma-separated parent passive IDs to omit from ordinary state inheritance. Defaults to empty.
@@ -1380,6 +1412,8 @@ Action.Jump.TakeoffAnim=SMKPUFF
 Action.Jump.TakeoffSound=HornetTakeoff
 Action.Jump.LandAnim=DROPLAND
 Action.Jump.LandSound=HornetLanding
+Action.Jump.TakeoffSound.Audience=All
+Action.Jump.LandSound.Audience=All
 ```
 
 `Active.Range` sets the horizontal limit (default 6 cells). `Action.Jump.Height` is the arc height above the line joining takeoff and landing, in cells (default 3). Both accept integers from 1 to 128. `Action.Jump.Duration` accepts 1 to 3600 simulation frames (default 15). The native active jump starts its cooldown (default 120 frames) only after takeoff succeeds. Takeoff interrupts the vehicle's orders.
@@ -1634,6 +1668,15 @@ TriggerAnim.Target=(Self or Target)
 ; Self or Target; unavailable target/location skips playback.
 ; Default: Self
 
+TriggerEVA=(EVA ID)
+; Plays at the same time as TriggerSound. Either can be used alone.
+TriggerEVA.Audience=All
+TriggerSound.Audience=All
+; Self means the initiating player. Allies includes that player and allies.
+; Omitted audiences inherit the soundmd.ini or evamd.ini Audience (default All).
+; Explicit All overrides the resource. Restricted Starfall audio is silent without an owner.
+; Only playback is filtered. Action success, cooldown and counts are shared.
+
 TriggerSound=(sound ID or wav:file path)
 ; Play once at the holder after trigger checks, or after a successful damage interception.
 ; WhileState plays once on entry after its delay and can play again after leaving the state.
@@ -1650,7 +1693,7 @@ Tint.Strength=(number)
 
 ```
 
-Registered animation IDs must exist. A visuals-only passive can omit Trigger when its section contains only supported Anim/GainAnim/Tint/Stack.Max fields. A conditional visuals-only passive can use WhileState with a condition. An ordinary event can omit actions when TriggerAnim or TriggerSound supplies the effect. When actions are present, their success determines cooldown.
+Registered animation IDs must exist. A visuals-only passive can omit Trigger when its section contains only supported Anim/GainAnim/Tint/Stack.Max fields. A conditional visuals-only passive can use WhileState with a condition. An ordinary event can omit actions when TriggerAnim, TriggerSound or TriggerEVA supplies the effect. When actions are present, their success determines cooldown.
 
 Attached animations hide while cloaked/off-map and disappear when ownership is lost. The strongest active tint wins. Ties use the first passive ID in case-insensitive lexical order. Cloaking hides the tint, and iron curtain or force shield takes visual precedence. Tint does not alter damage or ownership. Passive visuals, state-entry tracking, and supported animation state persist across saves.
 

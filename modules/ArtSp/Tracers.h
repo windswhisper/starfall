@@ -19,7 +19,7 @@ void clearRules();
 void forget(unsigned firer);
 // Sample cadence once for the entire shot, including any additional targets.
 const Style* select(unsigned firer, WeaponTypeClass* weapon);
-const Style* onShot(unsigned firer,BulletClass* bullet,const CoordStruct& muzzle,unsigned frame);
+const Style* onShot(unsigned firer,WeaponTypeClass* weapon,BulletClass* bullet,const CoordStruct& muzzle,unsigned frame);
 void launch(const Style& style, const CoordStruct& from, const CoordStruct& to, unsigned frame);
 void expire(unsigned frame);
 void clearTrails();

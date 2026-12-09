@@ -105,6 +105,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestVehicleJump,5) {
         if(frame==27) {
             check(ForceMove::motions.contains(a) && ForceMove::motions.contains(b) && end(a)==goal &&
                 ForceMove::motions.at(a).landing && objects.at(a)->IsInAir(),"restored flight");
+            check(ForceMove::motions.at(a).landing->effect.audience==AudioAudience::Self,"landing audience survives flight");
         } else {
             DWORD heavy,armored;
             check(bool(std::ifstream("heavy.ids")>>heavy>>armored) && objects.contains(heavy) &&

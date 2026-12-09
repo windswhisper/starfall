@@ -10,6 +10,8 @@
 [被动 ID]
 Modifier.MultiShot=(非负整数、公式或布尔值)
 ; 每次射击额外选择的不同目标数量；yes 等同于 $(This.Stack)。
+; 按本次开火的武器和弹头筛选。普通攻击只选敌人，治疗和维修只选受损的己方或盟友单位。
+; 仅对友军生效的增益可选择满血单位。射击者和主目标不参与额外选取。
 ; 也可写 MultiShot；两个别名只能选一个。
 
 Modifier.MultiShot.PreferSameLayer=(布尔值)
@@ -34,6 +36,16 @@ Modifier.PrimaryWeapon=(武器 ID)
 
 Modifier.SecondaryWeapon=(武器 ID)
 ; 替换标准副武器槽；禁用优先于替换。
+
+Modifier.TimeStasis=(布尔值)
+; 暂停单位行动，保持当前姿态和飞行高度，显示超时空凝滞的半透明效果。
+; 建筑暂停供电、耗电、生产、物流和科研点产出，仍满足科技前提。
+; 同一超武没有其他可用建筑提供时暂停充能，解除后继续计时。
+; 默认值：no。
+
+Modifier.TimeStasis.Immune=(布尔值)
+; 凝滞期间免疫伤害，无法被选中或指定为目标。设为 no 时仍暂停行动。
+; 默认值：yes；仅在 Modifier.TimeStasis=yes 时有效。
 
 Modifier.EMP=(布尔值)
 ; 施加流火管理的瘫痪效果；空中单位可能坠毁。

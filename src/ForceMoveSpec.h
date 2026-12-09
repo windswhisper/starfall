@@ -1,4 +1,5 @@
 #pragma once
+#include "AudioAudience.h"
 #include <cmath>
 #include <optional>
 #include <string>
@@ -8,6 +9,7 @@ enum class Easing { Linear, EaseOut, EaseIn, EaseInOut };
 enum class Mode { Offset, Push, Pull, Launch };
 struct JumpEffect {
     std::string anim,sound;
+    AudioAudience audience=AudioAudience::Inherit;
 };
 struct EjectSpec {
     int range=8,openHeight=3,interval=9;

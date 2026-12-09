@@ -2,6 +2,11 @@
 #include <EventClass.h>
 #include <MapClass.h>
 #include <map>
+#include <charconv>
+#include <Unsorted.h>
+#include <Surface.h>
+#include <VoxClass.h>
+#include "../../src/ConfigText.h"
 #include <set>
 #include "ActSp.h"
 #include "GuardPoints.h"
@@ -17,6 +22,16 @@
 
 namespace {
 std::map<DWORD,CellStruct> overrides;
+std::map<BuildingTypeClass*,int> ranges;
+int rangeOf(BuildingClass* building) {
+    if(ranges.empty() || !building) return -1;
+    const auto it=ranges.find(building->Type);
+    return it==ranges.end()?-1:it->second;
+}
+bool rallyBuilding(BuildingClass* b) {
+    return b && b->Owner && b->Owner->IsControlledByCurrentPlayer() && b->IsOnMap && !b->InLimbo &&
+        b->IsAlive && b->CurrentMission!=Mission::Selling && (b->IsUnitFactory() || GuardPoints::eligible(b));
+}
 constexpr wchar_t streamName[]=L"ActSp.GuardPoints";
 constexpr DWORD formatVersion=6;
 
@@ -128,12 +143,51 @@ bool readPoints(IStream* stream) {
 }
 }
 
-CellStruct GuardPoints::station(DWORD ownerId,CellStruct fallback) {
-    auto found=overrides.find(ownerId);
-    return found==overrides.end()?fallback:found->second;
+void GuardPoints::clearRanges() {ranges.clear();}
+void GuardPoints::configureRange(BuildingTypeClass* type,const std::string& raw) {
+    ranges.erase(type);
+    const auto value=ConfigText::trim(raw);
+    int radius=0;
+    const auto end=value.data()+value.size();
+    auto parsed=std::from_chars(value.data(),end,radius);
+    if(parsed.ec!=std::errc{} || parsed.ptr!=end || radius< -1 || radius>724) {
+        ConfigText::configLog(std::string("[")+type->ID+"] invalid RallyPoint.Range="+raw);
+        return;
+    }
+    if(radius>=0) ranges[type]=radius;
+}
+bool GuardPoints::inRange(BuildingClass* b,CellStruct cell) {
+    const int radius=rangeOf(b);
+    if(radius<0) return true;
+    const auto center=b->GetCenterCoords(),point=CellClass::Cell2Coord(cell);
+    const long long dx=point.X-center.X,dy=point.Y-center.Y,r=radius*256LL;
+    return dx*dx+dy*dy<=r*r;
+}
+bool GuardPoints::blockedSelection(CellStruct cell) {
+    if(ranges.empty() || !ObjectClass::CurrentObjects.Count) return false;
+    for(auto object:ObjectClass::CurrentObjects) {
+        auto b=abstract_cast<BuildingClass*>(object);
+        if(!rallyBuilding(b) || inRange(b,cell)) return false;
+    }
+    return true;
+}
+void GuardPoints::drawRanges() {
+    if(ranges.empty() || !DSurface::Temp || !HouseClass::CurrentPlayer) return;
+    for(auto object:ObjectClass::CurrentObjects) {
+        auto b=abstract_cast<BuildingClass*>(object);
+        const int radius=rangeOf(b);
+        if(radius>0 && rallyBuilding(b))
+            Game::DrawRadialIndicator(false,true,b->GetCenterCoords(),b->Owner->Color,static_cast<float>(radius),false,true);
+    }
+}
+CellStruct GuardPoints::station(TechnoClass* owner,CellStruct fallback) {
+    auto found=overrides.find(owner->UniqueID);
+    auto point=found==overrides.end()?fallback:found->second;
+    if(!ranges.empty() && !inRange(abstract_cast<BuildingClass*>(owner),point)) return {-1,-1};
+    return point;
 }
 bool GuardPoints::set(TechnoClass* owner,CellStruct cell) {
-    if(!eligible(owner) || !playable(cell)) return false;
+    if(!eligible(owner) || !playable(cell) || !inRange(abstract_cast<BuildingClass*>(owner),cell)) return false;
     overrides[owner->UniqueID]=cell;
     return true;
 }
@@ -144,7 +198,10 @@ DEFINE_HOOK(0x44776D,ActSp_GuardRallyAction,5) {
     if(action!=Action::None && action!=Action::Move && action!=Action::NoMove) return 0;
     auto building=R->ESI<BuildingClass*>();
     auto cell=R->Stack<const CellStruct*>(0x1C);
-    if(cell && needsRallyCommand(building) && playable(*cell)) R->EBX(Action::Move);
+    if(cell && needsRallyCommand(building) && playable(*cell))
+        R->EBX(GuardPoints::inRange(building,*cell)?Action::Move:Action::NoMove);
+    else if(cell && action==Action::Move && !GuardPoints::inRange(building,*cell) &&
+            building->IsUnitFactory() && !building->Type->UndeploysInto) R->EBX(Action::NoMove);
     return 0;
 }
 // Non-factory outposts use the same synchronized Archive event as native factory rally points.
@@ -152,11 +209,47 @@ DEFINE_HOOK(0x44373D,ActSp_ClickGuardRally,6) {
     auto building=R->ESI<BuildingClass*>();
     auto cell=R->Stack<const CellStruct*>(0x8C);
     if(R->EAX<Action>()!=Action::Move || !needsRallyCommand(building)) return 0;
-    if(cell && playable(*cell)) {
+    if(cell && playable(*cell) && GuardPoints::inRange(building,*cell)) {
         EventClass order(building->Owner->ArrayIndex,EventType::Archive,TargetClass(building),TargetClass(*cell));
-        EventClass::OutList.Add(order);
+        if(EventClass::OutList.Add(order)) VoxClass::Play("EVA_NewRallyPointEstablished");
     }
     return 0x44384E;
+}
+// Use the factory line renderer for selected guard posts. A Lua order can
+// override the guard destination without changing the factory archive target.
+namespace {
+CellClass* guardLineTarget(BuildingClass* b) {
+    if(b->CurrentMission==Mission::Selling || overrides.empty()) return nullptr;
+    auto point=overrides.find(b->UniqueID);
+    if(point==overrides.end() || !GuardPoints::eligible(b) || !GuardPoints::inRange(b,point->second)) return nullptr;
+    return MapClass::Instance.TryGetCellAt(point->second);
+}
+}
+DEFINE_HOOK(0x6DAAAA,ActSp_GuardRallyLine,8) {
+    if(R->AL()) return 0x6DAAB2; // Continue through the native factory and Phobos checks.
+    return guardLineTarget(R->EDI<BuildingClass*>())?0x6DAAC0:0x6DAD45;
+}
+DEFINE_HOOK(0x6DAB20,ActSp_GuardRallyLineTarget,6) {
+    auto b=R->EDI<BuildingClass*>();
+    if(b->IsUnitFactory()) return 0;
+    auto cell=guardLineTarget(b);
+    if(!cell) return 0x6DAD45;
+    R->ECX(cell);
+    return 0x6DAB26;
+}
+
+// Check both the requested cell and the passable cell chosen by SetRallypoint.
+// The original procedure also serves undeployment, which must stay unrestricted.
+DEFINE_HOOK(0x44386D,ActSp_FactoryRallyRequest,5) {
+    auto b=R->ECX<BuildingClass*>();
+    auto cell=R->EAX<const CellStruct*>();
+    if(cell && !GuardPoints::inRange(b,*cell) && !b->Type->UndeploysInto) return 0x443A72;
+    return 0;
+}
+DEFINE_HOOK(0x44397D,ActSp_FactoryRallyResolved,9) {
+    auto b=R->EBP<BuildingClass*>();
+    if(!GuardPoints::inRange(b,R->Stack<CellStruct>(0x24)) && !b->Type->UndeploysInto) return 0x443A6E;
+    return 0;
 }
 // Only the execution of the network event changes the guard point, never local mouse input.
 DEFINE_HOOK(0x4C6DD3,ActSp_ApplyGuardRally,8) {
@@ -164,12 +257,18 @@ DEFINE_HOOK(0x4C6DD3,ActSp_ApplyGuardRally,8) {
     auto& target=R->ESI<EventClass*>()->Archive.Whom2;
     if(owner->WhatAmI()==AbstractType::Building && owner->CurrentMission!=Mission::Selling &&
        target.m_RTTI==static_cast<unsigned char>(AbstractType::Cell)) {
-        if(auto cell=target.As_Cell()) GuardPoints::set(owner,cell->MapCoords);
+        if(auto cell=target.As_Cell()) {
+            auto b=static_cast<BuildingClass*>(owner);
+            if(!GuardPoints::inRange(b,cell->MapCoords) && !b->Type->UndeploysInto &&
+               (b->IsUnitFactory() || GuardPoints::eligible(b))) return 0x4C6DE3;
+            GuardPoints::set(owner,cell->MapCoords);
+        }
     }
     return 0;
 }
 
 void ActSp::reset() {
+    GuardPoints::clearRanges();
     TurretArc::placementTurns.clear();
     Piercing::reset();
     FireOrigin::reset();

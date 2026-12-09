@@ -54,7 +54,7 @@ int nearbyUnits(lua_State* L) {
 int action(lua_State* L) {
     auto& ctx=current(L);
     const string name=lower(luaL_checkstring(L,2));
-    if(!includes({"detonatewarhead","fireweapon","playanim","playsound","spawnparticlesystem"},name))
+    if(!includes({"detonatewarhead","fireweapon","playanim","playsound","playeva","showmessage","spawnparticlesystem"},name))
         return luaL_error(L,"unsupported projectile action %s",name.c_str());
     chargeOperations(L,1);
     luaL_checktype(L,3,LUA_TTABLE);
@@ -83,7 +83,9 @@ int action(lua_State* L) {
         } else {
             const bool valid=(name=="detonatewarhead" && (key=="warhead" || key=="amount")) ||
                 (name=="fireweapon" && key=="weapon") || (name=="playanim" && key=="anim") ||
-                (name=="playsound" && key=="sound") || (name=="spawnparticlesystem" && key=="particlesystem");
+                (name=="playsound" && (key=="sound" || key=="sound.audience")) ||
+                (name=="showmessage" && includes({"text","text.allies","text.enemies"},key)) ||
+                (name=="playeva" && (key=="eva" || key=="eva.audience")) || (name=="spawnparticlesystem" && key=="particlesystem");
             if(!valid || !lua_isstring(L,-1)) return luaL_error(L,"invalid projectile action field %s",key.c_str());
             if(!fields.emplace("action."+key,lua_tostring(L,-1)).second) return luaL_error(L,"duplicate action field");
         }
@@ -97,10 +99,12 @@ int action(lua_State* L) {
     auto cell=MapClass::Instance.TryGetCellAt(destination);
     auto house=EntityWalls::firingHouse(b);
     bool ok=false;
-    if(cell && !lostTarget) {
+    if(name=="showmessage") {effect.message->show(house);ok=true;}
+    else if(cell && !lostTarget) {
         AbstractClass* aim=unit?static_cast<AbstractClass*>(unit):cell;
         if(name=="playanim") ok=playSkillAnim(effect.playAnim,unit,destination,house)!=nullptr;
-        else if(name=="playsound") {playActionSound(effect.sound,destination);ok=true;}
+        else if(name=="playsound") {playActionSound(effect.sound,destination,house,effect.audience);ok=true;}
+        else if(name=="playeva") {playEVA(effect.eva,house,effect.audience);ok=true;}
         else if(name=="spawnparticlesystem") ok=particleEffect(effect,b->Owner,aim,origin,destination,house);
         else ok=weaponEffect(effect,b->Owner,aim,destination,origin,house,
                              name=="fireweapon"?std::optional<CoordStruct>{origin}:std::nullopt);

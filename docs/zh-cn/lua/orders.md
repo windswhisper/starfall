@@ -15,7 +15,7 @@
 | `unit:startOrder(id, area)` | 开始已注册的 ActSp 持续单位指令；区域包含中心格和半径。 |
 | `unit:currentOrder()` | 返回当前持续单位指令 ID；没有时返回 `nil`。 |
 | `unit:cancelOrder(id)` | 取消当前持续单位指令；ID 可省略，填写时须与当前指令相同。 |
-| `unit:setDroneGuardCell(point)` | 为符合条件的 ActSp 母体或哨站设置子机警戒格。 |
+| `unit:setDroneGuardCell(point)` | 为符合条件的 ActSp 母体或哨站设置子机警戒格。超出建筑的 `RallyPoint.Range` 时返回 `false`。 |
 
 除 `currentOrder()` 外，上述方法返回布尔值，表示指令是否被接受或成功取消。地图点使用可游玩范围内的整数格坐标；单位失效、在载具内、受到 EMP 或处于强制位移等不兼容状态时，指令可能失败。
 

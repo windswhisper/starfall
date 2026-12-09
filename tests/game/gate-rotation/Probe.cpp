@@ -221,11 +221,22 @@ DEFINE_HOOK(0x55B4EB,SF_TestGateRotation,5) {
         event.IsExecuted=false;
         reinterpret_cast<void(__thiscall*)(EventClass*)>(0x4C6CB0)(&event);
     };
+    // Production normally registers its completed product for the Q/W commands.
+    reinterpret_cast<void(__thiscall*)(BuildingClass*)>(0x734250)(product);
+    auto& sidebarProduct=*reinterpret_cast<BuildingClass**>(a->BuildCat==BuildCat::Combat?0xB0FE60u:0xB0FE5Cu);
+    check(sidebarProduct==product,"completed gate available to sidebar hotkey");
     place({54,70});
+    check(sidebarProduct==product,"blocked placement retains hotkey product");
     check(queue->Object==product && product->InLimbo && MapClass::Instance.GetCellAt(CellStruct{54,70})->GetBuilding()==yard,"blocked variant keeps paid gate");
     place({59,70});
     auto gate=MapClass::Instance.GetCellAt(CellStruct{59,71})->GetBuilding();
     check(gate && gate->Type==b && gate->Owner==h && !MapClass::Instance.GetCellAt(CellStruct{60,70})->GetBuilding(),"placed vertical gate from paid horizontal gate");
+    check(!sidebarProduct && !display.CurrentBuilding && !display.CurrentBuildingType,
+          "placed variant cleared from sidebar and preview");
+    for(auto command:{0x535D90u,0x535E50u}) {
+        reinterpret_cast<void(__stdcall*)(int)>(command)(0);
+        check(!display.CurrentBuilding && !display.CurrentFoundation_Data,"Q and W leave no placement ghost");
+    }
     check(h->CanBuild(a,true,false)!=CanBuildResult::Buildable,"combined build limit");
     check(h->CanBuild(pill,false,false)==CanBuildResult::Buildable,"parent prerequisite");
     Research::ensureReady();

@@ -50,6 +50,7 @@ void retryDockWaiters() {
         auto found=trips.find(*current);
         if(found==trips.end()) {dockWaiters.erase(current);continue;}
         auto& t=found->second;
+        if(TimeStasis::frozen(*current) || TimeStasis::frozen(t.home)) continue;
         TargetClass target;target.m_RTTI=static_cast<unsigned char>(AbstractType::Abstract);
         target.m_ID=*current;auto truck=target.As_Unit();
         target.m_ID=t.home;auto home=t.home?target.As_Building():nullptr;

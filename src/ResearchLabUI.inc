@@ -24,8 +24,10 @@ bool matchesUnit(const std::string& id,const std::wstring& query) {
 }
 bool matchesProject(const Research::Option& option,const std::wstring& query) {
     return contains(option.name,query) || contains(wideId(option.id),query) || contains(option.targetLabel,query) ||
+        std::any_of(option.technologies.begin(),option.technologies.end(),[&](const auto& id){return matchesUnit(id,query);}) ||
         std::any_of(option.effects.begin(),option.effects.end(),[&](const auto& effect) {
-            return matchesUnit(effect.technology,query) || matchesUnit(effect.from,query) || matchesUnit(effect.to,query) ||
+            return std::any_of(effect.technologies.begin(),effect.technologies.end(),[&](const auto& id){return matchesUnit(id,query);}) ||
+                matchesUnit(effect.from,query) || matchesUnit(effect.to,query) ||
                 std::any_of(effect.types.begin(),effect.types.end(),[&](const auto& type){return matchesUnit(type,query);});
         });
 }

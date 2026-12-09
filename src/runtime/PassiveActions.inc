@@ -30,10 +30,10 @@ BulletVelocity launchVelocity(WeaponTypeClass* weapon,int speedValue,const Coord
 }
 void drawExtraWeaponVisual(TechnoClass*,AbstractClass*,int,WeaponTypeClass*,const CoordStruct&,HouseClass* = nullptr);
 
-void playWeaponReport(WeaponTypeClass* weapon,TechnoClass* firer,const CoordStruct& origin) {
+void playWeaponReport(WeaponTypeClass* weapon,TechnoClass* firer,const CoordStruct& origin,HouseClass* owner=nullptr) {
     if(!weapon || weapon->Report.Count<=0) return;
     const int index=firer?firer->ReportRandomSeed%weapon->Report.Count:0;
-    if(const int sound=weapon->Report[index];sound>=0) VocClass::PlayAt(sound,origin);
+    if(const int sound=weapon->Report[index];sound>=0) AudioRules::playAt(sound,origin,owner?owner:(firer?firer->Owner:nullptr));
 }
 
 bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* target,const CoordStruct& destination,const CoordStruct& fallbackOrigin,HouseClass* owner,std::optional<CoordStruct> explicitOrigin=std::nullopt,std::optional<int> damageOverride=std::nullopt) {
@@ -60,7 +60,7 @@ bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* targe
        ((!firer || target==firer || explicitOrigin) && origin==destination)) {
         const auto id=bullet->UniqueID;
         ActSp::RockerPitch::onShot(firer,weapon,target);
-        playWeaponReport(weapon,firer,origin);
+        playWeaponReport(weapon,firer,origin,owner);
         bullet->SetLocation(destination);
         bullet->Detonate(destination);
         bullet->UnInit();
@@ -73,7 +73,7 @@ bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* targe
         const auto id=bullet->UniqueID;bullet->UnInit();passiveBulletOwners.erase(id);return false;
     }
     ActSp::RockerPitch::onShot(firer,weapon,target);
-    playWeaponReport(weapon,firer,origin);
+    playWeaponReport(weapon,firer,origin,owner);
     const bool beam=weapon->IsLaser || weapon->IsElectricBolt || weapon->IsRadBeam;
     if((firer || customOrigin) && (beam || weapon->Anim.Count>0)) {
         if(beam) drawExtraWeaponVisual(firer,target,0,weapon,origin,owner);
@@ -172,6 +172,32 @@ struct SplitTargets {
     vector<DWORD> branches;
 };
 std::map<DWORD,SplitTargets> splitTargets;
+namespace SplitFire {
+struct Filter {
+    HouseClass* owner;
+    unsigned mask;
+    bool healing;
+    Filter(HouseClass* house,WeaponTypeClass* weapon,WarheadTypeClass* wh)
+        :owner(house),mask(All),healing(weapon->Damage<0) {
+        if(auto it=houses.find(weapon);it!=houses.end()) mask=it->second;
+        auto it=warheadHouses.find(wh);
+        if(!(it==warheadHouses.end()?wh->AffectsAllies:it->second.owner)) mask&=~Self;
+        if(!wh->AffectsAllies) mask&=~Ally;
+        if(it!=warheadHouses.end() && !it->second.enemies) mask&=~Enemy;
+        if(healing || wh->ElectricAssault || !(mask&Enemy)) mask&=Team;
+        else mask&=Enemy;
+    }
+    bool accepts(TechnoClass* other) const {
+        auto house=other->Owner;
+        if(!house || house->IsNeutral()) return false;
+        auto relation=owner==house?Self:owner->IsAlliedWith(house)?Ally:Enemy;
+        if(!(mask&relation)) return false;
+        if(!healing) return true;
+        auto hp=UnitHealth::read(other);
+        return hp.current<hp.maximum;
+    }
+};
+}
 void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractClass* primary,int slot,const CoordStruct& origin,
                const ArtSp::Tracers::Style* tracer) {
     if(!alive(unit) || !unit->Owner || !original || !primary || slot<0 || slot>=TechnoTypeClass::MaxWeapons) return;
@@ -181,6 +207,8 @@ void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractCla
     const auto settings=multiShotSettings(unit,primary);
     if(!settings.count) return;
     auto owner=unit->Owner;
+    const SplitFire::Filter filter(owner,weapon,original->WH);
+    if(!filter.mask) return;
     auto originUnit=unit->Transporter?unit->Transporter:unit;
     auto mount=unit->GetWeapon(slot);
     if(!mount || mount->WeaponType!=weapon) return;
@@ -201,11 +229,11 @@ void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractCla
     auto visit=[&](TechnoClass* other) {
         if(!alive(other) || other==primary || other==original->Target || other==unit || !other->Owner ||
            !other->IsOnMap || other->InLimbo || other->Transporter || other->IsSinking ||
-           other->Owner==owner || owner->IsAlliedWith(other->Owner) || other->Owner->IsNeutral() ||
+           !filter.accepts(other) ||
            !seen.insert(other->UniqueID).second) return false;
         if(ActSp::TurretArc::outside(unit,other)) return false;
-        if(other->Disguised && !other->IsClearlyVisibleTo(owner)) return false;
-        if(other->CloakState!=CloakState::Uncloaked) {
+        if((filter.mask&SplitFire::Enemy) && other->Disguised && !other->IsClearlyVisibleTo(owner)) return false;
+        if((filter.mask&SplitFire::Enemy) && other->CloakState!=CloakState::Uncloaked) {
             auto cell=other->GetCell();
             if(!cell || owner->ArrayIndex<0 || owner->ArrayIndex>=24 || !cell->Sensors_InclHouse(owner->ArrayIndex)) return false;
         }
@@ -230,7 +258,7 @@ void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractCla
         return a.unit->UniqueID<b.unit->UniqueID;
     });
     if(!count) return;
-    // Keep a surviving branch's index even when fewer enemies remain than available shots.
+    // Keep a surviving branch's index even when fewer targets remain than available shots.
     size_t slots=count;
     for(size_t i=0;i<count;++i) if(targets[i].oldSlot<settings.count)
         slots=std::max(slots,targets[i].oldSlot+1);
@@ -965,8 +993,9 @@ bool runScript(const PassiveAction&,Event&,Objects&,int);
 // alter whether the synchronized action list counts as successfully fired.
 std::map<string,int> soundIndices;
 string lastMissingSound;
-void playActionSound(const string& name,const CoordStruct& at) {
+void playActionSound(const string& name,const CoordStruct& at,HouseClass* owner,AudioAudience audience) {
     if(name.size()>4 && !_strnicmp(name.c_str(),"wav:",4)) {
+        if(audience!=AudioAudience::Inherit && !hearsAudio(audience,owner,HouseClass::CurrentPlayer)) return;
         // WAV playback is local presentation; gameplay success is unchanged.
         auto cell=MapClass::Instance.TryGetCellAt(at);
         if(cell && !cell->IsShrouded() && !cell->IsFogged() && TacticalClass::Instance) {
@@ -988,7 +1017,7 @@ void playActionSound(const string& name,const CoordStruct& at) {
         }
         it=soundIndices.emplace(name,index).first;
     }
-    VocClass::PlayAt(it->second,at);
+    AudioRules::playAt(it->second,at,owner,audience);
 }
 bool shakeVisibleAt(const CoordStruct& pos) {
     auto cell=MapClass::Instance.TryGetCellAt(pos);
@@ -1179,8 +1208,10 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
             auto unit=(!point && s.target!="victimlocation")?target:nullptr;
             return playSkillAnim(s.playAnim,unit,destination,actionOwner("self",e,holder,objects))!=nullptr;
         }
-        if(s.action=="playsound") {
-            playActionSound(s.sound,destination);
+        if(s.action=="playsound" || s.action=="playeva") {
+            auto owner=e.owner>=0?HouseClass::Array.GetItemOrDefault(e.owner):actionOwner("self",e,holder,objects);
+            if(s.action=="playeva") playEVA(s.eva,owner,s.audience);
+            else playActionSound(s.sound,destination,owner,s.audience);
             return true;
         }
         if(s.action=="shakescreen") {
@@ -1226,7 +1257,12 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
                 BuildingSpawn::create(static_cast<BuildingTypeClass*>(type),actionOwner(s.owner,e,holder,objects),destination,s.searchRadius);
         }
         if(s.action=="removepickup") return removePickups(s,CellClass::Coord2Cell(destination));
-        if(s.action=="spawnpickup") return placePickup(s.pickupType,CellClass::Coord2Cell(destination));
+        if(s.action=="spawnpickup") {
+            auto cell=CellClass::Coord2Cell(destination);
+            if(s.owner=="none") return placePickup(s.pickupType,cell);
+            auto owner=actionOwner(s.owner,e,holder,objects);
+            return owner && placePickup(s.pickupType,cell,owner,s.pickupAllowAllies);
+        }
         if(s.action=="spawncrate") {
             auto cell=CellClass::Coord2Cell(destination);
             return map.IsWithinUsableArea(cell,false) && map.PlacePowerupCrate(cell,s.crateType);
@@ -1502,6 +1538,11 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
 bool apply(const PassiveAction& s,Event& e,TechnoClass* holder,Objects& objects,int stacks,
            std::optional<DWORD> selected=std::nullopt,std::optional<CellStruct> point=std::nullopt,
            TechnoClass* tauntTarget=nullptr,std::optional<CoordStruct> fireOrigin=std::nullopt) {
+    if(s.action=="showmessage") {
+        auto owner=e.owner>=0?HouseClass::Array.GetItemOrDefault(e.owner):actionOwner("self",e,holder,objects);
+        s.message->show(owner);
+        return true; // Local visibility must never affect the rest of the action list.
+    }
     vector<DWORD> members;
     if(s.target=="spawned") {
         // A SpawnUnit targeted at its previous batch must not traverse its own output.

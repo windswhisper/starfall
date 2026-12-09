@@ -9,7 +9,7 @@
 ```ini
 [Starfall.ResearchTypes]
 0=(科研项目 ID)
-; 注册科研项目。合并配置时使用未占用的非负整数编号。
+; Starfall.ini 中可连续写 +=科研项目ID，按书写顺序追加到编号项之后。
 
 [科研项目 ID]
 Name=(文本或文本 ID)
@@ -59,6 +59,11 @@ Stages=(阶段 ID 列表)
 
 ```ini
 [科研项目 ID]
+Naval=(布尔值)
+; yes 时可玩区域内须有足够水格容纳至少一种科技等级可用的 BuildNavalYard 船厂。
+; 无需已建造船厂。未配置船厂列表时，只检查可玩区域内是否有水格。
+; 默认值：no。
+
 Countries=(国家 ID 列表或 *)
 ; 限制可以抽取或获得项目的国家；* 表示所有国家。
 ; 默认值：Countries 与 UnlockWithTech 均省略时不限制国家。

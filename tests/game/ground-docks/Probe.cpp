@@ -16,7 +16,7 @@ FootClass* child(const GroundGuards::Slot& slot) {
 }
 bool parked(BuildingClass* b,FootClass* u) {
     return u && u->IsOnMap && !u->InLimbo && b->ContainsLink(u) && u->ContainsLink(b) &&
-        u->GetCoords()==MapClass::Instance.GetCellAt(site)->GetCoords() && u->CurrentMission==Mission::Sleep;
+        u->GetMapCoords()==site && u->GetCoords()==b->GetCoords()+CoordStruct{-128,48,0} && u->CurrentMission==Mission::Sleep;
 }
 }
 DEFINE_HOOK(0x55B4EB,CheckGroundDockCycle,5) {
@@ -30,6 +30,8 @@ DEFINE_HOOK(0x55B4EB,CheckGroundDockCycle,5) {
     if(f==24 && !load) {
         check(BuildingSpawn::createAt(BuildingTypeClass::Find("GAPILL"),HouseClass::CurrentPlayer,site),"placed ordinary outpost");
         auto b=MapClass::Instance.GetCellAt(site)->GetBuilding();
+        check(b->Type->DockingOffsets.Capacity>0 && b->Type->DockingOffsets[0]==CoordStruct{-128,48,0},
+              "art half-cell berth loaded");
         b->IronCurtain(2500,b->Owner,false);
         visitor=static_cast<UnitClass*>(UnitTypeClass::Find("MTNK")->CreateObject(b->Owner));
         check(visitor && visitor->Unlimbo(MapClass::Instance.GetCellAt(visitorCell)->GetCoords(),DirType::North),"ordinary tank placed");
@@ -38,6 +40,15 @@ DEFINE_HOOK(0x55B4EB,CheckGroundDockCycle,5) {
         check(visitor->SendCommand(RadioCommand::RequestLink,b)==RadioCommand::AnswerPositive,"ordinary tank reserved bay");
     }
     auto b=MapClass::Instance.GetCellAt(site)->GetBuilding();
+    if(load && stage==4) {
+        if(f<since+128) return 0;
+        check(!b,"parked guard building sold");
+        for(auto unit:TechnoClass::Array)
+            if(unit && unit->UniqueID==DWORD(id)) check(!UnitHealth::alive(unit),"parked guard no longer alive");
+        check(true,"sale removes parked ground guard");
+        TerminateProcess(GetCurrentProcess(),0);
+        return 0;
+    }
     if(!b || b->Type->UnitRepair) check(false,"non-repair host");
     auto found=GroundGuards::slots.find(b->UniqueID);
     if(found==GroundGuards::slots.end()) {
@@ -62,7 +73,9 @@ DEFINE_HOOK(0x55B4EB,CheckGroundDockCycle,5) {
             check(visitor->Limbo() && visitor->Unlimbo(MapClass::Instance.GetCellAt(visitorCell)->GetCoords(),DirType::North),"visitor cleared pad");
             visitor->ForceMission(Mission::Sleep);
         }
-        if(stage==0 && f>70 && parked(b,u)) {
+        if(f==112 && !parked(b,u)) check(false,"half-cell spawn position");
+        if(stage==0 && f>=112 && parked(b,u)) {
+            check(true,"half-cell parked before dispatch");
             check(u->Health==u->GetTechnoType()->Strength && !u->GetHeight(),"full-health tank parked");
             u->IronCurtain(2500,b->Owner,false);
             id=slot.child;
@@ -112,7 +125,14 @@ DEFINE_HOOK(0x55B4EB,CheckGroundDockCycle,5) {
         } else if(stage==3 && parked(b,u) && slot.child!=id) {
             check(f>=since+48,"respawn delay respected");
             check(u->Ammo==2 && u->Health==u->GetTechnoType()->Strength,"destroyed vehicle replaced at bay");
-            TerminateProcess(GetCurrentProcess(),0);
+            id=u->UniqueID;
+            auto neutral=HouseClass::FindNeutral();
+            check(b->SetOwningHouse(neutral,false) && u->Owner==neutral &&
+                  b->SetOwningHouse(HouseClass::CurrentPlayer,false) && u->Owner==b->Owner &&
+                  child(slot)==u,"parked guard transfers with building");
+            stage=4;
+            since=f;
+            b->Sell(-1);
         }
     }
     if(f>1900) {

@@ -88,6 +88,11 @@ int animWidth(AnimClass* anim) {
     surface->Unlock();return std::max(0,right-left+1);
 }
 }
+static int evaCalls=0;
+DEFINE_HOOK(0x752480,SF_TestAudioEVA,5) {
+    if(R->ECX<int>()==VoxClass::FindIndex("EVA_InsufficientFunds")) ++evaCalls;
+    return 0;
+}
 DEFINE_HOOK(0x7509E0,SF_TestPassiveSound,5) {
     const int index=R->ECX<int>();
     if(index>=0 && index==VocClass::FindIndex("HornetTakeoff")) eventSounds.push_back(*R->EDX<CoordStruct*>());
@@ -112,10 +117,32 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
             skills.contains("animonly") && !skills.contains("animinvalid"),"configuration");
         grantToUnit(unit,PassiveGrant{{"animconditional","animalways","animevent","animonly"},-1});
         grantToUnit(unit,PassiveGrant{{"soundevent","soundstate"},-1});
-        eventSounds.clear();stateSounds.clear();
+        check(skills.contains("evaevent") && skills.contains("evaaction") && skills.contains("silentforothers") &&
+            skills.contains("evastate") && !skills.contains("badaudience") && !skills.contains("badaudiopair") &&
+            !skills.contains("evabad"),"audio configuration");
+        auto foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
+        check(foe && house==HouseClass::CurrentPlayer && VoxClass::FindIndex("EVA_InsufficientFunds")>=0,"audio fixture");
+        auto savedAllies=foe->Allies;
+        auto event=eventSnapshot("onkill",unit,unit,unit,unit,0);
+        Objects live;live.emplace(id,unit);
+        auto sound=[&](const char* skill){return apply(skills.at(skill).actions.front(),event,unit,live,0);};
+        eventSounds.clear();evaCalls=0;
+        event.owner=foe->ArrayIndex;
+        check(sound("silentforothers") && sound("evaaction") && eventSounds.empty() && !evaCalls,
+            "enemy audio skipped without failing actions");
+        foe->Allies.Add(house);
+        check(sound("silentforothers") && sound("evaaction") && eventSounds.empty() && evaCalls==1,"ally hears only allied EVA");
+        foe->Allies=savedAllies;
+        event.owner=house->ArrayIndex;
+        check(sound("silentforothers") && sound("evaaction") && eventSounds.size()==1 && evaCalls==2,"self hears sound and EVA");
+        check(!hearsAudio(AudioAudience::Self,nullptr,house) && !hearsAudio(AudioAudience::Allies,nullptr,house) &&
+            hearsAudio(AudioAudience::All,nullptr,house) && hearsAudio(AudioAudience::All,foe,house),"unowned and global audio");
+        grantToUnit(unit,PassiveGrant{{"evaevent","evastate"},-1});
+        eventSounds.clear();stateSounds.clear();evaCalls=0;
         auto kill=[&]{capture("onkill",unit,unit,unit,unit,0);dispatch();};
         kill();
         check(eventSounds.empty(),"sound waits for event count");
+        check(evaCalls==1 && counts.at(id).at("evaevent").next==frame+45,"EVA only event and cooldown");
         kill();kill();kill();
         check(eventSounds.size()==1 && eventSounds.front()==unit->GetCenterCoords() &&
             counts.at(id).at("soundevent").next==frame+45,"sound-only event position and cooldown");
@@ -171,6 +198,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
         unit->Health=unit->Type->Strength/2;tickStates();
         check(!has("animconditional") && has("animevent"),"condition and delay");
         check(stateSounds.empty(),"state sound waits for delay");
+        check(evaCalls==2,"EVA plays once on state entry");
     }
     if(frame==36) {
         tickStates();
@@ -192,6 +220,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveAnimations,5) {
     if(frame==40) {
         tickStates();
         check(stateSounds.size()==(loading?0u:1u) && activeAnimStates.contains({id,"soundstate"}),"active state sound does not repeat");
+        check(evaCalls==(loading?0:2) && activeAnimStates.contains({id,"evastate"}),"active EVA does not repeat");
         check(has("animconditional") && has("animalways") && has("animevent") && has("animonly") &&
             VisualScale::attachedAnims.at(attachedAnims.at({id,"animconditional"}).id)==id && VisualScale::percent(id)==200,"retained after save");
         check(passiveTints.at(id).color==ColorStruct{255,0,0} && passiveTints.at(id).strength==75,"tint after load");

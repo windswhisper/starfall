@@ -37,4 +37,4 @@ ProjectileScript.Life=(整数帧)
 | `p:detonate()` | 在当前位置结束飞行；具体结束弹头取决于普通或穿透抛射体配置。 |
 | `p:action(name, fields)` | 在抛射体上下文执行受支持的结果，返回是否成功。 |
 
-抛射体动作支持 `DetonateWarhead`、`PlayAnim`、`PlaySound`、`SpawnParticleSystem` 和 `FireWeapon`。脚本路径仍会检查支持的墙体、障碍和护盾；启用 `Piercing.Enabled` 时沿实际运动路径判定穿透。
+抛射体动作支持 `DetonateWarhead`、`PlayAnim`、`PlaySound`、`PlayEVA`、`ShowMessage`、`SpawnParticleSystem` 和 `FireWeapon`。脚本路径仍会检查支持的墙体、障碍和护盾；启用 `Piercing.Enabled` 时沿实际运动路径判定穿透。

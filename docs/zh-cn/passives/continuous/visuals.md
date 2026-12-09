@@ -38,6 +38,18 @@ TriggerSound=(音效 ID 或 wav:文件路径)
 ; WhileState 在等待结束、进入状态时播放，退出后再次进入会再播一次。
 ; 默认值：无。
 
+TriggerSound.Audience=(听众)
+; Self 仅自己，Allies 自己和盟友，All 所有玩家。
+; 默认值：沿用资源段的 Audience；资源段未设置时为 All。
+
+TriggerEVA=(EVA 语音 ID)
+; 与 TriggerSound 同时机播放，可单独使用。
+; 默认值：无。
+
+TriggerEVA.Audience=(听众)
+; Self 仅自己，Allies 自己和盟友，All 所有玩家。
+; 默认值：沿用资源段的 Audience；资源段未设置时为 All。
+
 Tint.Color=(红,绿,蓝)
 ; 染色目标颜色，各分量为 0–255 的整数。
 ; 建筑的工作动画、炮塔动画和升级组件动画继承本体的颜色与强度。

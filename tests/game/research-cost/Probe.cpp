@@ -121,6 +121,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCost,5) {
         Research::award(h,100);
         check(!Research::canOfferFree(h,house->Type->ID,{"licensedupgrade"},{},-1) &&
             Research::canOfferFree(h,"TestCountry",{"licensedupgrade"},{},-1),"country qualifies before a production license");
+        check(Research::options[6].effects.at(0).technologies==vector<string>{"e1","cleg","snipe"} &&
+            Research::Detail::grantProductionLicense(h,types[3]) && Research::canApply(h,6),"partially owned technology list");
         check(Research::purchase(h,6,house->Type->ID),"purchase production license");
         check(!Research::canApply(h,6) && !Research::Detail::hasProductionLicense(other,licensed),"license is local to purchaser");
         check(house->CanBuild(licensed,false,false)==CanBuildResult::Buildable,"licensed unit buildable");
@@ -145,6 +147,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCost,5) {
         check(Research::sharedRaritySequence && Research::completedRounds.at(h)==4 &&
             Research::raritySequenceSeed==savedSeed,"ordinary research rounds survive game load");
         check(house->GetFactoryProducing(licensed)!=nullptr,"licensed unit in production queue");
+        auto sniper=InfantryTypeClass::Find("SNIPE");
+        check(sniper && Research::Detail::hasProductionLicense(house,sniper) &&
+            !Research::Detail::hasProductionLicense(other,sniper) && !Research::canApply(h,6),"technology list ownership");
         check(Research::Detail::hasProductionLicense(house,licensed) && !Research::Detail::hasProductionLicense(other,licensed) &&
             house->CanBuild(licensed,false,false)==CanBuildResult::Buildable,"loaded production license");
         check(Research::canOfferFree(h,house->Type->ID,{"licensedupgrade"},{},-1) &&

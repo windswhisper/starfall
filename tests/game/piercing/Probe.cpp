@@ -60,6 +60,106 @@ void checkLocalCandidates(HouseClass* enemy) {
     entrant->UnInit();
     for(auto u:distant) u->UnInit();
 }
+void checkAirShrapnel(TechnoClass* gun,HouseClass* enemy) {
+    auto plane=[&](int x,HouseClass* house,int y=74) {
+        auto p=static_cast<AircraftClass*>(AircraftTypeClass::Find("ORCA")->CreateObject(house));
+        auto pos=cell(x,y)->GetCoords();
+        pos.Z+=512;
+        check(p && p->Unlimbo(pos,DirType::North),"placed shrapnel aircraft");
+        p->SetHeight(512);
+        auto& tracker=AircraftTrackerClass::Instance;
+        int bucket=tracker.GetVectorIndex(p->GetMapCoords());
+        tracker.TrackerVectors[bucket/20][bucket%20].AddUnique(p);
+        return p;
+    };
+    auto removePlane=[](AircraftClass* p) {
+        auto& tracker=AircraftTrackerClass::Instance;
+        int bucket=tracker.GetVectorIndex(p->GetMapCoords());
+        tracker.TrackerVectors[bucket/20][bucket%20].Remove(p);
+        p->UnInit();
+    };
+    auto primary=plane(66,enemy);
+    auto friendly=plane(67,gun->Owner);
+    auto first=plane(68,enemy);
+    auto second=plane(66,enemy,77);
+    auto third=plane(70,enemy);
+    auto distant=plane(74,enemy);
+    auto ground=unit("HTNK",enemy,67,74);
+    auto weapon=WeaponTypeClass::Find("PWFragGun");
+    auto fragment=WeaponTypeClass::Find("PWFragment");
+    check(weapon && fragment && weapon->Projectile->ShrapnelWeapon==fragment && fragment->Projectile->AA,"loaded AA shrapnel weapons");
+    auto detonate=[&](TechnoClass* target) {
+        std::set<DWORD> existing;
+        for(auto old:BulletClass::Array) existing.insert(old->UniqueID);
+        auto at=target->GetCoords();
+        auto b=weapon->Projectile->CreateBullet(target,gun,1,weapon->Warhead,weapon->Speed,false);
+        b->SetWeaponType(weapon);
+        check(b->MoveTo(at,{0,0,0}),"positioned shrapnel impact");
+        b->Explode(true);
+        b->UnInit();
+        std::vector<AbstractClass*> targets;
+        for(int i=BulletClass::Array.Count-1;i>=0;--i) {
+            auto child=BulletClass::Array[i];
+            if(child->Type!=fragment->Projectile || existing.contains(child->UniqueID)) continue;
+            targets.push_back(child->Target);
+            child->UnInit();
+        }
+        return targets;
+    };
+    check(!ActSp::AirShrapnel::enabled,"air shrapnel defaults off");
+    auto nativeTargets=detonate(primary);
+    check(std::find(nativeTargets.begin(),nativeTargets.end(),second)==nativeTargets.end(),"default air impact uses native targeting");
+    CCINIClass::INI_Rules->WriteString("CombatDamage","Shrapnel.TargetAir","yes");
+    TypeRecipes::bindGlobalRules();
+    check(ActSp::AirShrapnel::enabled,"merged CombatDamage enables air shrapnel");
+    CCINIClass overrides;
+    overrides.WriteString("CombatDamage","Shrapnel.TargetAir","no");
+    TypeRecipes::readMap(&overrides);
+    TypeRecipes::bindGlobalRules();
+    check(!ActSp::AirShrapnel::enabled,"map can disable rules setting");
+    overrides.WriteString("CombatDamage","Shrapnel.TargetAir","yes");
+    TypeRecipes::readMap(&overrides);
+    TypeRecipes::bindGlobalRules();
+    ArtSp::Tracers::clearTrails();
+    auto targets=detonate(primary);
+    check(targets.size()==2 && std::count(targets.begin(),targets.end(),first)==1 &&
+        std::count(targets.begin(),targets.end(),second)==1,"air shrapnel selects two distinct nearby enemies over allies and ground");
+    MapClass::Instance.Reveal(gun->Owner);
+    auto verifyTrails=[&](CoordStruct origin,const std::vector<AbstractClass*>& aims) {
+        auto tactical=TacticalClass::Instance;
+        auto previous=tactical->TacticalPos;
+        tactical->TacticalPos=TacticalClass::CoordsToScreen(origin)-Point2D{200,150};
+        auto surface=GameCreate<BSurface>(400,300);
+        for(auto aim:aims) {
+            auto obj=abstract_cast<ObjectClass*>(aim);
+            auto end=obj?obj->GetTargetCoords():aim->GetCenterCoords();
+            auto delta=end-origin;
+            double distance=delta.Magnitude();
+            check(distance>0,"fragment has a distinct endpoint");
+            unsigned last=static_cast<unsigned>(std::ceil(distance/192.0))-1;
+            for(auto age:{0u,last}) {
+                surface->Fill(0);
+                ArtSp::Tracers::draw(surface,{0,0,400,300},Unsorted::CurrentFrame+age);
+                auto at=tactical->CoordsToClient(age?end:origin+delta*(std::min(distance,192.0)/distance)).first;
+                check(surface->GetPixel(&at)==Drawing::RGB_To_Int(255,205,96),"child tracer pixels follow its branch from impact to target");
+            }
+        }
+        GameDelete(surface);
+        tactical->TacticalPos=previous;
+    };
+    verifyTrails(primary->GetCoords(),targets);
+    first->SetHeight(0);second->SetHeight(0);third->SetHeight(0);
+    check(detonate(primary).empty(),"air shrapnel ignores distant aircraft and the primary target");
+    auto groundNeighbor=unit("HTNK",enemy,67,75);
+    ActSp::AirShrapnel::enabled=false;
+    ArtSp::Tracers::clearTrails();
+    targets=detonate(ground);
+    check(std::find(targets.begin(),targets.end(),groundNeighbor)!=targets.end(),"ground shrapnel retains native targeting");
+    verifyTrails(ground->GetCoords(),{groundNeighbor});
+    TypeRecipes::bindGlobalRules();
+    removePlane(primary);removePlane(friendly);removePlane(first);removePlane(second);removePlane(third);removePlane(distant);
+    groundNeighbor->UnInit();ground->UnInit();
+}
 void shoot(TechnoClass* gun,const char* weapon="PWGun",int aimX=68) {
     auto w=WeaponTypeClass::Find(weapon);
     auto b=w->Projectile->CreateBullet(post(aimX),gun,100,w->Warhead,w->Speed,false);
@@ -95,6 +195,7 @@ DEFINE_HOOK(0x55B4EB,PWTestFrame,5) {
     auto enemy=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
     if(f<28) return 0;
     if(stage==0 && GetFileAttributesA("reload.flag")!=INVALID_FILE_ATTRIBUTES) {
+        check(ActSp::AirShrapnel::enabled,"saved scenario keeps its air shrapnel override");
         stage=3;start=f;
     }
     if(stage==0) {
@@ -103,6 +204,7 @@ DEFINE_HOOK(0x55B4EB,PWTestFrame,5) {
         for(int x:{69,76}) check(BuildingSpawn::createAt(BuildingTypeClass::Find("PWBYSTANDER"),enemy,{short(x),70}),"placed blast witness");
         gun=unit("MTNK",player,64,67);
         checkLocalCandidates(enemy);
+        checkAirShrapnel(gun,enemy);
         shoot(gun);start=f;stage=1;
     } else if(stage==1 && f-start==50) {
         std::ofstream("piercing.log",std::ios::app)<<"health "<<post(68)->Health<<" "<<post(70)->Health<<" "<<post(72)->Health<<" "<<post(74)->Health<<" "<<post(79)->Health<<"\n";

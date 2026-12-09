@@ -3,7 +3,20 @@ bool reinforcementPodTeam(const TeamTypeClass* team) {
     const auto pods=mapRules.find("starfall.droppodteams");
     return pods!=mapRules.end() &&
         std::any_of(pods->second.entries.begin(),pods->second.entries.end(),
-            [team](const auto& entry){return !_stricmp(entry.first.c_str(),team->ID);});
+            [team](const auto& entry){
+                return !_stricmp(entry.first.c_str(),team->ID);
+            });
+}
+
+std::map<TechnoTypeClass*,string> reinforcementPodImages;
+SHPStruct* reinforcementPodImage(TechnoTypeClass* type) {
+    auto [entry,added]=reinforcementPodImages.try_emplace(type);
+    if(added) {
+        entry->second=lower(TypeRecipes::iniField(type,"DropPod.AirImage").value_or("pod.shp"));
+        if(!entry->second.ends_with(".shp")) entry->second+=".shp";
+    }
+    auto image=pickupImage(entry->second);
+    return image && image->Frames>0?image:pickupImage("pod.shp");
 }
 
 using PodProcess=bool(__stdcall*)(ILocomotion*);
@@ -14,7 +27,7 @@ bool __stdcall processReinforcementPod(ILocomotion* locomotor) {
     auto team=unit?unit->Team:nullptr;
     if(!team || unit->GetHeight()>0 || !reinforcementPodTeam(team->Type)) return originalPodProcess(locomotor);
 
-    // Native touchdown briefly puts the infantry in limbo and unlinks its team.
+    // Native touchdown briefly puts the member in limbo and unlinks its team.
     auto owner=unit->Owner;
     const auto result=originalPodProcess(locomotor);
     if(std::find(FootClass::Array.begin(),FootClass::Array.end(),unit)!=FootClass::Array.end() &&
@@ -69,7 +82,12 @@ bool launchReinforcementPod(FootClass* unit,CellStruct center) {
             unit->Locomotor=pod;
         }
         pod->Move_To(cell->GetCoords());
-        if(!unit->InLimbo) return true;
+        if(!unit->InLimbo) {
+            // Aircraft placement can snap Z to the runway on entry.
+            if(unit->WhatAmI()==AbstractType::Aircraft && unit->GetHeight()<=0)
+                unit->SetHeight(RulesClass::Instance->DropPodHeight);
+            return true;
+        }
     }
     if(pod) unit->Locomotor=original;
     return false;

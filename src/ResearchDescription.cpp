@@ -53,6 +53,8 @@ static std::wstring describeAction(const PassiveAction& a,std::wstring text) {
         if(a.action=="playanim") return L"播放动画 "+displayText(a.playAnim->ID);
         if(a.action=="launchsuperweapon") return L"释放超级武器";
         if(a.action=="revealarea") return L"揭示迷雾";
+        if(a.action=="showmessage") return L"显示左上角文本";
+        if(a.action=="playeva") return L"播放 EVA 语音";
         if(a.action=="playsound") return L"播放音效";
         if(a.action=="shakescreen") return L"屏幕抖动";
         if(a.action=="spawnparticlesystem") return L"生成粒子系统 "+displayText(a.particleSystem->ID);
@@ -133,6 +135,7 @@ static std::wstring describeResearchEffect(const Research::Option& o,const std::
             o.effect==Effect::RandomResearch?L"随机获得 "+std::to_wstring(o.reward.count)+L" 项符合条件且尚未拥有的科技":
             o.effect==Effect::Technology?L"获得指定单位或建筑的生产权限":
             o.effect==Effect::ReplaceProduction?L"替换可生产型号，保留原型号的建造前置":
+            o.effect==Effect::ConvertBuilding?L"转换当前全部符合条件的己方建筑":
             o.effect==Effect::ConvertVehicle?L"转换当前全部符合条件的己方载具":L"转换当前全部符合条件的己方步兵";
         replaceNumber(detail,L"{credits}",o.credits);
         return detail;
@@ -173,10 +176,12 @@ static std::wstring describePassive(const std::string& id,const std::wstring& cu
         }
         for(const auto& entry:s.stateFormulas) summary+=std::wstring(names[entry.first])+L"按公式变化  ";
         if(s.triggerAnim) summary+=L"进入状态时播放动画  ";
+        if(!s.triggerEVA.empty()) summary+=L"进入状态时播放 EVA 语音  ";
         if(!s.triggerSound.empty()) summary+=L"进入状态时播放音效  ";
         if(s.extraShotCount>0) summary+=L"额外射击 "+std::to_wstring(s.extraShotCount)+L" 个目标  ";
         if(!s.multiShotFormula.expression.empty()) summary+=L"额外射击目标数按公式变化  ";
         if(s.berserk) summary=L"进入混乱状态  "+summary;
+        if(s.timeStasis) summary=L"时间凝滞  "+summary;
         if(s.emp) summary=L"进入 EMP 停机  "+summary;
         if(s.aura.range) {
             summary+=s.aura.range==-1?L"全图光环 ":L"光环 "+std::to_wstring(s.aura.range)+L" 格 ";
@@ -216,6 +221,7 @@ static std::wstring describePassive(const std::string& id,const std::wstring& cu
     std::wstring text;
     if(s.actions.empty()) {
         if(!custom.empty()) text=custom;
+        else if(!s.triggerEVA.empty()) text=L"触发时播放 EVA 语音";
         else if(!s.triggerSound.empty()) text=s.triggerAnim?L"触发时播放动画和音效":L"触发时播放音效";
         else text=s.triggerAnim?L"触发时播放动画":L"持有期间显示动画";
     } else if(!custom.empty()) {
@@ -233,17 +239,17 @@ static std::wstring describePassive(const std::string& id,const std::wstring& cu
 
 std::wstring Research::bondRewardText(const StageEffect& e) {
     switch(e.effect) {
+        case Effect::Technology:
         case Effect::Passive: {
             std::wstring ids;
-            for(const auto& id:e.passives) {
+            for(const auto& id:(e.effect==Effect::Technology?e.technologies:e.passives)) {
                 if(!ids.empty()) ids+=L"、";
                 ids+=displayText(id);
             }
-            return L"赋予被动 "+ids;
+            return (e.effect==Effect::Technology?L"解锁 ":L"赋予被动 ")+ids;
         }
         case Effect::SuperWeapon: return L"获得一次超级武器 "+displayText(e.superWeapon);
-        case Effect::Technology: return L"解锁 "+displayText(e.technology);
-        case Effect::ConvertInfantry: case Effect::ConvertVehicle: return displayText(e.from)+L" 转换为 "+displayText(e.to);
+        case Effect::ConvertBuilding: case Effect::ConvertInfantry: case Effect::ConvertVehicle: return displayText(e.from)+L" 转换为 "+displayText(e.to);
         case Effect::ReplaceProduction: return L"生产替换 "+displayText(e.from)+L" → "+displayText(e.to);
         default: {
             Option part;part.effect=e.effect;part.limitDelta=e.limitDelta;part.maxTargets=e.maxTargets;part.cost=e.cost;part.reward=e.reward;part.credits=e.credits;
@@ -264,7 +270,7 @@ std::wstring Research::describe(int option,int house) {
     for(const auto& effect:o.effects) {
         Option part;part.effect=effect.effect;part.passives=effect.passives;part.types=effect.types;
         part.superWeapon=effect.superWeapon;part.limitDelta=effect.limitDelta;part.maxTargets=effect.maxTargets;
-        part.cost=effect.cost;part.reward=effect.reward;part.credits=effect.credits;part.technology=effect.technology;part.from=effect.from;part.to=effect.to;
+        part.cost=effect.cost;part.reward=effect.reward;part.credits=effect.credits;part.technologies=effect.technologies;part.from=effect.from;part.to=effect.to;
         wchar_t requirement[96]{};
         if(!result.empty()) result+=L'\n';
         result+=describeResearchEffect(part,{},requirement);

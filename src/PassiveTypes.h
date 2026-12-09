@@ -8,6 +8,9 @@
 #include <GeneralStructures.h>
 #include <GeneralDefinitions.h>
 #include <fstream>
+#include <memory>
+
+class HouseClass;
 
 class AnimTypeClass;
 class BuildingTypeClass;
@@ -24,6 +27,11 @@ using std::vector;
 using ScriptFields=std::map<string,string>;
 constexpr std::array<std::string_view,7> percentActions={"changespeed","changefirepower","changearmor","changescale","changeprojectilescale","changeweaponrange","changefirerate"};
 constexpr size_t scaleIndex=3, projectileScaleIndex=4, weaponRangeIndex=5, fireRateIndex=6;
+struct PlayerMessage {
+    std::wstring self,allies,enemies;
+    static bool decode(const string& raw,std::wstring& value);
+    void show(HouseClass* owner) const;
+};
 struct SlotRule {
     bool disabled=false;
     WeaponTypeClass* replacement=nullptr;
@@ -83,6 +91,7 @@ struct PassiveAction {
     int percentDelta=0;
     size_t percentIndex=percentActions.size();
     string pickupType;
+    bool pickupAllowAllies=true;
     vector<string> removePickupTypes;
     int pickupRange=0;
     int revealRange=3;
@@ -92,7 +101,7 @@ struct PassiveAction {
     string mountNode,mountSlot,mountAnchor,mountChild;
     int removeMountCount=1;
     CoordStruct mountOffset{};
-    bool transportFire=true;
+    bool transportFire=true,shareExperience=false;
     vector<string> excludeParentPassives;
     ActionTypeRef unitType;
     vector<std::pair<string,string>> typeOverrides;
@@ -110,7 +119,9 @@ struct PassiveAction {
     WarheadTypeClass* warhead=nullptr;
     AnimTypeClass* playAnim=nullptr;
     ParticleSystemTypeClass* particleSystem=nullptr;
-    string sound;
+    string sound,eva;
+    std::shared_ptr<const PlayerMessage> message;
+    AudioAudience audience=AudioAudience::Inherit;
     int shakeX=0,shakeY=4;
     bool shakeLocal=true;
     bool showText=true;
@@ -165,7 +176,9 @@ struct Skill {
     ProjectileShield::Rules shield;
     AnimTypeClass* anim=nullptr;
     AnimTypeClass* triggerAnim=nullptr;
-    string triggerSound;
+    string triggerSound,triggerEVA;
+    AudioAudience triggerSoundAudience=AudioAudience::Inherit,triggerEVAAudience=AudioAudience::Inherit;
+    bool hasTriggerAudio() const {return !triggerSound.empty() || !triggerEVA.empty();}
     AnimTypeClass* gainAnim=nullptr;
     bool animAlways=false;
     bool animWhileReady=false;
@@ -177,6 +190,7 @@ struct Skill {
     vector<string> transportPassives;
     vector<string> occupantPassives;
     bool transportStack=false;
+    bool timeStasis=false,stasisImmune=true;
     bool berserk=false, mirage=false, immune=false, mindImmune=false, emp=false, cloakable=false;
     string id, trigger;
     ScriptFields scriptParams;

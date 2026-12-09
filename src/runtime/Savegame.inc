@@ -14,6 +14,7 @@ constexpr DWORD unhitSaveTag=0x63504653;
 constexpr DWORD luaAnimSaveTag=0x64504653;
 constexpr DWORD bulletOwnerSaveTag=0x65504653;
 constexpr DWORD cloakableSaveTag=0x66504653;
+constexpr DWORD pickupOwnerOnlyBit=0x80000000u;
 constexpr DWORD pickupSaveTag=0x69504653;
 constexpr DWORD researchRoundsSaveTag=0x6A504653;
 constexpr DWORD transportCapacitySaveTag=0x6B504653;
@@ -249,7 +250,8 @@ bool saveState(IStream* stream) {
         w.str(e.trigger); w.str(e.kind); w.str(e.relation);
         w.word(e.holder); w.word(e.attacker); w.word(e.victim);
         w.word(e.damage); w.word(e.hp); w.word(e.maxHp); w.word(e.state);
-        w.word(e.hasImpact);w.word(e.impact.X);w.word(e.impact.Y);w.word(e.impact.Z);
+        // Preserve the old boolean word layout. Bit 1 records an airborne impact.
+        w.word(e.hasImpact?(e.impactInAir?3:1):0);w.word(e.impact.X);w.word(e.impact.Y);w.word(e.impact.Z);
         w.word(e.ammo);w.word(e.passengers);w.word(e.owner);w.word(e.origin.X);w.word(e.origin.Y);w.word(e.origin.Z);
         w.word(static_cast<DWORD>(e.snapshot.size()));for(const auto& id:e.snapshot) w.str(id);
         w.word(e.attackerOwner);w.word(e.victimOwner);
@@ -417,7 +419,8 @@ bool saveState(IStream* stream) {
         w.word(m.lastFrame);
         for(int v:{m.x,m.y,m.dx,m.dy,m.height,m.startHeight,m.duration,m.elapsed,int(m.blocked),int(m.tilt),int(m.easing),int(m.ignoreCollision),m.airborneHeight,int(m.nativeTracked)}) w.word(v);
         if(saveJumps) {
-            w.word(m.landing.has_value());
+            // 0: absent, 1: legacy landing (All), 2/3: Self/Allies.
+            w.word(m.landing?1u+static_cast<unsigned>(m.landing->effect.audience):0u);
             if(m.landing) {
                 const auto& l=*m.landing;
                 w.word(l.startZ);w.word(l.endZ);w.word(l.level);w.word(l.deck);w.word(l.bridge);w.word(l.crush);
@@ -472,7 +475,9 @@ bool saveState(IStream* stream) {
     if(!groundPickups.empty() || saveResearchRounds) {
         w.word(static_cast<DWORD>(groundPickups.size()));
         for(const auto& [cell,pickup]:groundPickups) {
-            w.word(cell.first);w.word(cell.second);w.str(pickup.type);w.word(pickup.born);
+            // X occupies the low word. Old records have zero in the owner word.
+            w.word(DWORD(cell.first) | (DWORD(pickup.owner+1)<<16) | (pickup.allowAllies?0:pickupOwnerOnlyBit));
+            w.word(cell.second);w.str(pickup.type);w.word(pickup.born);
         }
         if(w.bytes.size()>64*1024*1024) return false;
     }
@@ -519,7 +524,8 @@ bool saveState(IStream* stream) {
             const auto& l=UnitMount::links.at(id);
             w.word(id);w.word(l.parentId);w.str(l.slot);
             w.word(l.offset.X);w.word(l.offset.Y);w.word(l.offset.Z);
-            w.word(l.turret);w.word(l.transportFire);w.word(l.carrierId);w.word(l.orderId);
+            // Old saves contain only the low transport-fire bit.
+            w.word(l.turret);w.word((l.transportFire?1u:0u)|(l.shareExperience?2u:0u));w.word(l.carrierId);w.word(l.orderId);
             if(saveMountOrders) {
                 w.word(l.groundOrder.X);w.word(l.groundOrder.Y);
                 w.word(0); // Former movement fire lock.
@@ -918,7 +924,8 @@ bool loadState(IStream* stream) {
         e.blastCenter=center;
         if(header[0]>=0x35504653) e.state=static_cast<int>(r.word());
         if(header[0]>=0x37504653) {
-            e.hasImpact=r.word()!=0;e.impact={static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
+            auto impact=r.word();e.hasImpact=(impact&1)!=0;e.impactInAir=(impact&2)!=0;
+            e.impact={static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
         }
         if(header[0]>=0x38504653) {
             e.ammo=r.word();e.passengers=r.word();e.owner=r.word();
@@ -1316,9 +1323,10 @@ bool loadState(IStream* stream) {
         if(nativeTracked>1) r.ok=false;
         m.nativeTracked=nativeTracked!=0;
         if(header[0]>=jumpSaveTag) {
-            auto jump=r.word();if(jump>1) r.ok=false;
+            auto jump=r.word();if(jump>(header[0]>=jumpEffectSaveTag?4u:1u)) r.ok=false;
             if(jump) {
                 ForceMove::Landing l{};
+                l.effect.audience=static_cast<AudioAudience>(jump-1);
                 l.startZ=static_cast<int>(r.word());l.endZ=static_cast<int>(r.word());l.level=static_cast<int>(r.word());
                 l.deck=r.word();auto bridge=r.word(),crush=r.word();
                 if(bridge>1 || crush>1 || !m.ignoreCollision || l.level<0 || l.level>255 ||
@@ -1396,8 +1404,11 @@ bool loadState(IStream* stream) {
     }
     decltype(groundPickups) restoredPickups;
     if(header[0]>=pickupSaveTag && r.ok) for(auto n=r.word();n && r.ok;--n) {
-        auto x=r.word(),y=r.word();auto type=r.str();auto born=r.word();
-        if(x>=512 || y>=512 || type.empty() || !restoredPickups.emplace(PickupCell{short(x),short(y)},GroundPickup{type,born}).second) r.ok=false;
+        auto packed=r.word(),y=r.word();auto type=r.str();auto born=r.word();
+        auto x=LOWORD(packed);
+        const bool allowAllies=(packed & pickupOwnerOnlyBit)==0;
+        int owner=int(HIWORD(packed & ~pickupOwnerOnlyBit))-1;
+        if(owner>127 || x>=512 || y>=512 || type.empty() || !restoredPickups.emplace(PickupCell{short(x),short(y)},GroundPickup{type,born,owner,allowAllies}).second) r.ok=false;
     }
     decltype(Research::completedRounds) restoredResearchRounds;
     decltype(Research::raritySequenceSeed) restoredRaritySeed;
@@ -1474,7 +1485,7 @@ bool loadState(IStream* stream) {
         l.parentId=r.word();l.slot=r.str();
         l.offset={static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
         auto turret=r.word(),fire=r.word();
-        l.turret=turret!=0;l.transportFire=fire!=0;l.carrierId=r.word();l.orderId=r.word();
+        l.turret=turret!=0;l.transportFire=(fire&1)!=0;l.shareExperience=(fire&2)!=0;l.carrierId=r.word();l.orderId=r.word();
         if(header[0]>=mountOrdersSaveTag) {
             const int x=r.word(),y=r.word();
             const auto moving=r.word(),interrupted=r.word();
@@ -1486,7 +1497,7 @@ bool loadState(IStream* stream) {
         for(DWORD k=r.word();r.ok && k--;) l.excluded.push_back(r.str());
         if(!l.parentId || (!l.slot.empty() && !usedMountSlots.emplace(l.parentId,l.slot).second) ||
            std::max({l.offset.X,l.offset.Y,l.offset.Z})>16384 || std::min({l.offset.X,l.offset.Y,l.offset.Z})< -16384) r.ok=false;
-        if(!id || id==l.parentId || turret>1 || fire>1 || !mounts.emplace(id,std::move(l)).second) r.ok=false;
+        if(!id || id==l.parentId || turret>1 || fire>3 || !mounts.emplace(id,std::move(l)).second) r.ok=false;
     }
     for(const auto& [id,l]:mounts) if(mounts.contains(l.parentId)) r.ok=false;
     decltype(splitTargets) restoredSplits;
@@ -1681,7 +1692,7 @@ bool loadState(IStream* stream) {
         EquipmentRecipes::byRecipe.emplace(TypeRecipes::identity(design.base,design.overrides),id);
     TypeRecipes::rebuildIndex();
     if(hasRecipeFields) TypeRecipes::mapOverrides.swap(restoredMapOverrides);
-    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindPlacementRules();TypeRecipes::bindCloakRules();}
+    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindPlacementRules();TypeRecipes::bindGlobalRules();}
     if(!RegisteredTypes::types.empty()) Research::Detail::installProductionCheck();
     mapRules.swap(restoredMapRules);
     if(mapRules.contains("starfall.droppodteams")) installReinforcementPodProcess();

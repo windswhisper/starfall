@@ -15,18 +15,18 @@ UnitClass* place(HouseClass* owner,CellStruct p) {
     if(owner!=HouseClass::CurrentPlayer) unit->Health=unit->EstimatedHealth=20000;
     return unit;
 }
-void fire(UnitClass* shooter,TechnoClass* primary,std::set<DWORD> expected,const char* label) {
+void fire(TechnoClass* shooter,TechnoClass* primary,std::set<DWORD> expected,const char* label,int slot=0) {
     shooter->SetTarget(primary);shooter->RearmTimer.Stop();
     auto facing=shooter->GetTargetDirection(primary);
     shooter->PrimaryFacing.SetCurrent(facing);shooter->SecondaryFacing.SetCurrent(facing);
-    auto fireError=shooter->GetFireError(primary,0,false);
+    auto fireError=shooter->GetFireError(primary,slot,false);
     int before=triggerTotals[shooter->UniqueID]["countshots"];
     std::set<DWORD> old;
     for(auto b:BulletClass::Array) old.insert(b->UniqueID);
-    auto main=shooter->Fire(primary,0);
+    auto main=shooter->Fire(primary,slot);
     for(auto b:BulletClass::Array) if(b->Owner==shooter && b->Target==primary && !old.contains(b->UniqueID)) main=b;
     if(!main || main->Target!=primary) std::ofstream("multishot.log",std::ios::app)<<label<<" primary error "<<int(fireError)
-        <<" weapon "<<shooter->GetWeapon(0)->WeaponType->ID<<" distance "<<shooter->DistanceFrom(primary)<<" bullets "<<BulletClass::Array.Count<<"\n";
+        <<" weapon "<<shooter->GetWeapon(slot)->WeaponType->ID<<" distance "<<shooter->DistanceFrom(primary)<<" bullets "<<BulletClass::Array.Count<<"\n";
     check(main && main->Target==primary,"primary bullet");
     std::set<DWORD> actual;int size=0;
     for(auto b:BulletClass::Array) if(b->Owner==shooter && !old.contains(b->UniqueID)) {
@@ -40,7 +40,7 @@ void fire(UnitClass* shooter,TechnoClass* primary,std::set<DWORD> expected,const
         std::ofstream out("multishot.log",std::ios::app);
         for(auto id:expected) if(!actual.contains(id)) {
             for(auto u:TechnoClass::Array) if(u->UniqueID==id)
-                out<<"missing "<<u->GetTechnoType()->ID<<" hp "<<u->Health<<" err "<<int(shooter->GetFireError(u,0,false))<<" dist "<<shooter->DistanceFrom(u)<<"\n";
+                out<<"missing "<<u->GetTechnoType()->ID<<" hp "<<u->Health<<" err "<<int(shooter->GetFireError(u,slot,false))<<" dist "<<shooter->DistanceFrom(u)<<"\n";
         }
     }
     check(shooter->Target==primary && actual==expected && size==static_cast<int>(expected.size()) &&
@@ -59,7 +59,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
             !skills.contains("badcount") && !skills.contains("badformula"),"configuration");
         auto human=HouseClass::CurrentPlayer,foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
         auto u=place(human,{45,73}),p=place(foe,{47,73});
-        place(human,{45,72});place(foe,{55,73});
+        auto friendly=place(human,{45,72});place(foe,{55,73});
         auto hidden=place(foe,{44,73});hidden->CloakState=CloakState::Cloaked;
         grantToUnit(u,PassiveGrant{{"countshots"},-1});
         u->FirepowerMultiplier=1.5;
@@ -69,6 +69,43 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
         fire(u,p,{p->UniqueID},"lone target");
         auto n=place(foe,{46,73}),q=place(foe,{45,76});
         fire(u,p,{p->UniqueID,n->UniqueID},"nearest extra");
+        {
+            std::set<DWORD> beforeSupport;
+            for(auto bullet:BulletClass::Array) beforeSupport.insert(bullet->UniqueID);
+            auto own=place(human,{46,72});
+            own->Health=friendly->Health=n->Health=50;
+            auto saved=human->Allies;
+            fire(u,friendly,{friendly->UniqueID,n->UniqueID},"force fire does not spread to friends");
+            fire(u,friendly,{friendly->UniqueID,own->UniqueID},"secondary repairs own damaged vehicle",1);
+            own->Health=own->Type->Strength;
+            fire(u,friendly,{friendly->UniqueID},"repair skips full health and enemies",1);
+            auto support=u->GetWeapon(1)->WeaponType;
+            auto damage=support->Damage;
+            support->Damage=0;
+            fire(u,friendly,{friendly->UniqueID,own->UniqueID},"team buff includes full health",1);
+            support->Damage=damage;
+            human->Allies.Add(foe);
+            fire(u,friendly,{friendly->UniqueID,n->UniqueID},"repair reaches damaged ally",1);
+            check(ArtSp::ContinuousBeam::eligibleExtra(u,support,n) &&
+                  !ArtSp::ContinuousBeam::eligibleExtra(u,support,own),"friendly beam follows repair eligibility");
+            auto infantry=[&](HouseClass* owner,CellStruct at) {
+                auto t=static_cast<InfantryClass*>(InfantryTypeClass::Find("E1")->CreateObject(owner));
+                check(t && t->Unlimbo(MapClass::Instance.GetCellAt(at)->GetCoordsWithBridge(),DirType::North),"place healer test");
+                t->Health=30;return t;
+            };
+            auto medic=infantry(human,{44,72}),patient=infantry(human,{44,74}),ally=infantry(foe,{46,74});
+            grantToUnit(medic,PassiveGrant{{"fixedshot","countshots"},-1});
+            fire(medic,patient,{patient->UniqueID,ally->UniqueID},"medic skips damaged vehicles",1);
+            human->Allies=saved;
+            fire(medic,patient,{patient->UniqueID},"medic drops former ally",1);
+            // Keep this volley out of the independent damage test after loading.
+            vector<BulletClass*> supportRounds;
+            for(auto bullet:BulletClass::Array) if(!beforeSupport.contains(bullet->UniqueID)) supportRounds.push_back(bullet);
+            for(auto bullet:supportRounds) bullet->UnInit();
+            for(auto man:{medic,patient,ally}) man->Limbo();
+            own->Limbo();n->Health=20000;friendly->Health=friendly->Type->Strength;
+            fire(u,p,{p->UniqueID,n->UniqueID},"primary returns to enemies");
+        }
         {
             auto weapon=u->GetWeapon(0)->WeaponType;
             auto projectile=weapon->Projectile;
@@ -244,7 +281,10 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
         std::ifstream("multishot.ids")>>uid>>pid>>nid>>qid;
         std::set<DWORD> hit;
         for(auto unit:UnitClass::Array)
-            if((unit->UniqueID==nid || unit->UniqueID==qid) && unit->Health<20000) hit.insert(unit->UniqueID);
+            if(unit->UniqueID==nid || unit->UniqueID==qid) {
+                std::ofstream("multishot.log",std::ios::app)<<"split target "<<unit->UniqueID<<" health "<<unit->Health<<"\n";
+                if(unit->Health<20000) hit.insert(unit->UniqueID);
+            }
         check(hit.size()==2,"both extra targets took damage");
         TerminateProcess(GetCurrentProcess(),0);
     }

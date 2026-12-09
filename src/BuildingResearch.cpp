@@ -5,6 +5,7 @@
 #include "UnitHealth.h"
 #include <BuildingClass.h>
 #include <HouseClass.h>
+#include "TimeStasis.h"
 #include <InfantryClass.h>
 #include <SessionClass.h>
 #include <TargetClass.h>
@@ -129,7 +130,7 @@ void tickBuildings() {
         auto [entry,added]=Research::producers.try_emplace(id,Research::Producer{owner,0});
         auto& timer=entry->second;
         if(timer.owner!=owner) timer={owner,0};
-        if(b->IsUnderEMP() || !b->IsPowerOnline() || b->BeingWarpedOut) continue;
+        if(TimeStasis::frozen(id) || b->IsUnderEMP() || !b->IsPowerOnline() || b->BeingWarpedOut) continue;
         if(++timer.elapsed>=income.interval) {
             Research::award(owner,income.amount); timer.elapsed=0;
         }

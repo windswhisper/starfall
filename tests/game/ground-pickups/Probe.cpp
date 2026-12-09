@@ -107,6 +107,24 @@ DEFINE_HOOK(0x55B4EB,SF_TestGroundPickups,5) {
     if(f>=24) {
         DWORD id=0;int before=0;std::ifstream("pickup.ids")>>id>>before;
         UnitClass* tank=nullptr;for(auto u:UnitClass::Array) if(u->UniqueID==id) tank=u;
+        auto owner=HouseClass::FindByPlayerAt(HouseClass::PlayerAtA);
+        checkPickup(tank && groundPickups.contains({48,65}) && groundPickups.at({48,65}).owner==owner->ArrayIndex &&
+            tank->Health==20 && Research::balance(tank->Owner->ArrayIndex)==before,"enemy on owned pickup receives no reward");
+        auto allies=owner->Allies;
+        auto other=tank->Owner;
+        owner->Allies.Add(other);
+        collectPickups();dispatch();
+        checkPickup(groundPickups.contains({48,65}) && tank->Health==20 &&
+            Research::balance(other->ArrayIndex)==before,"owner-only pickup survives allied collector");
+        const int ownerPoints=Research::balance(owner->ArrayIndex);
+        checkPickup(tank->SetOwningHouse(owner,false),"transfer test collector");
+        collectPickups();dispatch();
+        checkPickup(groundPickups.empty() && tank->Health==45 &&
+            Research::balance(owner->ArrayIndex)==ownerPoints+7,"owner collects exclusive pickup");
+        tank->Health=20;
+        checkPickup(tank->SetOwningHouse(other,false) && placePickup("medkit",{48,65},owner),"place default allied pickup");
+        collectPickups();dispatch();collectPickups();dispatch();
+        owner->Allies=allies;
         checkPickup(tank && tank->Health==45 && Research::balance(tank->Owner->ArrayIndex)==before+7,"collector receives rewards exactly once");
         checkPickup(groundPickups.empty(),"collected and expired removed");
         checkPickup(placePickup("shortlived",tank->GetCell()->MapCoords),"cell reusable");
@@ -142,7 +160,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestGroundPickups,5) {
         checkPickup(groundPickups.empty() && placePickup("medkit",at) &&
             apply(step.actions.front(),snapshot,nullptr,objects,1),"expire and remove configured pickups");
         checkPickup(countFlashes()==flashes && !soundIndices.contains("hornetlanding"),"expiration and removal skip pickup feedback");
-        checkPickup(placePickup("medkit",at),"place kit for feedback");
+        checkPickup(placePickup("medkit",at,tank->Owner),"place owned kit for feedback");
         collectPickups();collectPickups();
         checkPickup(countFlashes()==flashes+1 && soundIndices.contains("hornetlanding"),"collect plays one animation at the pickup cell and its positional sound");
         TerminateProcess(GetCurrentProcess(),0);

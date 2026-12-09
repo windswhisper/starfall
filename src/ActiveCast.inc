@@ -174,7 +174,7 @@ bool execute(int sender,int index,unsigned long casterId,unsigned long targetId,
             auto unit=atTarget?(spec.kind==Kind::Unit?findLive(live,targetId):nullptr):ownerUnit;
             playSkillAnim(skill.triggerAnim,unit,atTarget?impact:origin,house);
         }
-        if(!skill.triggerSound.empty()) playActionSound(skill.triggerSound,ownerUnit?ownerUnit->GetCenterCoords():origin);
+        if(skill.hasTriggerAudio()) playTriggerAudio(skill,house,ownerUnit?ownerUnit->GetCenterCoords():origin);
         if(ownerUnit) counts[casterId][spec.id].next=static_cast<unsigned>(Unsorted::CurrentFrame)+skill.cooldown;
         return true;
     };

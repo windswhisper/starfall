@@ -114,9 +114,12 @@
 ### 特殊行为
 
 - 单位与建筑
+  - [集结点范围](actsp/rally-point.md)
   - [子机与地面守卫](actsp/drones.md)
   - [高级驻军](actsp/garrison.md)
+  - [嵌套载具开火](actsp/nested-open-topped.md)
   - [建筑高台](actsp/platform.md)
+  - [建筑排斥范围](actsp/placement-exclusion.md)
   - [移动建造节点](actsp/build-nodes.md)
   - [建筑放置方向与科技归属](actsp/placement-rotations.md)
   - [实体围墙](actsp/walls.md)
@@ -127,6 +130,7 @@
   - [建筑拦截抛射体](actsp/projectile-blocker.md)
   - [Lua 抛射体路径](actsp/projectile-script.md)
   - [穿透抛射体](actsp/piercing.md)
+  - [对空碎片武器](actsp/air-shrapnel.md)
   - [热诱弹](actsp/decoys.md)
   - [相对目标的武器发射位置](actsp/fire-origin.md)
   - [开火抬头](actsp/rocker-pitch.md)
@@ -154,10 +158,12 @@
 ### 杂项
 
 - 独立规则
+  - [音效与 EVA 听众](misc/audio-audience.md)
   - [自定义拾取物](misc/pickups.md)
   - [自定义超武](misc/superweapons.md)
 
 ### 额外说明
 
+- [测试面板](resources/test-panel.md)
 - [素材引用](resources/reference.md)
 - [Starfall.log 日志](resources/log.md)

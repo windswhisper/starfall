@@ -4,6 +4,8 @@
 #include "ConfigText.h"
 #include <Unsorted.h>
 #include <HouseClass.h>
+#include <MapClass.h>
+#include <RulesClass.h>
 #include <BuildingTypeClass.h>
 #include <InfantryTypeClass.h>
 #include <AircraftTypeClass.h>
@@ -110,9 +112,10 @@ struct SidebarQuery {
 };
 bool projectedLicense(int player,TechnoTypeClass* type,int source) {
     const auto& grant=options[source];
+    const auto id=lower(type->ID);
     bool granted=false;
     auto collect=[&](const auto& e) {
-        if(e.effect==Effect::Technology && !_stricmp(e.technology.c_str(),type->ID)) granted=true;
+        if(e.effect==Effect::Technology && includes(e.technologies,id)) granted=true;
     };
     forBaseEffects(grant,collect);
     for(const auto& active:options)
@@ -139,7 +142,8 @@ bool hasProductionLicense(const HouseClass* house,TechnoTypeClass* type) {
     if(fresh) {
         auto collect=[&](const auto& effect) {
             if(effect.effect==Research::Effect::Technology)
-                if(auto* item=TechnoTypeClass::Find(effect.technology.c_str())) entry->second.insert(item);
+                for(const auto& id:effect.technologies)
+                    if(auto* item=TechnoTypeClass::Find(id.c_str())) entry->second.insert(item);
         };
         for(const auto& option:Research::options) if(owned->second.contains(option.id)) {
             Research::forActiveEffects(house->ArrayIndex,option,collect);
@@ -383,8 +387,15 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
             if(o.reward.count<1 || o.reward.count>256) return fail("Reward.Count","须填写 1 到 256 的整数");
             return !o.reward.rarity || (*o.reward.rarity>=Rarity::Common && *o.reward.rarity<Rarity::Invalid) ||
                 fail("Reward.Rarity","应为 Any、Common、Rare、Epic 或 Insane");
-        case Effect::Technology: return (!o.technology.empty() && TechnoTypeClass::Find(o.technology.c_str())) ||
-            fail("Technology","须填写已注册的单位或建筑类型 ID");
+        case Effect::Technology: {
+            if(o.technologies.empty()) return fail("Technology","至少填写一个单位或建筑类型 ID");
+            bool valid=true;
+            for(const auto& id:o.technologies) if(!TechnoTypeClass::Find(id.c_str())) {
+                valid=false;
+                if(warn) warn("Technology","未注册的单位或建筑类型 ["+id+"]");
+            }
+            return valid;
+        }
         case Effect::ReplaceProduction: {
             auto from=TechnoTypeClass::Find(ProductionRef::root(o.from).c_str()),to=TechnoTypeClass::Find(o.to.c_str());
             if(!from) return fail("FromType","须填写已注册的生产类型 ID");
@@ -396,9 +407,11 @@ bool validateEffect(const Research::EffectSpec& o,const EffectWarning& warn) {
             return true;
         }
         case Effect::ConvertInfantry:
+        case Effect::ConvertBuilding:
         case Effect::ConvertVehicle: {
             auto from=TechnoTypeClass::Find(o.from.c_str()),to=TechnoTypeClass::Find(o.to.c_str());
-            auto kind=o.effect==Effect::ConvertInfantry?AbstractType::InfantryType:AbstractType::UnitType;
+            auto kind=o.effect==Effect::ConvertInfantry?AbstractType::InfantryType:
+                o.effect==Effect::ConvertBuilding?AbstractType::BuildingType:AbstractType::UnitType;
             bool valid=true;
             if(!from || from->WhatAmI()!=kind) valid=fail("FromType","原类型不存在或类别不符");
             if(!to || to->WhatAmI()!=kind) valid=fail("ToType","目标类型不存在或类别不符");
@@ -426,12 +439,29 @@ bool researchEffectCanApply(HouseClass* h,const Research::EffectSpec& o,int sour
     if(o.effect==Effect::Passive || o.effect==Effect::TypeCost || o.effect==Effect::CategoryCost) return true;
     if(source>=0 && Research::options[source].repeatable && Research::owns(h->ArrayIndex,Research::options[source].id) &&
         (o.effect==Effect::Technology || o.effect==Effect::ReplaceProduction)) return true;
-    if(o.effect==Effect::ReplaceProduction || (source>=0 && !Research::options[source].replaces.empty() && o.effect==Effect::Technology)) {
+    if(o.effect==Effect::Technology) {
+        if(source<0 || options[source].replaces.empty())
+            return std::any_of(o.technologies.begin(),o.technologies.end(),[&](const auto& id) {
+                auto type=TechnoTypeClass::Find(id.c_str());
+                return type && !hasProductionLicense(h,type);
+            });
+        // Only licenses that survive replacement can make the whole list redundant.
+        std::set<string> remaining(o.technologies.begin(),o.technologies.end());
+        auto removeOwned=[&](const auto& active) {
+            if(active.effect==Effect::Technology)
+                for(const auto& id:active.technologies) remaining.erase(id);
+        };
+        for(const auto& project:options)
+            if(owns(h->ArrayIndex,project.id) && !includes(options[source].replaces,project.id))
+                forActiveEffects(h->ArrayIndex,project,removeOwned);
+        forBondEffects(h->ArrayIndex,removeOwned,source);
+        return !remaining.empty();
+    }
+    if(o.effect==Effect::ReplaceProduction) {
         auto root=ProductionRef::root(o.from);
         bool follow=ProductionRef::current(o.from);
         auto conflicts=[&](const auto& active) {
             if(active.effect!=o.effect) return false;
-            if(o.effect==Effect::Technology) return active.technology==o.technology;
             auto activeRoot=ProductionRef::root(active.from);
             return (!follow && activeRoot==root) || activeRoot==o.to || active.to==root || active.to==o.to;
         };
@@ -445,11 +475,7 @@ bool researchEffectCanApply(HouseClass* h,const Research::EffectSpec& o,int sour
         Research::forBondEffects(h->ArrayIndex,[&](const auto& effect){if(conflicts(effect)) bondConflict=true;},source);
         return !bondConflict;
     }
-    if(o.effect==Effect::Technology) {
-        auto type=TechnoTypeClass::Find(o.technology.c_str());
-        return type && !hasProductionLicense(h,type);
-    }
-    if(o.effect==Effect::ConvertInfantry || o.effect==Effect::ConvertVehicle) {
+    if(o.effect==Effect::ConvertInfantry || o.effect==Effect::ConvertVehicle || o.effect==Effect::ConvertBuilding) {
         auto from=TechnoTypeClass::Find(o.from.c_str()),to=TechnoTypeClass::Find(o.to.c_str());
         for(auto unit:TechnoClass::Array) if(matchesConversion(unit,h,from,to)) return true;
         return false;
@@ -516,10 +542,41 @@ void executeAcquiredEffects(int house,int index) {
     else for(const auto& effect:project.effects) applyEffect(owner,effect,index,true);
 }
 }
+namespace {
+// Use map-wide yard rules and terrain. Ignore current ownership, occupants and fog.
+bool hasNavalTerrain() {
+    auto& map=MapClass::Instance;
+    auto rules=RulesClass::Instance;
+    if(!map.Cells.Items || !rules || map.ValidMapCellCount<=0) return false;
+    if(navalMap.has_value()) return *navalMap;
+    std::vector<CellStruct*> foundations;
+    for(auto yard:rules->BuildNavalYard) if(yard && yard->TechLevel>=0 && yard->TechLevel<=rules->TechLevel) {
+        auto shape=yard->GetFoundationData(false);
+        if(shape && shape->X!=0x7fff) foundations.push_back(shape);
+    }
+    if(rules->BuildNavalYard.Count && foundations.empty()) return navalMap.emplace(false);
+    auto fits=[&](CellStruct anchor,const CellStruct* offset) {
+        for(;offset->X!=0x7fff;++offset) {
+            auto pos=anchor+*offset;
+            if(pos.X<0 || pos.Y<0 || pos.X>=512 || pos.Y>=512 || !map.IsWithinUsableArea(pos,false)) return false;
+            auto cell=map.TryGetCellAt(pos);
+            if(!cell || cell->LandType!=LandType::Water) return false;
+        }
+        return true;
+    };
+    for(int i=0;i<map.Cells.Capacity;++i) {
+        auto cell=map.Cells[i];
+        if(!cell || cell->LandType!=LandType::Water || !map.IsWithinUsableArea(cell->MapCoords,false)) continue;
+        for(auto shape:foundations) if(fits(cell->MapCoords,shape)) return navalMap.emplace(true);
+        if(foundations.empty()) return navalMap.emplace(true);
+    }
+    return navalMap.emplace(false);
+}
+}
 bool Research::available(int option) {
     if(!isEnabled() || option<0 || option>=static_cast<int>(options.size())) return false;
     const auto& o=options[option];
-    if(o.rarity==Rarity::Invalid) return false;
+    if(o.rarity==Rarity::Invalid || (o.naval && !hasNavalTerrain())) return false;
     if(o.stagesOnly) return !o.stages.empty();
     if(!o.effectList) return validateEffect(singleEffect(o));
     std::set<string> replacementTypes;
@@ -532,6 +589,7 @@ bool Research::canApply(int house,int option) {
     if(!isEnabled() || option<0 || option>=static_cast<int>(options.size()) || house<0 || house>=HouseClass::Array.Count) return false;
     auto h=HouseClass::Array.Items[house];if(!Runtime::eligibleHouse(h)) return false;
     const auto& o=options[option];
+    if(o.naval && !hasNavalTerrain()) return false;
     if(o.stagesOnly) return !o.stages.empty();
     if(!o.effectList) return researchEffectCanApply(h,singleEffect(o),option);
     // Ownership enables every permanent replacement in the project. Reject the
