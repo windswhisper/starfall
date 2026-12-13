@@ -5,7 +5,9 @@
 ## Contents
 
 - [Overview and installation](#overview-and-installation)
+- [Direct control](#direct-control)
 - [Continuous unit orders](#continuous-unit-orders)
+- [Queued training](#queued-training)
 - [Recoil pitch](#recoil-pitch)
 - [Turret facing and firing arcs](#turret-facing-and-firing-arcs)
 - [Rally point range](#rally-point-range)
@@ -67,6 +69,42 @@ RockerPitch=0.02
 RockerPitch.TurretTravel=3
 ```
 
+### Direct control
+
+Select one eligible infantry unit or vehicle. By default, F toggles control and WASD moves in screen directions, including diagonals. Esc exits manual control. Native Drive, Walk and Mech locomotors handle movement and stopping.
+
+Players can add these defaults to `keyboardmd.ini` beside `gamemd.exe`. Keep the existing `[Hotkey]` section.
+
+```ini
+[Starfall]
+DirectControl.Toggle=F
+DirectControl.Up=W
+DirectControl.Down=S
+DirectControl.Left=A
+DirectControl.Right=D
+DirectControl.Fire=MouseLeft
+```
+
+Each binding accepts one case-insensitive key name from A–Z, 0–9, F1–F12, Tab, Up, Down, Left, Right, Space, Shift, Ctrl, Alt, MouseLeft, MouseRight or MouseMiddle. Native shortcuts may reuse these keys. Missing, invalid or conflicting direct control bindings fall back to their defaults. Restart the game to apply changes. Each player uses their own bindings, including after loading a save.
+
+The following settings go in rulesmd.ini or the map.
+
+```ini
+[General]
+DirectControl.CameraFollow=yes
+
+[MTNK]
+SelectionLock=yes
+SelectionLock.CameraFollow=no
+DirectControl=yes
+DirectControl.MouseAim=yes
+DirectControl.AutoFire=no
+```
+
+All five per-type options default to no. SelectionLock automatically selects one owned unit and keeps it selected until it becomes ineligible. Combined with DirectControl, it enters control automatically and prevents manual exit. SelectionLock.CameraFollow can independently force camera tracking, even when global tracking is off.
+
+MouseAim turns the turret toward the pointer within its firing arc. Aim at an enemy or ground point and tap Fire to shoot after turning. A tap waits up to 90 frames for facing, never for reload. The first shot keeps the target chosen on press. Hold Fire for subsequent shots to follow the pointer without pursuit. Units without turrets turn while stationary. AutoFire also fires when hovering over a valid enemy. Set `Action.FollowMouseAim=yes` on individual [mounts](passives.md) to share aim and trigger input. Other mounts keep independent targeting. Saved games retain control ownership but clear held keys and firing.
+
 ### Turret facing and firing arcs
 
 Set these fields on a vehicle or building type with `Turret=yes`. Angles are relative to the current hull direction on vehicles and to map north on buildings.
@@ -79,7 +117,45 @@ Set these fields on a vehicle or building type with `Turret=yes`. Angles are rel
 
 For a fixed right-facing mount, set `Turret.DefaultAngle=90`, `Turret.Angle=0,0` and `Turret.Action=TURN`. The firing arc also applies to force-fire on a cell and to extra multishot targets.
 
-### Continuous unit orders
+### Queued training
+
+Own infantry and ground vehicles can enter an ordinary building for training. Each building serves one unit at a time in command order. Select the building and click a ground cell to set its departure rally point.
+
+```ini
+[GAPOWR]
+Training.Enabled=yes
+Training.UnitTypes=@Infantry,MTNK
+Training.Duration=90
+Training.Condition.Formula=$(min(Target.Cargo.Parts >= 2, Self.Rank < 2))
+Training.Actions=TrainPay,TrainVeteran,TrainHeal
+
+[TrainPay]
+Action=ConsumeCargo
+Action.Target=Target
+Action.Item=Parts
+Action.Amount=2
+
+[TrainVeteran]
+Action=Promote
+Action.Levels=1
+
+[TrainHeal]
+Action=Heal
+Action.Amount=50
+```
+
+| Building field | Meaning |
+| --- | --- |
+| Training.Enabled | Enable this building type. Defaults to no. |
+| Training.UnitTypes | Accepts any matching entry. Mix registered type IDs with `@Infantry` (all eligible infantry) or `@Vehicle` (all eligible vehicles), separated by commas. An empty or omitted list accepts all eligible units. |
+| Training.Duration | Frames spent inside, starting once the trainee crosses into the foundation. Defaults to 90. |
+| Training.BuildingAnim | Native building animation slot to play on entry. Defaults to None. Use SpecialAnim for the Yuri Grinder cycle. The slot names match Active.BuildingAnim. |
+| Training.Condition.Formula | Optional nonzero eligibility expression. Self is the trainee and Target is the building. Both Self and Target expose Ammo, Cargo.&lt;item ID&gt;, and RemovablePassiveStack.&lt;passive ID&gt;. |
+| Training.Actions | One or more general-purpose one-shot action sections in execution order. |
+
+Check the full cost in Training.Condition.Formula and deduct it with explicit actions. The example requires a registered Parts item stocked by the building. A failed condition on graduation skips the entire list. Once started, the list follows ordinary passive action ordering, delay and failure rules. Earlier changes remain in effect. Damage interception and weapon replacement still require their respective combat events. A new order cancels a waiting trainee. A blocked exit holds the current trainee until a cell clears. Queue order and time spent inside survive a save.
+
+## Continuous unit orders
 
 Area attacks prioritize targets inside the selected circle and within range. When all eligible targets are out of range, mobile units approach a target using native attack movement. Buildings and deployed units hold position. Units stop pursuing targets that leave the circle and wait when no eligible targets remain. Each unit picks independently using synchronized randomness. A complete burst or Dreadnought missile salvo stays on one target while it remains eligible. At the next scan after the salvo, the unit prefers another eligible target.
 
@@ -449,7 +525,7 @@ Placement.ExclusionRange=4
 ; Placement.ExclusionSHP=exclude.shp
 ```
 
-Optional `Placement.ExclusionSHP` draws frame 0 on each cell using the current theater unit palette. Use a 60×30 diamond with transparent corners. An absent or unavailable image falls back to stripes.
+Optional `Placement.ExclusionSHP` draws frame 0 on each cell using the current theater unit palette. Use a 60×30 diamond with transparent corners. The default tile sfexcl.shp is supplied by Starfall.mix and drawn at 50% opacity. Override it globally with a same-named loose file in the game directory or an entry in a mounted mod MIX. A missing per-building override falls back to the default tile.
 
 The integer range is 0–64 cells (default 0, disabled). Types default to the building itself. Houses default to All and accept Self, Allies (excluding self), Enemies, Neutral or None. At range 4, leave four empty cells in a straight line. Configure both types for mutual exclusion. Rotated variants inherit the base rule unless they specify their own range.
 
@@ -653,7 +729,7 @@ Piercing.Lifetime=(positive integer frames)
 ; Default: 30
 
 Piercing.Radius=(decimal cells)
-; Sweep radius in map cells, from 0 to 512. Buildings use their occupied foundation cells and height.
+; Base sweep radius in map cells, from 0 to 512. The projectile's launch-time scale multiplies this radius for straight and Lua-scripted piercing paths. Buildings use their occupied foundation cells and height.
 ; Default: 0.5
 
 Piercing.DamageFalloff=(decimal multiplier)

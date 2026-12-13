@@ -108,6 +108,8 @@ bool readActive(const string& id,const std::set<string>& fields,ActiveSkills::Sp
     spec.name=PassiveRules::readDisplayText(id,"Active.Name",id.c_str());
     spec.description=PassiveRules::readDisplayText(id,"Active.Description");
     spec.icon=readLiteral(id,"Active.Icon");
+    spec.slot=number(read(id,"Active.Slot","0"));
+    if(spec.slot<0 || spec.slot>6) return invalidField(id,"Active.Slot requires 0..6");
     if(fields.contains("active.infantrysequence")) {
         auto name=read(id,"Active.InfantrySequence");
         spec.infantrySequence=InfantryCastArt::parse(name);
@@ -119,17 +121,9 @@ bool readActive(const string& id,const std::set<string>& fields,ActiveSkills::Sp
         spec.vehicleFire=name=="fire";
     }
     if(fields.contains("active.buildinganim")) {
-        using B=BuildingAnimSlot;
-        static const std::map<string,B> slots={
-            {"activeanim",B::Active},{"activeanimtwo",B::ActiveTwo},{"activeanimthree",B::ActiveThree},{"activeanimfour",B::ActiveFour},
-            {"specialanim",B::Special},{"specialanimtwo",B::SpecialTwo},{"specialanimthree",B::SpecialThree},{"specialanimfour",B::SpecialFour},
-            {"superanim",B::Super},{"superanimtwo",B::SuperTwo},{"superanimthree",B::SuperThree},{"superanimfour",B::SuperFour},
-            {"idleanim",B::Idle},{"productionanim",B::Production},{"preproductionanim",B::PreProduction},
-            {"turretanim",B::Turret},{"lowpower",B::LowPower},{"superlowpower",B::SuperLowPower}};
         auto name=read(id,"Active.BuildingAnim");
-        auto it=slots.find(name);
-        if(it==slots.end()) return invalidField(id,"Active.BuildingAnim="+name);
-        spec.buildingSlot=it->second;
+        spec.buildingSlot=buildingAnimationSlot(name);
+        if(spec.buildingSlot==BuildingAnimSlot::None) return invalidField(id,"Active.BuildingAnim="+name);
     }
     spec.indicatorTexture=readLiteral(id,"Active.Indicator.Texture");
     spec.arrowTexture=readLiteral(id,"Active.Indicator.Arrow.Texture");
@@ -326,6 +320,18 @@ void readVariableDeclarations(const string& variablesSection,Registry& current) 
     }
     current.swap(variables);
 }
+bool validActionReferences(const Skill& s) {
+    for(const auto& a:s.actions) {
+        for(const auto& id:a.removePickupTypes)
+            if(!pickupTypes.contains(id)) return invalidField(s.id,"Action.PickupTypes="+id);
+        if(a.action=="spawnpickup" && !pickupTypes.contains(a.pickupType)) return invalidField(s.id,"Action.PickupType="+a.pickupType);
+        if((a.action=="grantpassive" || a.action=="changepassivestack" || a.action=="resetstatetimer") && !skills.contains(a.passive))
+            return invalidField(s.id,"Action.Passive="+a.passive);
+        if(a.action=="stealpassive") for(const auto& id:a.passiveList)
+            if(!skills.contains(id)) return invalidField(s.id,"Action.Passive="+id);
+    }
+    return true;
+}
 void loadPassiveDefinitions() {
     installRangeGetter<UnitClass>();installRangeGetter<InfantryClass>();
     ForceMove::installTargeting();
@@ -336,8 +342,14 @@ void loadPassiveDefinitions() {
     readVariableDeclarations("Starfall.PlayerVariables",PlayerVariables::variables);
     readPercentLimits();
     std::set<string> ids;
+    // Keep wire indices in their existing ID order. Only the HUD needs the
+    // declaration order to break ties between explicitly requested slots.
+    std::map<string,unsigned> registration;
     auto addPassive=[&](const string& id) {
-        if(!id.empty() && id.size()<=127 && registerPassiveCase(id)) ids.insert(lower(id));
+        if(!id.empty() && id.size()<=127 && registerPassiveCase(id)) {
+            auto [at,added]=ids.insert(lower(id));
+            if(added) registration.emplace(*at,static_cast<unsigned>(registration.size()));
+        }
     };
     if(validateRuleSectionCase(registry,"registry",registry)) {
         if (CCINIClass* ini = CCINIClass::INI_Rules) {
@@ -359,6 +371,7 @@ void loadPassiveDefinitions() {
     }
     UnitOrders::readDefinitions();
     discoverScripts(ids);
+    StatusHUD::load();
     ActiveSkills::specs.clear();
     for (const auto& normalized : ids) {
         if (normalized.empty() || normalized.size()>127) continue;
@@ -370,6 +383,8 @@ void loadPassiveDefinitions() {
         Skill s{};
         auto saveSkill=[&] {
             s.id=normalized;
+            s.trackTriggers=StatusHUD::track(s);
+            anyPassiveVisuals|=bool(s.status);
             skills.emplace(normalized,s);
         };
         s.id=id; s.trigger=read(id,"Trigger");
@@ -402,8 +417,8 @@ void loadPassiveDefinitions() {
             s.scriptParams.emplace(key.substr(13),readLiteral(id,key.c_str()));
         auto stackMax=read(id,"Stack.Max");
         if(!stackMax.empty() && (s.stackMax=number(stackMax))<=0) {invalidField(id,"Stack.Max="+stackMax);continue;}
-        if(!readAnimations(s,fields)) continue;
-        if(s.trigger.empty() && (s.anim || s.tint || s.gainAnim) && std::all_of(fields.begin(),fields.end(),[](const string& key){return key=="anim" || key=="anim.always" || key=="gainanim" || key=="tint.color" || key=="tint.strength" || key=="stack.max";})) {
+        if(!readAnimations(s,fields) || !StatusHUD::parse(s,fields)) continue;
+        if(s.trigger.empty() && (s.anim || s.tint || s.gainAnim || s.status) && std::all_of(fields.begin(),fields.end(),[](const string& key){return StatusHUD::isField(key) || key=="anim" || key=="anim.always" || key=="gainanim" || key=="tint.color" || key=="tint.strength" || key=="stack.max";})) {
             saveSkill(); anyPassiveVisuals=true; continue;
         }
         if(!parseState(s,fields)) continue;
@@ -499,6 +514,7 @@ void loadPassiveDefinitions() {
             if(ActiveSkills::specs.size()>=65536) {invalidField(id,"active skill limit reached");continue;}
             spec.hasConditions=s.requiredMask || s.deployPosture!=DeployPosture::None || !s.conditionFormula.expression.empty() || s.nearby.range || s.stateDelayFrames;
             anyStateSkills|=s.nearby.range!=0 || s.stateDelayFrames!=0;
+            if(auto order=registration.find(normalized);order!=registration.end()) spec.registration=order->second;
             ActiveSkills::specs.push_back(std::move(spec));
         }
         saveSkill();
@@ -548,18 +564,6 @@ void loadPassiveDefinitions() {
         }
         else it=pickupTypes.erase(it);
     }
-    auto validActionReferences=[](const Skill& s) {
-        for(const auto& a:s.actions) {
-            for(const auto& id:a.removePickupTypes)
-                if(!pickupTypes.contains(id)) return invalidField(s.id,"Action.PickupTypes="+id);
-            if(a.action=="spawnpickup" && !pickupTypes.contains(a.pickupType)) return invalidField(s.id,"Action.PickupType="+a.pickupType);
-            if((a.action=="grantpassive" || a.action=="changepassivestack" || a.action=="resetstatetimer") && !skills.contains(a.passive))
-                return invalidField(s.id,"Action.Passive="+a.passive);
-            if(a.action=="stealpassive") for(const auto& id:a.passiveList)
-                if(!skills.contains(id)) return invalidField(s.id,"Action.Passive="+id);
-        }
-        return true;
-    };
     rejectLinkedCycles();
     auto validOccupantGrant=[](const string& root) {
         vector<string> pending{root};
@@ -634,5 +638,6 @@ void readSkills() {
     EquipmentRecipes::rebind();
     TypeRecipes::bindTurretTypes();
     TypeRecipes::bindGlobalRules();
+    Training::read();
     ready=true;
 }

@@ -15,6 +15,10 @@
 | `Owner.PowerOutput`、`Owner.PowerDrain`、`Owner.PowerSurplus` | 所属玩家的总发电、耗电和剩余电力；仅持续状态。 |
 | `Target.Health`、`Target.MaxHealth`、`Target.Cost` | 事件对方或当前目标的数值，并非 `Action.Target` 的数值。 |
 | `This.Stack` | 当前被动的有效层数。 |
+| `This.Count`、`This.TriggerCount` | 当前被动本轮条件累计次数、成功触发次数。 |
+| `This.Cooldown`、`This.RemainingCooldown` | 当前被动的冷却总帧数、剩余冷却帧数。 |
+| `This.Duration`、`This.RemainingDuration` | 临时授予的总帧数、剩余帧数。永久持有时为 -1。 |
+| `Self.Passive.ID.Stack`、`Self.Passive.ID.Count` | 将 ID 替换为被动名，读取持有者指定被动的有效层数、本轮条件累计次数。未持有时为 0。 |
 | `Event.Damage` | 实际损血或待结算损血；仅用于对应伤害事件。 |
 | `Event.Distance` | 持有者到事件对方或目标点的水平格数，不计算高度。 |
 | `Sender.Health`、`Sender.MaxHealth`、`Sender.Cost` | 信号发送者的数值；仅 `OnSignal`。 |

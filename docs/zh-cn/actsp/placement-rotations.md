@@ -1,4 +1,4 @@
-# 建筑放置方向与科技归属
+# 建筑放置方向
 
 [返回目录](../index.md)
 
@@ -18,9 +18,6 @@ Placement.RotateTurret=(yes/no)
 ; 旋转变体省略 ROT 时沿用主建筑炮塔的转速。显式填写 ROT=0 时瞬间转向。
 ; 可单独使用。与 Placement.Rotations 合用时，每转一格同时切换一个建筑变体。
 
-[单位或建筑 ID]
-TechnoType.CountsAs=(同类别原型 ID)
-; 按类型筛选时，该类型也满足原型条件。可用于独立变体。
 ```
 
 ```ini
@@ -29,7 +26,7 @@ Placement.Rotations=GAGATE_B
 BuildLimit=1
 ```
 
-示例中，两种朝向共用一个名额，竖闸门也能满足 `Prerequisite=GAGATE_A`。科研授予被动、售价修正和按原型 ID 筛选的效果可覆盖变体。只填变体 ID 可单独匹配该变体。原有的 `Starfall.ResearchAs` 仍可用于单独设置科研归属。生成、变形及 Lua 读取实际类型时使用具体 ID。
+示例中，两种朝向共用一个名额，竖闸门也能满足 `Prerequisite=GAGATE_A`。方向变体自动归属于主建筑；独立变体可用 [类型归属](counts-as.md)配置。
 
 ```ini
 [GTGCAN]

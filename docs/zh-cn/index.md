@@ -57,6 +57,7 @@
   - [主动技能冷却](active/cooldown.md)
 - 界面与效果
   - [主动技能名称与图标](active/icons.md)
+  - [技能槽位与快捷键](active/hotkeys.md)
   - [主动技能目标指示器](active/indicators.md)
   - [主动技能结果](active/results.md)
 
@@ -117,13 +118,16 @@
   - [集结点范围](actsp/rally-point.md)
   - [子机与地面守卫](actsp/drones.md)
   - [高级驻军](actsp/garrison.md)
+  - [高级训练所](actsp/training.md)
   - [嵌套载具开火](actsp/nested-open-topped.md)
   - [建筑高台](actsp/platform.md)
   - [建筑排斥范围](actsp/placement-exclusion.md)
   - [移动建造节点](actsp/build-nodes.md)
-  - [建筑放置方向与科技归属](actsp/placement-rotations.md)
+  - [类型归属](actsp/counts-as.md)
+  - [建筑放置方向](actsp/placement-rotations.md)
   - [实体围墙](actsp/walls.md)
   - [持续单位指令](actsp/orders.md)
+  - [单位直接操控](actsp/direct-control.md)
   - [炮塔朝向与射界](actsp/turret-arc.md)
   - [跳跃喷气载具的固定翼飞行](actsp/fixed-wing.md)
 - 武器与抛射体
@@ -142,6 +146,7 @@
   - [武器曳光](artsp/tracers.md)
   - [持续光束](artsp/beams.md)
   - [单位头顶注释](artsp/labels.md)
+  - [单位状态显示](artsp/status.md)
   - [隐形淡影](artsp/cloak.md)
 
 ### 物流

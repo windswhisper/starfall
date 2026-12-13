@@ -112,11 +112,14 @@ void flushResearchUnits() {
         syncResearchUnit(ref.As_Techno());
     }
 }
-const std::map<string,int>& researchLayers(TechnoClass* unit) {
+// Presentation may read the last synchronized layers, never flush grants from a local draw.
+enum class GrantRead { Sync, Snapshot };
+const std::map<string,int>& researchLayers(TechnoClass* unit,GrantRead mode=GrantRead::Sync) {
     static const std::map<string,int> empty;
     if(!unit || !unit->Owner || UnitMount::mounted(unit)) return empty;
-    flushResearchGrants();
+    if(mode==GrantRead::Sync) flushResearchGrants();
     auto it=unitResearchPassives.find(unit->UniqueID);
+    if(mode==GrantRead::Snapshot) return it==unitResearchPassives.end()?empty:it->second.layers;
     // Native CreateObject can expose an off-map unit before placement/registration.
     if((it==unitResearchPassives.end() && researchGrantHouses.contains(unit->Owner->ArrayIndex)) ||
         pendingResearchUnits.contains(unit->UniqueID) || (it!=unitResearchPassives.end() &&

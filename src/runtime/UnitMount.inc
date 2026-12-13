@@ -4,6 +4,7 @@ using UnitMount::links;
 using UnitMount::Link;
 bool rebind=false;
 bool restoringSeat=false;
+TechnoClass* attackTarget(TechnoClass* source,AbstractClass* candidate);
 bool permits(TechnoClass* recipient,TechnoClass* source) {
     if(!UnitMount::mounted(recipient)) return true;
     return source && links.at(recipient->UniqueID).parentId==source->UniqueID;
@@ -19,6 +20,10 @@ void bindLoaded() {
         if(l.child) l.trackerIndex=ForceMove::locateTracker(l.child);
     }
     rebind=false;
+    if(links.empty()) return;
+    // Older saves may still aim at a now untargetable mount.
+    for(auto unit:TechnoClass::Array) if(alive(unit) && UnitMount::mounted(unit->Target))
+        unit->SetTarget(attackTarget(unit,unit->Target));
 }
 bool occupied(DWORD parent,const string& slot) {
     return !slot.empty() && std::any_of(links.begin(),links.end(),[&](const auto& entry){
@@ -97,7 +102,7 @@ bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullp
     Link l;
     if(!placement(parent,a,l)) return false;
     l.parent=parent;l.parentId=parent->UniqueID;l.excluded=a.excludeParentPassives;l.transportFire=a.transportFire;
-    l.shareExperience=a.shareExperience;
+    l.shareExperience=a.shareExperience;l.followMouseAim=a.followMouseAim;
     const auto at=position(l);
     if(!MapClass::Instance.TryGetCellAt(CellClass::Coord2Cell(at))) return false;
     FootClass* carrier=nullptr;
@@ -140,6 +145,8 @@ bool create(TechnoClass* parent,const PassiveAction& a,FootClass* existing=nullp
             child->QueueUpToEnter=nullptr;child->FrozenStill=false;
             child->SetDestination(nullptr,true);child->SetTarget(nullptr);
             if(child->Team) child->Team->LiberateMember(child);
+            if(!carrier) for(auto unit:TechnoClass::Array)
+                if(alive(unit) && unit->Target==child) unit->SetTarget(attackTarget(unit,child));
             if(carrier) {carrier->MarkForRedraw();carrier->Owner->RecheckPower=true;}
         }
         return true;
@@ -367,6 +374,7 @@ void update(Link& l) {
     if(child->InLimbo && !emerge(l,at)) return;
     syncPose(l,at);
     if(hold) return;
+    if(l.followMouseAim && DirectControl::mountedAim(child,parent)) return;
     auto aim=aimFor(l);
     if(aim && child->Target!=aim) {
         child->SetTarget(aim);child->QueueMission(Mission::Attack,false);

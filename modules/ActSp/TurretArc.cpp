@@ -1,4 +1,5 @@
 #include "TurretArc.h"
+#include "DirectControl.h"
 #include "PlacementRotations.h"
 #include "../../src/ConfigText.h"
 #include <BuildingClass.h>
@@ -73,11 +74,12 @@ void direct(FacingClass& facing, int value) {
     facing.DesiredFacing = facing.StartFacing = DirStruct(value);
     facing.RotationTimer.Stop();
 }
-void rotate(TechnoClass* unit, FacingClass& facing, const Arc& arc) {
+void rotate(TechnoClass* unit, FacingClass& facing, const Arc& arc, const DirStruct* cursor=nullptr) {
     if(unit->IsUnderEMP() || unit->Deactivated || unit->InLimbo) return;
     const int origin = center(unit, arc);
     int desired = 0;
-    if(auto target = unit->Target) {
+    if(cursor) desired=nearest(relative(cursor->Raw,origin,arc),arc);
+    else if(auto target = unit->Target) {
         const int aim = aimDirection(unit, target);
         const int d = relative(aim, origin, arc);
         desired = nearest(d, arc);
@@ -127,6 +129,7 @@ DEFINE_HOOK(0x449B04,ActSp_CompleteRotatedTurret,6) {
     if(it!=placementTurns.end()) R->CX(static_cast<WORD>(placementSector(building->Type,it->second,true).center));
     return 0;
 }
+bool configured(TechnoTypeClass* type) { return arcs.contains(type); }
 void configure(TechnoTypeClass* type, const std::optional<std::string>& rest,
                const std::optional<std::string>& limits, const std::optional<std::string>& action) {
     arcs.erase(type);
@@ -156,8 +159,12 @@ bool outside(TechnoClass* unit, AbstractClass* target) {
 DEFINE_HOOK(0x736997, ActSp_UnitTurretArc, 6) {
     auto unit = R->ESI<UnitClass*>();
     auto arc = find(unit);
-    if(!arc) return 0;
-    rotate(unit, unit->SecondaryFacing, *arc);
+    if(!DirectControl::facing.empty() && DirectControl::facing.contains(unit->UniqueID)) {
+        const auto& cursor=DirectControl::facing.at(unit->UniqueID);
+        if(arc) rotate(unit,unit->SecondaryFacing,*arc,&cursor);
+        else unit->SecondaryFacing.SetDesired(cursor);
+    } else if(arc) rotate(unit,unit->SecondaryFacing,*arc);
+    else return 0;
     unit->TurretIsRotating = unit->SecondaryFacing.IsRotating();
     return 0x736C09;
 }

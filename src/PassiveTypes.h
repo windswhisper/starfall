@@ -10,6 +10,7 @@
 #include <fstream>
 #include <memory>
 
+namespace ArtSp::Status {struct Config;}
 class HouseClass;
 
 class AnimTypeClass;
@@ -55,9 +56,9 @@ struct ConfigFormula {
     string label;
     mutable bool reported=false;
 
-    bool compile(const string& section,const string& field,const string& value,bool allowNearbyCount=false) {
+    bool compile(const string& section,const string& field,const string& value,bool allowNearbyCount=false,bool training=false) {
         label="["+section+"] "+field+"="+value;
-        return expression.compile(value) && (allowNearbyCount || !expression.usesNearbyCount()) &&
+        return expression.compile(value,training) && (allowNearbyCount || !expression.usesNearbyCount()) &&
             std::all_of(expression.cargoNames().begin(),expression.cargoNames().end(),Logistics::knownItem) &&
             std::all_of(expression.counterNames().begin(),expression.counterNames().end(),
             [](const string& key){return Research::knownResearchVariable(key);});
@@ -101,7 +102,7 @@ struct PassiveAction {
     string mountNode,mountSlot,mountAnchor,mountChild;
     int removeMountCount=1;
     CoordStruct mountOffset{};
-    bool transportFire=true,shareExperience=false;
+    bool transportFire=true,shareExperience=false,followMouseAim=false;
     vector<string> excludeParentPassives;
     ActionTypeRef unitType;
     vector<std::pair<string,string>> typeOverrides;
@@ -156,6 +157,8 @@ struct ShotBonus {
     bool active() const {return damage || projectileScale || rearm;}
 };
 struct Skill {
+    std::shared_ptr<ArtSp::Status::Config> status;
+    bool trackTriggers=false;
     unsigned entryKinds=CommandBarOrders::allEntryKinds;
     DeployPosture deployPosture=DeployPosture::None;
     std::array<double,stateMultiplierKeys.size()> multipliers={1,1,1,1,1,1,1,1,1};

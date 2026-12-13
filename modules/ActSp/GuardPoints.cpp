@@ -30,7 +30,7 @@ int rangeOf(BuildingClass* building) {
 }
 bool rallyBuilding(BuildingClass* b) {
     return b && b->Owner && b->Owner->IsControlledByCurrentPlayer() && b->IsOnMap && !b->InLimbo &&
-        b->IsAlive && b->CurrentMission!=Mission::Selling && (b->IsUnitFactory() || GuardPoints::eligible(b));
+        b->IsAlive && b->CurrentMission!=Mission::Selling && (b->IsUnitFactory() || GuardPoints::eligible(b) || TrainingOrders::enabled(b));
 }
 constexpr wchar_t streamName[]=L"ActSp.GuardPoints";
 constexpr DWORD formatVersion=6;
@@ -41,7 +41,7 @@ bool playable(CellStruct cell) {
 }
 bool needsRallyCommand(BuildingClass* building) {
     return building->Owner && building->Owner->IsControlledByCurrentPlayer() &&
-           !building->IsUnitFactory() && GuardPoints::eligible(building);
+           !building->IsUnitFactory() && (GuardPoints::eligible(building) || TrainingOrders::enabled(building));
 }
 
 struct SavedPoint { DWORD owner; CellStruct cell; };
@@ -187,7 +187,7 @@ CellStruct GuardPoints::station(TechnoClass* owner,CellStruct fallback) {
     return point;
 }
 bool GuardPoints::set(TechnoClass* owner,CellStruct cell) {
-    if(!eligible(owner) || !playable(cell) || !inRange(abstract_cast<BuildingClass*>(owner),cell)) return false;
+    if(!(eligible(owner) || TrainingOrders::enabled(abstract_cast<BuildingClass*>(owner))) || !playable(cell) || !inRange(abstract_cast<BuildingClass*>(owner),cell)) return false;
     overrides[owner->UniqueID]=cell;
     return true;
 }
@@ -221,7 +221,7 @@ namespace {
 CellClass* guardLineTarget(BuildingClass* b) {
     if(b->CurrentMission==Mission::Selling || overrides.empty()) return nullptr;
     auto point=overrides.find(b->UniqueID);
-    if(point==overrides.end() || !GuardPoints::eligible(b) || !GuardPoints::inRange(b,point->second)) return nullptr;
+    if(point==overrides.end() || !(GuardPoints::eligible(b) || TrainingOrders::enabled(b)) || !GuardPoints::inRange(b,point->second)) return nullptr;
     return MapClass::Instance.TryGetCellAt(point->second);
 }
 }
@@ -260,7 +260,7 @@ DEFINE_HOOK(0x4C6DD3,ActSp_ApplyGuardRally,8) {
         if(auto cell=target.As_Cell()) {
             auto b=static_cast<BuildingClass*>(owner);
             if(!GuardPoints::inRange(b,cell->MapCoords) && !b->Type->UndeploysInto &&
-               (b->IsUnitFactory() || GuardPoints::eligible(b))) return 0x4C6DE3;
+               (b->IsUnitFactory() || GuardPoints::eligible(b) || TrainingOrders::enabled(b))) return 0x4C6DE3;
             GuardPoints::set(owner,cell->MapCoords);
         }
     }

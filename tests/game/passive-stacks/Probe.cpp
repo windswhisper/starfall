@@ -79,7 +79,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveStacks,5) {
             std::abs(formula.evaluate(50,100,0,std::nullopt,2).value_or(-1)-0.6)<0.00001 &&
             !formula.compile("$(self.stack)"),"stack formula namespace");
         check(skills.contains("stackbuff") && !skills.contains("badstackmax") && !skills.contains("badstacktarget") && !skills.contains("badstackamount"),"configuration validation");
+        // This fixture changes the ownership table directly, bypassing grantSelected.
         Research::unlocked[h].insert("stackresearch");
+        Research::Detail::changedPassiveHouses.insert(h);
         check(skills.contains("hoverrange") && skills.contains("hoverbonus") && !skills.contains("badhover"),"tooltip config validation");
         grantToUnit(unit,PassiveGrant{{"hoverrange"},150});
         changeStacks(id,"hoverrange",4,10);
@@ -129,7 +131,10 @@ DEFINE_HOOK(0x55B4EB,SF_TestPassiveStacks,5) {
         check(unitStacks(unit,"selfgrowth")==3 && Research::balance(h)==30 && std::abs(unit->ArmorMultiplier-1.03)<0.00001,"event stack snapshot");
     }
     if(frame==25) {
-        Research::unlocked[h].erase("stackresearch");reconcileAllStacks();
+        Research::unlocked[h].erase("stackresearch");
+        Research::Detail::changedPassiveHouses.insert(h);
+        flushResearchGrants();
+        reconcileAllStacks();
         check(unitStacks(unit,"stackbuff")==2,"overlapping source retained");
         check(skills.contains("steallist") && skills.contains("striplist") &&
               !skills.contains("invalidstealcount") && !skills.contains("invalidsteallist"),"steal list validation");

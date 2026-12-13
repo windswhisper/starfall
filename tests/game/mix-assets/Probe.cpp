@@ -20,7 +20,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestMixAssets,5) {
             PngImage image;
             check(loadPng("missing-packed-default.png",asset.id,image) && !image.pixels.empty(),"default PNG from Starfall.mix");
         } else if(asset.name().ends_with(".wav")) check(!ResearchAudio::loadBuiltin(asset.id).data.empty(),"default audio from Starfall.mix");
-        else {
+        else if(asset.id==403) {
+            check(Resources::validPackedGlyph(Resources::builtinBytes(asset.id,1024*1024)),"packed exclusion tile");
+        } else {
             CommandBarOrders::Entry entry{};
             entry.image=ConfigText::lower(std::string(asset.name()));
             check(!CCFileClass(entry.image.c_str()).Exists(),"button glyph unavailable to native file search");

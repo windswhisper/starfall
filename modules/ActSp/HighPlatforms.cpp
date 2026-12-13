@@ -27,7 +27,9 @@
 #include <vector>
 #include "../../src/FootMovement.h"
 #include "../../src/ForceMove.h"
+#include "../../src/UnitMount.h"
 #include "HighPlatforms.h"
+#include "ActSp.h"
 #include "EntityWalls.h"
 
 namespace HighPlatforms {
@@ -787,9 +789,11 @@ bool canDeployPlatform(BuildingClass* support) {
 }
 
 Action enterPointer(REGISTERS* registers) {
-    if(platforms.empty() || !normalPointer(registers->Stack<bool>(8))) return Action::None;
+    if((platforms.empty() && !TrainingOrders::any()) || !normalPointer(registers->Stack<bool>(8))) return Action::None;
     auto support=abstract_cast<BuildingClass*>(registers->Stack<ObjectClass*>(4));
     auto unit=groundUnit(registers->ECX<TechnoClass*>());
+    if(TrainingOrders::enabled(support) && support->Owner==registers->ECX<TechnoClass*>()->Owner)
+        return TrainingOrders::allowed(unit,support)?Action::Enter:Action::NoEnter;
     const auto platform=findPlatform(support);
     if(!platform || !canTransfer(unit) || !unit->Owner || unit->Owner!=support->Owner ||
        deckAt(unit->GetMapCoords())) return Action::None;
@@ -801,8 +805,12 @@ bool clickEnter(REGISTERS* registers) {
     if(action!=Action::Enter && action!=Action::NoEnter) return false;
     auto support=abstract_cast<BuildingClass*>(registers->Stack<ObjectClass*>(8));
     const auto platform=findPlatform(support);
-    if(!platform) return false;
     auto unit=groundUnit(registers->ECX<TechnoClass*>());
+    if(TrainingOrders::enabled(support) && support->Owner==registers->ECX<TechnoClass*>()->Owner) {
+        registers->EAX(action==Action::Enter && TrainingOrders::allowed(unit,support) && sendTransfer(unit,Mission::Enter,support)?1u:0u);
+        return true;
+    }
+    if(!platform) return false;
     registers->EAX(action==Action::Enter && canEnter(unit,support,platform) &&
         sendTransfer(unit,Mission::Enter,support)?1u:0u);
     return true;
@@ -933,6 +941,10 @@ bool cannotEnterPlatformRim(REGISTERS* registers) {
 }
 
 DEFINE_HOOK(0x51BF90,ActSp_CheckPlatformInfantryCell,5) {
+    if(TrainingOrders::entryCell(R->ECX<FootClass*>(),R->Stack<CellClass*>(4))) {
+        R->EAX(static_cast<int>(Move::OK));
+        return 0x51C036;
+    }
     if(cannotEnterPlatformRim(R)) {
         R->EAX(static_cast<int>(Move::No));
         return 0x51C036;
@@ -941,6 +953,10 @@ DEFINE_HOOK(0x51BF90,ActSp_CheckPlatformInfantryCell,5) {
 }
 
 DEFINE_HOOK(0x73F0A0,ActSp_CheckPlatformVehicleCell,6) {
+    if(TrainingOrders::entryCell(R->ECX<FootClass*>(),R->Stack<CellClass*>(4))) {
+        R->EAX(static_cast<int>(Move::OK));
+        return 0x73F18E;
+    }
     if(cannotEnterPlatformRim(R)) {
         R->EAX(static_cast<int>(Move::No));
         return 0x73F18E;
@@ -979,9 +995,13 @@ DEFINE_HOOK(0x5F6BFE,ActSp_PlatformGroundRenderOrder,7) {
         R->ECX(R->ECX<int>()+height);
         return 0;
     }
-    if(platforms.empty()) return 0;
-    auto unit=abstract_cast<FootClass*>(R->ESI<ObjectClass*>());
-    if(unit && unit->IsOnMap && !unit->InLimbo && !unit->IsInAir()) R->ECX(groundDrawOrder(unit,R->ECX<int>()));
+    auto object=R->ESI<ObjectClass*>();
+    int order=R->ECX<int>();
+    if(!platforms.empty()) {
+        auto unit=abstract_cast<FootClass*>(object);
+        if(unit && unit->IsOnMap && !unit->InLimbo && !unit->IsInAir()) order=groundDrawOrder(unit,order);
+    }
+    R->ECX(UnitMount::drawOrder(object,order));
     return 0;
 }
 
@@ -990,7 +1010,7 @@ DEFINE_HOOK(0x5195E2,ActSp_PlatformInfantryDrawDepth,6) {
     const auto infantry=R->EBP<const TechnoClass*>();
     // The launch lifts the sprite on screen while its engine location stays
     // grounded. Account for both the screen displacement and elevated depth.
-    const int offset=deckDepthOffset(infantry)+2*TacticalClass::AdjustForZ(ForceMove::ejectionLift(infantry));
+    const int offset=deckDepthOffset(infantry)+UnitMount::depthOffset(infantry)+2*TacticalClass::AdjustForZ(ForceMove::ejectionLift(infantry));
     if(offset) R->Stack(0x18,R->Stack<int>(0x18)-offset);
     return 0;
 }

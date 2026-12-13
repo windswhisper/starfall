@@ -16,6 +16,7 @@ extern std::map<DWORD,int> placementTurns;
 Sector placementSector(BuildingTypeClass* type,int quarter,bool useParent);
 void placed(BuildingClass* building,int quarter);
 void reset();
+bool configured(TechnoTypeClass* type);
 void configure(TechnoTypeClass* type, const std::optional<std::string>& rest,
     const std::optional<std::string>& limits, const std::optional<std::string>& action);
 bool outside(TechnoClass* unit, AbstractClass* target);

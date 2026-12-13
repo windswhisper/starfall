@@ -5,7 +5,8 @@ constexpr unsigned commandTag=0x53460000u;
 constexpr int nothing=-1,terrain=-2,nextPage=-3;
 constexpr int buttonStride=64;
 struct Group {
-    int index;
+    int index=nothing;
+    int holders=0;
     std::vector<TechnoClass*> ready;
     int cooldownFrames=0;
 };
@@ -95,7 +96,7 @@ std::vector<Group> groups() {
         if(unit->Owner!=ui.house || !unit->IsAlive || unit->InLimbo) continue;
         ids.push_back(unit->UniqueID);
         for(auto index:ActiveSkills::held(unit)) {
-            auto& g=grouped[index];g.index=index;
+            auto& g=grouped[index];g.index=index;++g.holders;
             int left=ActiveSkills::remaining(unit,ActiveSkills::specs[index]);
             trackCooldown(g,left);
             if(!ActiveSkills::readyCaster(unit,ui.house) || ui.awaiting.contains({index,unit->UniqueID})) continue;
@@ -105,14 +106,57 @@ std::vector<Group> groups() {
     std::sort(ids.begin(),ids.end());
     if(ids!=ui.selection) {ui.barAiming=-1;ui.barPressed=nothing;ui.aiming=-1;ui.pressed=nothing;ui.page=0;ui.showSelectedOrderAreas=true;ui.selection=std::move(ids);}
     if(!grouped.contains(ui.aiming) || grouped[ui.aiming].ready.empty()) ui.aiming=-1;
-    std::vector<Group> result;
-    for(auto& [index,g]:grouped) result.push_back(std::move(g));
+    // Reserve explicit slots before placing automatic skills. Holes stay
+    // empty so that an isolated skill pinned to slot 4 is still on key 4.
+    std::vector<int> pinned;
+    for(const auto& [index,g]:grouped) {
+        int slot=ActiveSkills::specs[index].slot;
+        if(slot) pinned.push_back(index);
+    }
+    std::stable_sort(pinned.begin(),pinned.end(),[](int a,int b) {
+        return ActiveSkills::specs[a].registration<ActiveSkills::specs[b].registration;
+    });
+    const size_t extent=pinned.empty()?grouped.size():std::max<size_t>(6,grouped.size());
+    std::vector<Group> result(extent);
+    size_t next=0;
+    auto put=[&](int index,size_t pos) {
+        result[pos]=std::move(grouped.at(index));
+        grouped.erase(index);
+    };
+    for(int index:pinned) {
+        size_t pos=ActiveSkills::specs[index].slot-1;
+        if(result[pos].index==nothing) put(index,pos);
+    }
+    auto freeSlot=[&]() {
+        while(result[next].index!=nothing) ++next;
+        return next;
+    };
+    for(int index:pinned) if(grouped.contains(index)) {
+        size_t pos=ActiveSkills::specs[index].slot;
+        while(pos<6 && result[pos].index!=nothing) ++pos;
+        put(index,pos<6?pos:freeSlot());
+    }
+    for(auto& [index,g]:grouped) result[freeSlot()]=std::move(g);
+    while(!result.empty() && result.back().index==nothing) result.pop_back();
     return result;
 }
 int pageSize() {return std::max(1,std::min(6,(DSurface::ViewBounds.Width-64)/buttonStride));}
 RectangleStruct button(int slot) {
     const auto& v=DSurface::ViewBounds;
     return {v.X+8+slot*buttonStride,v.Y+v.Height-72,64,64};
+}
+int pagesFor(const std::vector<Group>& items) {
+    const int per=pageSize();
+    int pages=std::max(1,(static_cast<int>(items.size())+per-1)/per);
+    ui.page%=pages;
+    return pages;
+}
+int hitButton(const std::vector<Group>& items,Point2D point) {
+    int per=pageSize(),pages=pagesFor(items);
+    for(int i=ui.page*per;i<std::min<int>((ui.page+1)*per,items.size());++i)
+        if(inside(button(i%per),point)) return items[i].index;
+    auto next=button(per);next.Width=36;
+    return pages>1 && inside(next,point)?nextPage:nothing;
 }
 struct Pick { CellStruct cell{-1,-1};TechnoClass* unit=nullptr; };
 Pick pick(Point2D point) {
@@ -204,31 +248,37 @@ void drawOrderRange(CoordStruct pos,int radius,MouseCursorType style,bool valid=
     DSurface::Temp=previous;
 }
 #include "../modules/ActSp/CommandBarUI.inc"
+void turnPage(int pages) {
+    ui.page=(ui.page+1)%pages;ui.aiming=-1;ui.pressed=nothing;
+    updateOrderCursor();
+}
+void activate(const Group& group,bool quick=false,Point2D pointer={}) {
+    if(ui.aiming==group.index) {ui.aiming=-1;updateOrderCursor();return;}
+    if(group.ready.empty()) return;
+    if(ActiveSkills::specs[group.index].kind==Kind::None) confirm(group,{});
+    else if(quick) confirm(group,pick(pointer));
+    else ui.aiming=group.index;
+    updateOrderCursor(mapOrderCursor());
+}
 bool input(Point2D p,int flags) {
     if(!available() || Research::expanded) {Bar::cancel();ui.aiming=-1;ui.pressed=nothing;return false;}
     auto items=groups();
     if(Bar::input(p,flags)) return true;
     if((flags&0x10) && ui.aiming>=0) {ui.aiming=-1;ui.pressed=nothing;return true;}
     if(items.empty()) return false;
-    int per=pageSize(),pages=(static_cast<int>(items.size())+per-1)/per;ui.page%=pages;
-    int hit=nothing;
-    for(int i=ui.page*per;i<std::min<int>((ui.page+1)*per,items.size());++i)
-        if(inside(button(i%per),p)) hit=items[i].index;
-    auto next=button(per);next.Width=36;
-    if(pages>1 && inside(next,p)) hit=nextPage;
+    int hit=hitButton(items,p);
     if(hit==nothing && ui.aiming>=0 && inside(DSurface::ViewBounds,p)) hit=terrain;
     if(hit==nothing && ui.pressed==nothing) return false;
     if(flags&1) ui.pressed=hit;
     if(flags&4) {
         if(hit!=nothing && ui.pressed==hit) {
-            if(hit==nextPage) {ui.page=(ui.page+1)%pages;ui.aiming=-1;}
+            if(hit==nextPage) turnPage(pagesFor(items));
             else {
                 int selected=hit==terrain?ui.aiming:hit;
                 auto it=std::find_if(items.begin(),items.end(),[&](const auto& g){return g.index==selected;});
                 if(it!=items.end() && !it->ready.empty()) {
                     if(hit==terrain) confirm(*it,pick(p));
-                    else if(ActiveSkills::specs[selected].kind==Kind::None) confirm(*it,{});
-                    else ui.aiming=ui.aiming==selected?-1:selected;
+                    else activate(*it);
                 }
             }
         }
@@ -323,6 +373,23 @@ void drawCooldown(const Group& group,RectangleStruct rect) {
         ResearchText::draw(text.c_str(),x+offset.X,y+offset.Y,color(0,6,12),size,body.Width);
     ResearchText::draw(text.c_str(),x,y,color(240,248,255),size,body.Width);
 }
+unsigned binding(int slot) {
+    const auto& cfg=playerBindings();
+    const unsigned code=cfg.skills[slot];
+    if(!cfg.priority && !DirectControl::controlling()) return 0;
+    if(DirectControl::controlling() && std::find(cfg.codes.begin(),cfg.codes.end(),code)!=cfg.codes.end()) return 0;
+    return code;
+}
+void badge(RectangleStruct rect,const std::wstring& text,bool right,bool enabled) {
+    const auto& mask=ResearchText::maskFor(text.c_str(),11);
+    const int width=std::min(36,mask.w+6);
+    RectangleStruct chip{rect.X+(right?rect.Width-width-4:4),rect.Y+4,width,14};
+    auto surface=DSurface::Composite;
+    surface->FillRect(&chip,color(8,19,30));
+    surface->DrawRect(&chip,enabled?color(76,134,164):color(70,80,90));
+    ResearchText::draw(text.c_str(),chip.X+3,chip.Y+(chip.Height-mask.h)/2,
+        enabled?color(219,244,255):color(152,162,174),11,width-6);
+}
 void draw() {
     synchronize();
     if(!available() || !WWMouseClass::Instance || Research::expanded) {updateOrderCursor();return;}
@@ -341,19 +408,24 @@ void draw() {
     updateOrderCursor(mapOrderCursor());
     if(items.empty()) return;
     auto surface=DSurface::Composite;
-    int per=pageSize(),pages=(static_cast<int>(items.size())+per-1)/per;ui.page%=pages;
+    int per=pageSize(),pages=pagesFor(items);
     const Group* hover=nullptr;const Group* aiming=nullptr;
     for(int i=ui.page*per;i<std::min<int>((ui.page+1)*per,items.size());++i) {
-        auto& g=items[i];auto& s=ActiveSkills::specs[g.index];auto rect=button(i%per);
+        auto& g=items[i];if(g.index==nothing) continue;
+        auto& s=ActiveSkills::specs[g.index];auto rect=button(i%per);
         bool over=inside(rect,mouse),chosen=g.index==ui.aiming,enabled=!g.ready.empty();
         drawButtonArt(s,rect,enabled);
         if(chosen||over) surface->DrawRect(&rect,color(74,224,206));
         drawButtonLabel(s,rect,enabled);
         drawCooldown(g,rect);
+        if(auto k=binding(i%per)) badge(rect,DirectControl::Bindings::label(k),false,enabled);
+        if(g.holders>1) badge(rect,std::to_wstring(g.holders),true,enabled);
         if(over) hover=&g;if(chosen) aiming=&g;
     }
     if(pages>1) {
         auto rect=button(per);rect.Width=36;surface->FillRect(&rect,color(13,25,37));
+        if(auto k=binding(DirectControl::Bindings::PageKey))
+            centered(DirectControl::Bindings::label(k),rect,rect.Y+39,color(185,224,244),11);
         surface->DrawRect(&rect,color(64,85,105));ResearchText::draw(L"›",rect.X+12,rect.Y+9,color(200,230,238),20);
     }
     if(aiming && !hover && inside(DSurface::ViewBounds,mouse)) preview(*aiming,mouse);

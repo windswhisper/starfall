@@ -70,8 +70,8 @@ void visitTargets(const std::array<double,3>& start,const std::array<double,3>& 
     const auto [minX,maxX]=bounds(0);
     const auto [minY,maxY]=bounds(1);
     // Both sides of an exact cell boundary can contain a touching foundation.
-    auto firstCell=[](double v){return std::max(0,int(std::ceil(v/256))-1);};
-    auto lastCell=[](double v){return std::min(511,int(std::floor(v/256)));};
+    auto firstCell=[](double v){return int(std::clamp(std::ceil(v/256)-1,0.0,512.0));};
+    auto lastCell=[](double v){return int(std::clamp(std::floor(v/256),-1.0,511.0));};
     const int left=firstCell(minX),right=lastCell(maxX),top=firstCell(minY),bottom=lastCell(maxY);
     const size_t area=std::max(0,right-left+1)*std::max(0,bottom-top+1);
     auto all=[&] {for(auto unit:TechnoClass::Array) if(unit) visit(unit);};

@@ -337,8 +337,57 @@ DEFINE_HOOK(0x6F3330,SF_SelectEnabledSlot,5) {
     if(!mount || !mount->WeaponType) return 0;
     R->EAX(other);return 0x6F3813;
 }
+// Mounts retain the damage and kill credit. Only the native choice of an
+// attack target uses the exposed hull (or its open-topped carrier).
+namespace { namespace Mount {
+TechnoClass* attackTarget(TechnoClass* source,AbstractClass* candidate) {
+    auto it=links.find(candidate->UniqueID);
+    if(it==links.end()) return nullptr;
+    auto hull=it->second.parent;
+    if(!alive(hull)) return nullptr;
+    if(hull->Transporter) {
+        hull=transportFor(hull);
+        if(!alive(hull) || !hull->GetTechnoType()->OpenTopped || !it->second.transportFire) return nullptr;
+    }
+    if(hull==source || hull->InLimbo || !hull->IsOnMap || !hull->Owner || !source->Owner ||
+       source->Owner->IsAlliedWith(hull->Owner) || !hull->GetTechnoType()->LegalTarget ||
+       hull->GetTechnoType()->Immune || immuneUnits.contains(hull->UniqueID) || Stasis::immune(hull) ||
+       hull->CloakState!=CloakState::Uncloaked || (hull->Disguised && !hull->IsClearlyVisibleTo(source->Owner)))
+        return nullptr;
+    return hull;
+}
+}}
+// Skip attached objects before the native threat evaluator picks a weapon.
+DEFINE_HOOK(0x6F7CB1,SF_MountThreatCandidate,6) {
+    return UnitMount::mounted(R->Stack<AbstractClass*>(0x4C))?0x6F894F:0;
+}
+// ReceiveDamage reloads the attacker twice. Keep its original stack slot
+// intact for the rest of damage processing, including passive events.
+DEFINE_HOOK(0x702A38,SF_MountRetaliationCheck,7) {
+    auto attacker=R->Stack<AbstractClass*>(0xD4);
+    if(!UnitMount::mounted(attacker)) return 0;
+    auto target=Mount::attackTarget(R->ESI<TechnoClass*>(),attacker);
+    if(!target) return 0x702BFE;
+    R->EDI(target);
+    return 0x702A3F;
+}
+DEFINE_HOOK(0x702B31,SF_MountRetaliationOrder,7) {
+    auto attacker=R->Stack<AbstractClass*>(0xD4);
+    if(!UnitMount::mounted(attacker)) return 0;
+    auto target=Mount::attackTarget(R->ESI<TechnoClass*>(),attacker);
+    if(!target) return 0x702B47;
+    R->EAX(target);
+    return 0x702B38;
+}
+// SetTarget is also used by scripted orders and allied distress calls.
+DEFINE_HOOK(0x6FCDB8,SF_MountAssignTarget,6) {
+    auto target=R->Stack<AbstractClass*>(0x1C);
+    if(UnitMount::mounted(target))
+        R->Stack<AbstractClass*>(0x1C,Mount::attackTarget(R->ESI<TechnoClass*>(),target));
+    return 0;
+}
 DEFINE_HOOK(0x6FC0B0,SF_DisabledSlotCheck,8) {
-    if(Stasis::immune(R->Stack<AbstractClass*>(4))) {R->EAX(int(FireError::ILLEGAL));return 0x6FC876;}
+    if(UnitMount::mounted(R->Stack<AbstractClass*>(4)) || Stasis::immune(R->Stack<AbstractClass*>(4))) {R->EAX(int(FireError::ILLEGAL));return 0x6FC876;}
     if(ActSp::Decoys::enabled() && R->Stack<int>(8)==1) {
         auto mount=R->ECX<TechnoClass*>()->GetWeapon(1);
         if(mount && ActSp::Decoys::isLauncher(mount->WeaponType)) {R->EAX(int(FireError::ILLEGAL));return 0x6FC876;}
@@ -378,7 +427,7 @@ DEFINE_HOOK(0x6FDD7D,SF_StartFiring,5) {
     pendingShotRearm.erase(key);
     int slot=R->Base<int>(12);
     if(ActSp::Decoys::isLauncher(R->EBX<WeaponTypeClass*>())) return 0x6FDE03;
-    if(Stasis::immune(R->Base<AbstractClass*>(8)) || ActSp::TurretArc::outside(u,R->Base<AbstractClass*>(8)) || ForceMove::locked(u) || actionLocked(u)) return 0x6FDE03;
+    if(UnitMount::mounted(R->Base<AbstractClass*>(8)) || Stasis::immune(R->Base<AbstractClass*>(8)) || ActSp::TurretArc::outside(u,R->Base<AbstractClass*>(8)) || ForceMove::locked(u) || actionLocked(u)) return 0x6FDE03;
     if(!UnitMount::links.empty()) {
         auto it=UnitMount::links.find(u->UniqueID);
         if(it!=UnitMount::links.end() && it->second.interruptedFrame==Unsorted::CurrentFrame)
@@ -723,6 +772,7 @@ DEFINE_HOOK(0x5F53CD,SF_ImmuneFlag,6) { // common damage check: victim in ESI
     ObjectClass* object=R->ESI<ObjectClass*>();
     if(site==0x417F59 || site==0x740490) object=R->EDI<ObjectClass*>();
     else if(site==0x44751D) object=R->EBP<ObjectClass*>();
+    if(site!=0x4423AD && site!=0x5F53CD && UnitMount::mounted(object)) {R->CL(1);return site+6;}
     if(!immuneUnits.contains(object->UniqueID)) {
         auto it=UnitMount::links.find(object->UniqueID);
         if(it==UnitMount::links.end() || !alive(it->second.parent)) return 0;

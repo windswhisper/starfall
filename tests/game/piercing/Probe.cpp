@@ -205,6 +205,32 @@ DEFINE_HOOK(0x55B4EB,PWTestFrame,5) {
         gun=unit("MTNK",player,64,67);
         checkLocalCandidates(enemy);
         checkAirShrapnel(gun,enemy);
+        auto sideTarget=unit("HTNK",enemy,72,78);
+        auto checkRadius=[&](int percent,int offset,bool expectHit) {
+            auto w=WeaponTypeClass::Find("PWGun");
+            projectileBase[gun->UniqueID]=percent;
+            auto b=w->Projectile->CreateBullet(sideTarget,gun,100,w->Warhead,w->Speed,false);
+            b->SetWeaponType(w);
+            auto from=sideTarget->GetCoords();
+            from.X-=256;from.Y+=offset;
+            check(b->MoveTo(from,{64,0,0}),"positioned scaled piercing shot");
+            projectileBase.erase(gun->UniqueID);
+            // MoveTo may raise a newly placed round above ground. Exercise exact 3D offsets.
+            b->SetLocation(from);
+            auto end=from;end.X+=512;
+            int before=sideTarget->Health;
+            Piercing::sweep(b,end,1,nullptr);
+            if((sideTarget->Health<before)!=expectHit)
+                std::ofstream("piercing.log",std::ios::app)<<"scale "<<percent<<" offset "<<offset<<" hp "<<before<<" -> "<<sideTarget->Health
+                    <<" distance "<<(b->Location-sideTarget->GetCoords()).Y<<","<<(b->Location-sideTarget->GetCoords()).Z<<"\n";
+            check((sideTarget->Health<before)==expectHit,"piercing contact follows launch scale");
+            b->UnInit();
+        };
+        checkRadius(100,240,false);
+        checkRadius(200,240,true);
+        checkRadius(50,96,false);
+        checkRadius(50,64,true);
+        sideTarget->UnInit();
         shoot(gun);start=f;stage=1;
     } else if(stage==1 && f-start==50) {
         std::ofstream("piercing.log",std::ios::app)<<"health "<<post(68)->Health<<" "<<post(70)->Health<<" "<<post(72)->Health<<" "<<post(74)->Health<<" "<<post(79)->Health<<"\n";

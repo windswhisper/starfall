@@ -5,6 +5,7 @@
 #include "EntityWalls.h"
 #include "../../src/ConfigText.h"
 #include "../../src/ProjectileShield.h"
+#include "../../src/VisualScale.h"
 #include <BulletClass.h>
 #include <BuildingClass.h>
 #include <CCINIClass.h>
@@ -159,9 +160,11 @@ void sweep(BulletClass* bullet,const CoordStruct& next,double stop,TechnoClass* 
     Point start{double(p.X),double(p.Y),double(p.Z)},delta{double(next.X)-p.X,double(next.Y)-p.Y,double(next.Z)-p.Z};
     struct Candidate { double time; DWORD id; TargetClass ref; };
     std::vector<Candidate> targets;
-    Targets::visitTargets(start,delta,std::min(stop,1.0),s.radius,[&](TechnoClass* u) {
+    const auto scale=VisualScale::projectiles.find(bullet->UniqueID);
+    const double radius=scale==VisualScale::projectiles.end()?s.radius:s.radius*(scale->second/100.0);
+    Targets::visitTargets(start,delta,std::min(stop,1.0),radius,[&](TechnoClass* u) {
         if(u==bullet->Owner || u==blocker || !u->IsOnMap || u->InLimbo || flight.hit.contains(u->UniqueID)) return;
-        double t=firstContact(u,start,delta,s.radius);
+        double t=firstContact(u,start,delta,radius);
         if(t<=1 && t<stop && eligible(u)) targets.push_back({t,u->UniqueID,TargetClass(u)});
     });
     std::sort(targets.begin(),targets.end(),[](const auto& a,const auto& b){return a.time==b.time?a.id<b.id:a.time<b.time;});

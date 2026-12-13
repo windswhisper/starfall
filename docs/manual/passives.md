@@ -470,7 +470,7 @@ Modifier.VisualScale=(number or formula)
 ; Accepted value: 0.01..2.00, e.g. $(2 - Self.Health / Self.MaxHealth)
 
 Modifier.ProjectileScale=(number or formula)
-; Projectile, impact explosion, and existing CellSpread scale at launch.
+; Scales the projectile, impact explosion, existing CellSpread, and piercing collision radius at launch.
 ; Accepted value: 0.50..2.00, e.g. $(min(2, 1 + This.Stack * 10%))
 
 MultiShot.PreferSameLayer=(boolean)
@@ -1156,6 +1156,10 @@ Action.FLH=(forward,left,height integer offsets)
 Action.TransportFire=(FollowTransport or Disabled)
 ; FollowTransport (default) permits fire from an open-topped transport carrying the parent. Disabled suppresses mounted fire during transport. With OpenTopped.Nested=yes, FollowTransport uses the outermost carrier for targeting, firing and orders when every carrier is open-topped.
 
+Action.FollowMouseAim=(yes or no)
+; Default no. With the parent's DirectControl.MouseAim active, follow its pointer and firing input.
+; Each mount retains its own arc, range, ammunition and reload checks.
+
 Action.ShareExperience=(yes or no)
 ; Default: no. When enabled, only the parent receives the child's kill experience.
 ; Trainable children mirror the parent's veterancy while attached, including at installation.
@@ -1178,6 +1182,8 @@ AttachNode.Roof.FLH=0,0,128
 The sample installs one child when the passive is first gained. To install two on acquisition, move the `Action` and `Action.*` fields into `[InstallOne]` and set `Actions=InstallOne,InstallOne` in `[InstallTurret]`.
 
 Each node uses `AttachNode.<name>.FLH` and optionally `AttachNode.<name>.Anchor`. An entry in `AttachSlots` with no node fields defaults to the body origin. For a free turret-relative placement, omit `Action.Node` and `Action.Slot` and set `Action.Anchor=Turret`, `Action.FLH=100,0,64`.
+
+Mounted children do not block vehicle or infantry movement. Enemies cannot target a mounted child directly. When a child attacks, enemies check whether they can retaliate against the parent or its outer open-topped carrier. Detaching the child restores its normal targeting rules.
 
 A mounted vehicle follows the configured anchor for both position and hull facing. Body follows the parent hull. Turret follows the parent turret and falls back to Body on a parent without a turret. The mounted vehicle can aim its own turret independently. Ownership follows the parent. It aims independently and prioritizes a reachable, legal target from a player attack order to its parent (or the open-topped carrier). A force-fire order against terrain directs each child to fire at that cell if its weapon can reach it. Stop interrupts the current attack. A move interrupts the old attack and allows native threat-based acquisition during travel. Automatic fire skips zero-threat buildings. An explicit attack may still target them. The same orders apply through an open-topped carrier. A transported parent and its attachments use only the parent's normal seat cost. The child hides with its cloaked or disguised parent. Destroying one child frees its slot. Removing the parent removes its attachments.
 
@@ -1641,6 +1647,8 @@ Starfall.GrantPassives.TargetTypes=(comma-separated type IDs or research categor
 `CellSpread=0` grants only to a directly hit unit, not an empty ground point. Positive spread tests eligible recipients around impact; buildings use occupied cells. Zero-damage support hits can grant. Dead/off-map/iron-curtained recipients and zero-verses armor matches are excluded. A single detonation grants each passive at most once to each unit; independent detonations in the same frame remain independent. It does not make an otherwise untargetable unit targetable by the support weapon.
 
 ### Passive visual fields
+
+See [unit status indicators](artsp.md#unit-status-indicators) for formula-driven bars, numbers and buff icons.
 
 ```ini
 [PassiveID]

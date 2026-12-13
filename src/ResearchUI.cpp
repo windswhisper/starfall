@@ -1,9 +1,12 @@
 #include "../modules/ActSp/PlacementRotations.h"
 #include "ResearchInternal.h"
 #include "ResearchLab.h"
+#include "StarfallVersion.h"
 #include "ConfigText.h"
 #include "ActiveSkills.h"
 #include "../modules/ActSp/CommandBarOrders.h"
+#include "../modules/ActSp/DirectControl.h"
+#include "../modules/ActSp/DirectControlKeys.h"
 #include "ForceMove.h"
 #include <DisplayClass.h>
 #include <FileSystem.h>
@@ -15,6 +18,7 @@
 #include <Drawing.h>
 #include <PCX.h>
 #include "ResearchText.h"
+#include "../modules/ArtSp/StatusUI.h"
 #include "ResearchImages.h"
 #include "UISkin.h"
 #include <SideClass.h>
@@ -249,7 +253,7 @@ bool loadPng(const std::string& name,int resource,PngImage& out) {
     auto bytes=Resources::builtinBytes(resource,128*1024*1024);
     return decodePngMemory(bytes.data(),static_cast<DWORD>(bytes.size()),out);
 }
-bool drawPng(const PngImage& image,RectangleStruct rect,int crop,int opacity=255,const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite) {
+bool drawPng(const PngImage& image,RectangleStruct rect,int crop,int opacity=255,const RectangleStruct* clip=nullptr,Surface* surface=DSurface::Composite,int dimUntilY=0) {
     if(!surface || surface->GetBytesPerPixel()!=2 || rect.Width<=0 || rect.Height<=0) return false;
     int x=std::max(0,rect.X),y=std::max(0,rect.Y);
     int right=std::min(surface->GetWidth(),rect.X+rect.Width),bottom=std::min(surface->GetHeight(),rect.Y+rect.Height);
@@ -265,6 +269,8 @@ bool drawPng(const PngImage& image,RectangleStruct rect,int crop,int opacity=255
     const int rightShifts[]={Drawing::RedShiftRight,Drawing::GreenShiftRight,Drawing::BlueShiftRight};
     for(int dy=y;dy<bottom;++dy) {
         auto row=reinterpret_cast<WORD*>(base+(dy-y)*pitch);
+        // Dim the source icon before blending, keeping transparent pixels untouched.
+        const int shade=dy<dimUntilY?1:0;
         int sy=crop+static_cast<int>(static_cast<long long>(dy-rect.Y)*(image.height-2*crop)/rect.Height);
         for(int dx=x;dx<right;++dx) {
             int sx=crop+static_cast<int>(static_cast<long long>(dx-rect.X)*(image.width-2*crop)/rect.Width);
@@ -273,7 +279,7 @@ bool drawPng(const PngImage& image,RectangleStruct rect,int crop,int opacity=255
             if(!alpha) continue;
             int pixel=0;
             for(int k=0;k<3;++k) {
-                int mask=255>>rightShifts[k],fg=p[2-k]>>rightShifts[k],bg=(row[dx-x]>>shifts[k])&mask;
+                int mask=255>>rightShifts[k],fg=p[2-k]>>(rightShifts[k]+shade),bg=(row[dx-x]>>shifts[k])&mask;
                 pixel|=((fg*alpha+bg*(255-alpha)+127)/255)<<shifts[k];
             }
             row[dx-x]=static_cast<WORD>(pixel);
@@ -706,7 +712,7 @@ void drawInfoTip(const RectangleStruct& icon) {
     RectangleStruct tip{std::max(view.X,icon.X+icon.Width-width),icon.Y+icon.Height+4,width,52};
     DSurface::Composite->FillRect(&tip,color(14,23,36));
     DSurface::Composite->DrawRect(&tip,color(75,111,131));
-    ResearchText::draw(L"流火实验室 0.43",tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
+    ResearchText::draw(L"流火实验室 " STARFALL_VERSION,tip.X+10,tip.Y+5,color(218,240,251),16,width-20);
     ResearchText::draw(L"By 斩断云天",tip.X+10,tip.Y+28,color(159,194,210),14,width-20);
 }
 void centered(const std::wstring& text,RectangleStruct bounds,int y,int ink,int size,Surface* surface=DSurface::Composite) {
@@ -1159,8 +1165,19 @@ void draw() {
     if(inside(tab,pointer)) drawPointsTip(tab,points,freeCount);
     if(inside(info,pointer)) drawInfoTip(info);
 }
+// Read the player's file once per scenario, even on maps without direct control.
+const DirectControl::Bindings& playerBindings() {
+    static unsigned generation=~0u;
+    static DirectControl::Bindings bindings;
+    if(generation!=ActiveSkills::generation) {
+        bindings=DirectControl::Bindings::load();
+        generation=ActiveSkills::generation;
+    }
+    return bindings;
+}
 #include "ActiveSkillUI.inc"
 }
+#include "../modules/ActSp/DirectControlUI.inc"
 void ResearchImages::drawBadge(Surface* surface,int project,RectangleStruct rect) {
     surface->FillRect(&rect,color(14,23,35));
     RectangleStruct glyph{rect.X+2,rect.Y+2,rect.Width-4,rect.Height-4};
@@ -1219,6 +1236,39 @@ void cancelOrderAim() {
     ActiveHUD::ui.aiming=-1;
     ActiveHUD::ui.pressed=ActiveHUD::nothing;
     ActiveHUD::updateOrderCursor();
+}
+bool skillKey(unsigned k) {
+    using namespace ActiveHUD;
+    if(ActiveSkills::specs.empty() || !available() || !DirectControl::battlefield()) return false;
+    auto& d=DisplayClass::Instance;
+    if(d.CurrentSWTypeIndex>=0 || d.CurrentBuilding || d.RepairMode || d.SellMode ||
+       d.PlaceBeaconMode || d.PowerToggleMode || d.PlanningMode || ui.barAiming>=0) return false;
+    if(k==VK_ESCAPE && ui.aiming>=0) {cancelOrderAim();return true;}
+    const auto& keys=playerBindings();
+    auto it=std::find(keys.skills.begin(),keys.skills.end(),k);
+    if(it==keys.skills.end() || !k) return false;
+    const int slot=static_cast<int>(it-keys.skills.begin());
+    if(!binding(slot)) return false;
+    auto items=groups();
+    const int pages=pagesFor(items);
+    if(slot==DirectControl::Bindings::PageKey) {
+        if(pages<=1) return false;
+        turnPage(pages);
+        return true;
+    }
+    const int per=pageSize();
+    const size_t index=ui.page*per+slot;
+    if(slot>=per || index>=items.size() || items[index].index==nothing) return false;
+    ui.pressed=nothing;
+    const auto& group=items[index];
+    // An occupied but unavailable slot still owns its key. Never fall through
+    // to an unrelated sidebar command during cooldown or an invalid cast.
+    if(group.ready.empty()) return true;
+    const auto pointer=WWMouseClass::Instance->XY1;
+    if(keys.quickCast && ActiveSkills::specs[group.index].kind!=Kind::None &&
+       DirectControl::overHUD(pointer)) return true;
+    activate(group,keys.quickCast,pointer);
+    return true;
 }
 bool hudButton(Point2D pointer,int flags) {
     bool researchVisible=visible();
@@ -1348,15 +1398,28 @@ bool windowMouse(HWND window,UINT msg,WPARAM key,LPARAM coordinates) {
     }
     if(msg==WM_KILLFOCUS || msg==WM_CANCELMODE || (msg==WM_CAPTURECHANGED && hudCapture.buttons && reinterpret_cast<HWND>(coordinates)!=window)) {
         hudCapture.cancel();
+        DirectControl::local.clear();
         if(msg==WM_KILLFOCUS) hudCapture.orderKeys.fill(false);
         return false;
     }
-    if(msg==WM_KEYUP && key<hudCapture.orderKeys.size() && hudCapture.orderKeys[key]) {
+    // A hotkey can start targeting before the first mouse click of a new game.
+    if(hudCapture.generation!=ActiveSkills::generation &&
+       (msg==WM_KEYDOWN || msg==WM_SYSKEYDOWN || (msg>=WM_LBUTTONDOWN && msg<=WM_MBUTTONDBLCLK))) {
+        hudCapture.generation=ActiveSkills::generation;
+        hudCapture.cancel();
+    }
+    // Alt and F10 use system key messages. Leave system shortcuts such as Alt+Tab alone.
+    const bool systemKey=key==VK_MENU || key==VK_F10;
+    if((msg==WM_KEYUP || msg==WM_SYSKEYUP) && key<hudCapture.orderKeys.size() && hudCapture.orderKeys[key]) {
+        DirectControl::keyEvent(unsigned(key),false);
         hudCapture.orderKeys[key]=false;
         return true;
     }
-    if(msg==WM_KEYDOWN && key<hudCapture.orderKeys.size()) {
+    if((msg==WM_KEYDOWN || (msg==WM_SYSKEYDOWN && systemKey)) && key<hudCapture.orderKeys.size()) {
         if(hudCapture.orderKeys[key]) return true;
+        if(skillKey(unsigned(key)) || DirectControl::keyEvent(unsigned(key),true)) {
+            hudCapture.orderKeys[key]=true;return true;
+        }
         if(ActiveHUD::aimingOrder() && Game::IsActive && Unsorted::TacticalActive && ActiveHUD::available() &&
            key!=VK_SHIFT && key!=VK_CONTROL && key!=VK_LWIN && key!=VK_RWIN) {
             hudCapture.orderKeys[key]=true;
@@ -1371,16 +1434,16 @@ bool windowMouse(HWND window,UINT msg,WPARAM key,LPARAM coordinates) {
         case WM_LBUTTONUP: button=1;press=false;break;
         case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: button=2;press=true;break;
         case WM_RBUTTONUP: button=2;press=false;break;
+        case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: button=VK_MBUTTON;press=true;break;
+        case WM_MBUTTONUP: button=VK_MBUTTON;press=false;break;
         default: return false;
-    }
-    if(hudCapture.generation!=ActiveSkills::generation) {
-        hudCapture.cancel();hudCapture.generation=ActiveSkills::generation;
     }
     const bool battlefield=Unsorted::TacticalActive && Unsorted::ScenarioStarted && Game::IsActive &&
         !Unsorted::UserInputLocked && ScenarioClass::Instance && !ScenarioClass::Instance->UserInputLocked &&
         HouseClass::CurrentPlayer && TacticalClass::Instance && DSurface::Composite && WWMouseClass::Instance;
     Point2D point{static_cast<short>(LOWORD(coordinates)),static_cast<short>(HIWORD(coordinates))};
     if(!press) {
+        DirectControl::keyEvent(button,false);
         if(hudCapture.canceled&button) {
             hudCapture.canceled&=~button;
             return true;
@@ -1411,7 +1474,7 @@ bool windowMouse(HWND window,UINT msg,WPARAM key,LPARAM coordinates) {
         ActiveHUD::Bar::cancel();
         return false;
     }
-    if(!hudButton(point,button==1?1:16)) return false;
+    if((button==VK_MBUTTON || !hudButton(point,button==1?1:16)) && !DirectControl::buttonDown(point,button)) return false;
     if(aimingOrder) hudCapture.orderClicks|=button;
     hudCapture.buttons|=button;
     if(!GetCapture()) {
@@ -1433,6 +1496,11 @@ DEFINE_HOOK(0x777627, SF_HUDWindowMouse, 8) {
 DEFINE_HOOK(0x4C6CC8, SF_ResearchCommand, 5) {
     auto event=R->ESI<EventClass*>();
     if(PlacementRotations::command(event)) return 0x4C8109;
+    if(event->Type==EventType::Place && (unsigned(event->Place.RTTIType)&0xffff0000u)==DirectControl::tag) {
+        DirectControl::receive(event->HouseIndex,{DWORD(event->Place.HeapID),DWORD(event->Place.IsNaval),
+            unsigned(event->Place.RTTIType)&0xffffu,event->Place.Location});
+        return 0x4C8109;
+    }
     if(ActiveHUD::command(event)) return 0x4C8109;
     const bool ticket=event->Type==EventType::SpecialPlace && event->SpecialPlace.ID<=ticketCommandBase && event->SpecialPlace.ID>=ticketCommandBase-SHRT_MAX;
     if(ticket || (event->Type==EventType::SpecialPlace && event->SpecialPlace.ID<=buildingCommandBase && event->SpecialPlace.ID>=buildingCommandBase-SHRT_MAX)) {
@@ -1485,6 +1553,7 @@ DEFINE_HOOK(0x4C6CC8, SF_ResearchCommand, 5) {
 
 void Research::clearPresentationCaches(bool stopAudio) {
     if(stopAudio) {pendingFreeNotices=0;nextFreeNoticeAt=0;cardAnimation={};}
+    ArtSp::Status::resetImages();
     imageCache().clear();
     cardSkinCache()=CardSkin{};
     cardFaces={};
@@ -1495,3 +1564,5 @@ void Research::Detail::notifyFreeResearch(int house) {
     auto player=HouseClass::CurrentPlayer;
     if(player && player->ArrayIndex==house) ++pendingFreeNotices;
 }
+
+#include "../modules/ArtSp/StatusDraw.inc"

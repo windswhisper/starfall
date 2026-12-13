@@ -53,15 +53,7 @@ bool casterAnimation(TechnoClass* unit,const Spec& spec,bool play) {
         return available;
     }
     if(auto building=abstract_cast<BuildingClass*>(unit); building && spec.buildingSlot!=BuildingAnimSlot::None) {
-        const auto slot=spec.buildingSlot;
-        const auto& art=building->Type->GetBuildingAnim(slot);
-        const bool damaged=!building->IsGreenHP(),garrisoned=building->GetOccupantCount()>0;
-        const char* name=damaged?art.Damaged:garrisoned?art.Garrisoned:art.Anim;
-        if(!*name || !AnimTypeClass::Find(name)) return false;
-        if(!play) return true;
-        if(building->GetAnim(slot)) building->DestroyNthAnim(slot);
-        building->PlayNthAnim(slot,damaged,garrisoned,0);
-        return building->GetAnim(slot)!=nullptr;
+        return buildingAnimation(building,spec.buildingSlot,play);
     }
     return false;
 }
@@ -175,6 +167,7 @@ bool execute(int sender,int index,unsigned long casterId,unsigned long targetId,
             playSkillAnim(skill.triggerAnim,unit,atTarget?impact:origin,house);
         }
         if(skill.hasTriggerAudio()) playTriggerAudio(skill,house,ownerUnit?ownerUnit->GetCenterCoords():origin);
+        if(ownerUnit && skill.trackTriggers) recordTrigger(skill,casterId,ownerUnit);
         if(ownerUnit) counts[casterId][spec.id].next=static_cast<unsigned>(Unsorted::CurrentFrame)+skill.cooldown;
         return true;
     };

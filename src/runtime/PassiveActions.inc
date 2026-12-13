@@ -919,10 +919,10 @@ bool consumeTarget(TechnoClass* target) {
     }
     return true;
 }
-bool ownsPassive(TechnoClass* unit,const string& id) {
+bool ownsPassive(TechnoClass* unit,const string& id,GrantRead mode) {
     if(!skills.contains(id) || suppressed(unit->UniqueID,id)) return false;
     auto ids=unitSkills(unit);
-    extraSkills(unit,&ids);
+    extraSkills(unit,&ids,mode);
     return includes(ids,id);
 }
 bool removeHeldPassive(TechnoClass* unit,const string& id) {
@@ -1085,7 +1085,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         if(!s.signalFormula.expression.empty()) {
             bool missing=false;
             auto result=s.signalFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,
-                e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.signalFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
+                e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.signalFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount,nullptr,StatusHUD::context(holder,e.formulaPassive));
             if(!result || !std::isfinite(*result)) {if(!missing) s.signalFormula.report();return false;}
             value=*result;
         }
@@ -1164,7 +1164,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
     auto amountValue=[&]() -> std::optional<int> {
         if(!s.amountFormula.expression.empty()) {
             bool missing=false;
-            auto value=s.amountFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.amountFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
+            auto value=s.amountFormula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.amountFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount,nullptr,StatusHUD::context(holder,e.formulaPassive));
             const int minimum=(s.overrideWeaponDamage || variableWrite || s.action=="changeresearchcounter" || s.action=="changeexperience")?INT_MIN:0;
             if(!value || *value<minimum || *value>INT_MAX) {if(!missing) s.amountFormula.report();return std::nullopt;}
             return static_cast<int>(*value);
@@ -1411,7 +1411,7 @@ bool applyOne(const PassiveAction& s, Event& e, TechnoClass* holder, Objects& ob
         double delta=s.percentDelta;
         if(!s.formula.expression.empty()) {
             bool missing=false;
-            auto value=s.formula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.formula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
+            auto value=s.formula.expression.evaluate(e.hp,e.maxHp,e.damage,eventDistance,stacks,targetValues,&missing,e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,senderValues,signalValue,std::nullopt,e.owner,Research::counter,moveDistance(s.formula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount,nullptr,StatusHUD::context(holder,e.formulaPassive));
             if(!value) {if(!missing) s.formula.report();return false;}
             delta=*value*100.0;
             if(!std::isfinite(delta)) {s.formula.report();return false;}
@@ -1564,14 +1564,14 @@ bool apply(const PassiveAction& s,Event& e,TechnoClass* holder,Objects& objects,
     return changed;
 }
 // Both INI and Lua intercept the same pending hit after armor but before HP changes.
-std::optional<int> pendingDamageAmount(const PassiveAction& action,const Event& e,int damage,int stacks,TechnoClass* holder) {
+std::optional<int> pendingDamageAmount(const PassiveAction& action,const Event& e,int damage,int stacks,TechnoClass* holder,const string& skillId) {
     if(action.action=="blockdamage") return 0;
     if(action.amountFormula.expression.empty()) return action.amount;
     auto distance=e.distance>=0?std::optional<double>{e.distance}:std::nullopt;
     HealthFormula::Values target{e.targetHp,e.targetMaxHp,e.targetCost};
     bool missing=false;
     auto value=action.amountFormula.expression.evaluate(e.hp,e.maxHp,damage,distance,stacks,target,&missing,
-        e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,std::nullopt,std::nullopt,std::nullopt,e.owner,Research::counter,moveDistance(action.amountFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount);
+        e.selfCost,e.ammo,e.passengers>=0?std::optional<int>{e.passengers}:std::nullopt,std::nullopt,std::nullopt,std::nullopt,e.owner,Research::counter,moveDistance(action.amountFormula,holder),e.holder,e.consumedTarget?e.consumedTarget:eventTarget(e),Logistics::cargoCount,nullptr,StatusHUD::context(holder,skillId));
     if(!value || *value<0 || *value>INT_MAX) {
         if(!missing) action.amountFormula.report();
         return std::nullopt;

@@ -22,6 +22,8 @@ struct Spec {
     bool casterAnimationOnly=false;
     Kind kind=Kind::None;
     int range=0,radius=0,distance=0;
+    int slot=0;
+    unsigned registration=~0u;
     std::optional<ForceMove::JumpSpec> jump;
     std::optional<ForceMove::EjectSpec> eject;
     bool all=false,interruptOrders=true,useDeploy=false;

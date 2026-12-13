@@ -148,7 +148,9 @@ if ($Case -eq 'mix-assets') {
     Copy-Item -LiteralPath (Join-Path $fixture 'expandmd97.mix') -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'sfshadow.lua') -Destination $run
 }
-if ($Case -eq 'hex-icons') {
+if ($Case -eq 'buff-icons') {
+    Get-ChildItem -LiteralPath (Join-Path $root 'examples/ArtSp/BuffIcons') -Filter 'sfb*.png' | Copy-Item -Destination $run
+} elseif ($Case -eq 'hex-icons') {
     Get-ChildItem -LiteralPath (Join-Path $hexRoot 'HexBrawlIconsPCX') -Filter '*.pcx' | Copy-Item -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'hx-test.pcx') -Destination (Join-Path $run 'hx-test.pcx')
 } elseif ($Case -in 'hex-gameplay','hex-fortress','hex-helicopter','hex-defense','hex-economy','hex-ordnance','hex-support','hex-tactics','hex-promotions','hex-combat-projects','hex-flying-grizzly','hex-test-lab') {
@@ -229,7 +231,7 @@ if ($Case -eq 'hex-icons') {
 } else {
     Copy-Item -LiteralPath (Join-Path $fixture 'Starfall.ini') -Destination $run
 }
-if ($Case -in 'taunt','chrono-teleport','force-move','vehicle-jump','passenger-ejection','building-upgrade','building-interactions','spawn-building','building-transform','unit-mount','weapon-script','map-lua','reward-text-map','research-grant','research-unit-results','ground-pickups','passenger-consume') {
+if ($Case -in 'taunt','chrono-teleport','force-move','vehicle-jump','passenger-ejection','building-upgrade','building-interactions','spawn-building','building-transform','unit-mount','weapon-script','map-lua','reward-text-map','training-queue','research-grant','research-unit-results','ground-pickups','passenger-consume') {
     $scripts=Get-Item -LiteralPath $run
     Get-ChildItem -LiteralPath $fixture -Filter '*.lua' | Copy-Item -Destination $scripts.FullName
 }
@@ -237,6 +239,10 @@ if ($Case -eq 'research-hud') {
     Copy-Item -LiteralPath (Join-Path $fixture 'ui-test.wav') -Destination $run
 }
 Copy-Item -LiteralPath $map -Destination (Join-Path $run 'spawnmap.ini')
+if ($Case -eq 'direct-control') {
+    Copy-Item -LiteralPath (Join-Path $fixture 'keyboardmd.ini') -Destination $run
+    [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Rules.ini')))
+}
 if ($Case -eq 'super-messages') {
     Copy-Item -LiteralPath (Join-Path $fixture 'Notify.lua') -Destination $run
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Rules.ini')))
@@ -281,7 +287,7 @@ if ($Case -eq 'weapon-script') {
 if ($Case -eq 'before-fire') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[120mm]`r`nBurst=3`r`n")
 }
-if ($Case -in 'spawn-passives','cloakable','visible-cloak','actsp','taunt-team','building-interactions','registered-type-actions','turret-arc','map-drop-pods') {
+if ($Case -in 'spawn-passives','cloakable','visible-cloak','actsp','taunt-team','building-interactions','registered-type-actions','turret-arc','map-drop-pods','training-queue') {
     if($Case -eq 'registered-type-actions') {Copy-Item -LiteralPath (Join-Path $fixture 'Equip.lua') -Destination $run}
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n"+[IO.File]::ReadAllText((Join-Path $fixture 'SpawnRules.ini')))
 }
@@ -310,6 +316,21 @@ $freshSpawn=$spawn
 $phases=if($PhobosPackageDirectory -and $definition.PSObject.Properties['PhobosPhases']) {@($definition.PhobosPhases)} else {@($definition.Phases)}
 foreach ($phase in $phases) {
     $phaseWatch=[Diagnostics.Stopwatch]::StartNew()
+    if ($Case -eq 'status-ui' -and $phase -eq 'load') {
+        Copy-Item -LiteralPath (Join-Path $root 'assets/status/sfbarfill.png') -Destination (Join-Path $run 'sfbar.png')
+    }
+    if ($Case -eq 'active-hotkeys') {
+        if ($phase -eq 'normal') {
+            [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'),"`r`n[MTNK]`r`nDirectControl=yes`r`nDirectControl.MouseAim=yes`r`n")
+        }
+        $options = switch ($phase) {
+            'normal' { 'ActiveSkill.QuickCast=no' }
+            'quick'  { 'ActiveSkill.QuickCast=yes'; 'ActiveSkill.Slot1=F7' }
+            'direct' { 'ActiveSkill.Priority=no' }
+        }
+        [IO.File]::WriteAllLines((Join-Path $run 'keyboardmd.ini'),@('[Starfall]')+@($options))
+        [IO.File]::WriteAllText((Join-Path $run 'hotkeys.mode'),$phase)
+    }
     if ($Case -eq 'hex-test-lab') {
         $section="`r`n[Starfall.TestLab]`r`nEnabled=yes`r`n"
         if ($phase -eq 'disabled') {
@@ -332,6 +353,9 @@ foreach ($phase in $phases) {
             else {throw "Missing save for $Case/$phase`: $save"}
         }
         New-Item -ItemType File (Join-Path $run 'reload.flag') | Out-Null
+        if ($Case -eq 'direct-control') {
+            [IO.File]::WriteAllLines((Join-Path $run 'keyboardmd.ini'),@('[Starfall]','DirectControl.Toggle=H','DirectControl.Fire=Space'))
+        }
         $spawn = $freshSpawn.Replace('[Settings]', "[Settings]`r`nLoadSaveGame=yes`r`nSaveGameName=$save")
     }
     if ($phase -eq 'without-phobos' -and $Case -eq 'conversion') {

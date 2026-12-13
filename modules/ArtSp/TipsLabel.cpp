@@ -128,7 +128,16 @@ void readRules() {
     }
     rebuild=!labels.empty();
 }
-void draw() {
+bool project(TechnoClass* unit,HouseClass* viewer,Point2D& anchor) {
+    if(!unit->IsAlive || unit->Health<=0 || !unit->IsOnMap || unit->InLimbo || unit->Transporter || unit->Absorbed) return false;
+    auto type=unit->GetTechnoType();
+    if(!type || type->Invisible) return false;
+    auto [point,nearView]=TacticalClass::Instance->CoordsToClient(unit->GetCoords());
+    if(!nearView || !visible(unit,viewer)) return false;
+    anchor=aboveBracket(unit,type,point);
+    return true;
+}
+void draw(int (*lift)(DWORD)) {
     auto surface=DSurface::Temp;
     auto tactical=TacticalClass::Instance;
     auto viewer=HouseClass::CurrentPlayer;
@@ -140,7 +149,11 @@ void draw() {
     for(auto [unit,type,label]:candidates) {
         if(!unit->IsAlive || unit->Health<=0 || !unit->IsOnMap || unit->InLimbo || unit->Transporter || unit->Absorbed || type->Invisible) continue;
         auto [point,nearView]=tactical->CoordsToClient(unit->GetCoords());
-        if(nearView && visible(unit,viewer)) paint(*label,aboveBracket(unit,type,point),surface,width,height);
+        if(nearView && visible(unit,viewer)) {
+            auto anchor=aboveBracket(unit,type,point);
+            if(lift) anchor.Y-=lift(unit->UniqueID);
+            paint(*label,anchor,surface,width,height);
+        }
     }
 }
 }

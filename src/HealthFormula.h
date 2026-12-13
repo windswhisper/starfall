@@ -10,12 +10,21 @@
 
 // The INI reader already lowercases values. Compile once when rules are loaded.
 class HealthFormula {
-    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, DestinationDistance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter, SelfCargo, TargetCargo, NearbyCount };
+public:
+    enum class Stat { Count, Triggers, Cooldown, RemainingCooldown, Duration, RemainingDuration, Stacks };
+    struct PassiveContext {
+        const std::string* current;
+        void* holder;
+        std::optional<int> (*read)(int,void*,const std::string&,Stat,bool);
+    };
+private:
+    enum class Op { Literal, Health, MaxHealth, SelfCost, SelfAmmo, SelfPassengers, TargetHealth, TargetMaxHealth, TargetCost, SenderHealth, SenderMaxHealth, SenderCost, SignalValue, Stack, Damage, Distance, DestinationDistance, Neg, Add, Sub, Mul, Div, Min, Max, Clamp, Less, LessEqual, Greater, GreaterEqual, Equal, NotEqual, JumpIfFalse, Jump, Floor, SelfRank, GattlingStage, MaxGattlingStage, PowerOutput, PowerDrain, PowerSurplus, ResearchCounter, SelfCargo, TargetCargo, NearbyCount, RemovableStack, TargetRemovableStack, TargetAmmo, CurrentStat, OtherStack, OtherCount };
     struct Instruction { Op op; double number; };
     static constexpr size_t limit=96;
     std::vector<Instruction> code;
     std::vector<std::string> counters;
     std::vector<std::string> cargoItems;
+    std::vector<std::string> passiveIds;
     bool readsDestination=false;
 
     struct Parser {
@@ -23,6 +32,8 @@ class HealthFormula {
         std::vector<Instruction>& output;
         std::vector<std::string>& counters;
         std::vector<std::string>& cargoItems;
+        std::vector<std::string>& passiveIds;
+        bool training;
         void spaces() { input.remove_prefix(std::min(input.size(),input.find_first_not_of(" \t"))); }
         bool take(char c) {
             spaces();
@@ -90,6 +101,12 @@ class HealthFormula {
             const auto len=input.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.");
             const auto name=input.substr(0,len);
             input.remove_prefix(name.size());
+            if(training && (name.starts_with("self.removablepassivestack.") || name.starts_with("target.removablepassivestack."))) {
+                auto id=name.substr(name.starts_with("self.")?sizeof("self.removablepassivestack.")-1:sizeof("target.removablepassivestack.")-1);
+                if(id.empty() || id.size()>127) return false;
+                passiveIds.emplace_back(id);
+                return emit(name.starts_with("self.")?Op::RemovableStack:Op::TargetRemovableStack,static_cast<double>(passiveIds.size()-1));
+            }
             if(name.starts_with("self.cargo.") || name.starts_with("target.cargo.")) {
                 bool self=name.starts_with("self.");
                 auto item=name.substr(self?11:13);
@@ -119,6 +136,7 @@ class HealthFormula {
             if(name=="self.health") return emit(Op::Health);
             if(name=="self.maxhealth") return emit(Op::MaxHealth);
             if(name=="self.cost") return emit(Op::SelfCost);
+            if(training && name=="target.ammo") return emit(Op::TargetAmmo);
             if(name=="self.ammo") return emit(Op::SelfAmmo);
             if(name=="self.passengers") return emit(Op::SelfPassengers);
             if(name=="self.destinationdistance") return emit(Op::DestinationDistance);
@@ -136,6 +154,17 @@ class HealthFormula {
             if(name=="sender.maxhealth") return emit(Op::SenderMaxHealth);
             if(name=="sender.cost") return emit(Op::SenderCost);
             if(name=="event.signalvalue") return emit(Op::SignalValue);
+            if(name.starts_with("self.passive.") && (name.ends_with(".stack") || name.ends_with(".count"))) {
+                if(name.size()<=19 || name.size()>146) return false;
+                passiveIds.emplace_back(name.substr(13,name.size()-19));
+                return emit(name.ends_with(".stack")?Op::OtherStack:Op::OtherCount,static_cast<double>(passiveIds.size()-1));
+            }
+            if(name=="this.count") return emit(Op::CurrentStat,int(Stat::Count));
+            if(name=="this.triggercount") return emit(Op::CurrentStat,int(Stat::Triggers));
+            if(name=="this.cooldown") return emit(Op::CurrentStat,int(Stat::Cooldown));
+            if(name=="this.remainingcooldown") return emit(Op::CurrentStat,int(Stat::RemainingCooldown));
+            if(name=="this.duration") return emit(Op::CurrentStat,int(Stat::Duration));
+            if(name=="this.remainingduration") return emit(Op::CurrentStat,int(Stat::RemainingDuration));
             if(name=="this.stack") return emit(Op::Stack);
             if(name=="event.damage") return emit(Op::Damage);
             if(name=="event.distance") return emit(Op::Distance);
@@ -158,16 +187,17 @@ class HealthFormula {
         }
     };
 public:
-    struct Values { int current,maximum; std::optional<int> cost{}; };
+    struct Values { int current,maximum; std::optional<int> cost{},ammo{}; };
     // Live-only variables deliberately do not invent snapshots for queued events.
     struct LiveState { int rank; std::optional<int> powerOutput{},powerDrain{}; int gattlingStage=0,maxGattlingStage=0; std::optional<int> nearbyCount{}; };
+    bool usesTriggerCount() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::CurrentStat && i.number==int(Stat::Triggers);}); }
     bool usesNearbyCount() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::NearbyCount;}); }
     bool usesLiveState() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::SelfRank || i.op==Op::GattlingStage || i.op==Op::MaxGattlingStage || i.op==Op::PowerOutput || i.op==Op::PowerDrain || i.op==Op::PowerSurplus;}); }
     bool empty() const { return code.empty(); }
     bool usesDestinationDistance() const { return readsDestination; }
     bool usesDamage() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::Damage;}); }
     bool usesDistance() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::Distance;}); }
-    bool usesTargetValues() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::TargetCargo || i.op==Op::TargetHealth || i.op==Op::TargetMaxHealth || i.op==Op::TargetCost;}); }
+    bool usesTargetValues() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::TargetAmmo || i.op==Op::TargetCargo || i.op==Op::TargetHealth || i.op==Op::TargetMaxHealth || i.op==Op::TargetCost;}); }
     bool usesSignal() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::SenderHealth || i.op==Op::SenderMaxHealth || i.op==Op::SenderCost || i.op==Op::SignalValue;}); }
     bool validForResearch() const {
         return !empty() && std::all_of(code.begin(),code.end(),[](const Instruction& i) {
@@ -188,10 +218,10 @@ public:
         return evaluate(0,0,0,std::nullopt,0,std::nullopt,nullptr,std::nullopt,std::nullopt,
             std::nullopt,std::nullopt,std::nullopt,std::nullopt,house,readCounter);
     }
-    bool compile(std::string_view text) {
-        code.clear();counters.clear();cargoItems.clear();readsDestination=false;
+    bool compile(std::string_view text,bool training=false) {
+        code.clear();counters.clear();cargoItems.clear();passiveIds.clear();readsDestination=false;
         if(text.size()>512 || !text.starts_with("$(")) return false;
-        Parser parser{text.substr(2),code,counters,cargoItems};
+        Parser parser{text.substr(2),code,counters,cargoItems,passiveIds,training};
         if(parser.comparison(0) && parser.take(')')) {
             parser.spaces();
             if(parser.input.empty()) {
@@ -202,7 +232,7 @@ public:
         code.clear();
         return false;
     }
-    std::optional<double> evaluate(int hp,int maximum,int damage=0,std::optional<double> distance=std::nullopt,int stacks=0,std::optional<Values> target=std::nullopt,bool* missing=nullptr,std::optional<int> selfCost=std::nullopt,std::optional<int> selfAmmo=std::nullopt,std::optional<int> selfPassengers=std::nullopt,std::optional<Values> sender=std::nullopt,std::optional<double> signalValue=std::nullopt,std::optional<LiveState> live=std::nullopt,int house=-1,CounterReader readCounter=nullptr,std::optional<double> destinationDistance=std::nullopt,int selfId=0,int targetId=0,CargoReader readCargo=nullptr) const {
+    std::optional<double> evaluate(int hp,int maximum,int damage=0,std::optional<double> distance=std::nullopt,int stacks=0,std::optional<Values> target=std::nullopt,bool* missing=nullptr,std::optional<int> selfCost=std::nullopt,std::optional<int> selfAmmo=std::nullopt,std::optional<int> selfPassengers=std::nullopt,std::optional<Values> sender=std::nullopt,std::optional<double> signalValue=std::nullopt,std::optional<LiveState> live=std::nullopt,int house=-1,CounterReader readCounter=nullptr,std::optional<double> destinationDistance=std::nullopt,int selfId=0,int targetId=0,CargoReader readCargo=nullptr,CounterReader readRemovable=nullptr,PassiveContext passive={nullptr,nullptr,nullptr}) const {
         if(missing) *missing=false;
         if(empty()) return {};
         std::array<double,limit> stack;
@@ -210,6 +240,26 @@ public:
         for(size_t pc=0;pc<code.size();) {
             auto ins=code[pc++];
             switch(ins.op) {
+                case Op::CurrentStat: case Op::OtherStack: case Op::OtherCount: {
+                    bool other=ins.op!=Op::CurrentStat;
+                    if(!passive.read || (!other && (!passive.current || passive.current->empty()))) {
+                        if(missing) *missing=true;
+                        return {};
+                    }
+                    auto stat=other?(ins.op==Op::OtherStack?Stat::Stacks:Stat::Count):static_cast<Stat>(int(ins.number));
+                    const auto& id=other?passiveIds[static_cast<size_t>(ins.number)]:*passive.current;
+                    auto value=passive.read(selfId,passive.holder,id,stat,other);
+                    if(!value) {if(missing) *missing=true;return {};}
+                    stack[used++]=*value;break;
+                }
+                case Op::RemovableStack: case Op::TargetRemovableStack: {
+                    int id=ins.op==Op::RemovableStack?selfId:targetId;
+                    if(!readRemovable || !id) {if(missing) *missing=true;return {};}
+                    stack[used++]=readRemovable(id,passiveIds[static_cast<size_t>(ins.number)]);break;
+                }
+                case Op::TargetAmmo:
+                    if(!target || !target->ammo) {if(missing) *missing=true;return {};}
+                    stack[used++]=*target->ammo;break;
                 case Op::SelfCargo: case Op::TargetCargo: {
                     auto count=readCargo?readCargo(ins.op==Op::SelfCargo?selfId:targetId,cargoItems[static_cast<size_t>(ins.number)]):std::nullopt;
                     if(!count) {if(missing) *missing=true;return {};}

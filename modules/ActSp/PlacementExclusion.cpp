@@ -1,4 +1,5 @@
 #include "PlacementExclusion.h"
+#include "../../src/MountedAsset.h"
 #include "PlacementRotations.h"
 #include "../../src/ConfigText.h"
 #include <BuildingClass.h>
@@ -29,7 +30,12 @@ struct Shape {
 
 };
 std::map<BuildingTypeClass*,Rule> rules;
-std::map<std::string,std::unique_ptr<SHPReference>> images;
+constexpr char defaultImage[]="sfexcl.shp";
+struct Image {
+    std::unique_ptr<SHPReference> external;
+    std::vector<unsigned char> packed;
+};
+std::map<std::string,Image> images;
 std::map<std::pair<BuildingTypeClass*,int>,Shape> shapes;
 const Rule* lookup(BuildingTypeClass* type) {
     if(rules.empty() || !type) return nullptr;
@@ -85,7 +91,7 @@ void configure(BuildingTypeClass* type,const std::string& range,const std::strin
         ConfigText::configLog(std::string("[")+type->ID+"] invalid Placement.Exclusion"+key+"="+value);
     };
     Rule rule;
-    rule.image=ConfigText::lower(image);
+    rule.image=image.empty()?defaultImage:ConfigText::lower(image);
     auto [last,err]=std::from_chars(range.data(),range.data()+range.size(),rule.radius);
     if(err!=std::errc{} || last!=range.data()+range.size() || rule.radius<0 || rule.radius>64)
         return invalid("Range",range);
@@ -138,11 +144,17 @@ SHPStruct* exclusionImage(const std::string& name) {
     auto [it,first]=images.try_emplace(name);
     if(first && name.ends_with(".shp")) {
         CCFileClass file(name.c_str());
-        if(file.Exists()) it->second=std::make_unique<SHPReference>(name.c_str());
+        if(file.Exists()) it->second.external=std::make_unique<SHPReference>(name.c_str());
+        else if(name==defaultImage) {
+            auto bytes=Resources::builtinBytes(403,1024*1024);
+            if(Resources::validPackedGlyph(bytes)) it->second.packed=std::move(bytes);
+        }
     }
-    auto image=it->second?it->second->GetData():nullptr;
+    auto& cached=it->second;
+    if(!cached.packed.empty()) return reinterpret_cast<SHPFile*>(cached.packed.data());
+    auto image=cached.external?cached.external->GetData():nullptr;
     if(image && image->Type==0 && image->Frames>0 && image->Width>0 && image->Height>0) return image;
-    if(first) ConfigText::configLog("Placement.ExclusionSHP="+name+" unavailable, using built-in stripes");
+    if(first) ConfigText::configLog("Placement.ExclusionSHP="+name+" unavailable");
     return nullptr;
 }
 // Blend once per pixel even where several exclusion disks overlap. The
@@ -206,11 +218,15 @@ void draw() {
     }
     if(centers.empty()) return;
     auto image=exclusionImage(rule->image);
+    const bool useDefault=rule->image==defaultImage || !image;
+    if(!image && rule->image!=defaultImage) image=exclusionImage(defaultImage);
+    BlitterFlags flags=BlitterFlags::Centered;
+    if(useDefault) flags=flags|BlitterFlags::TransLucent50;
     if(!image) stripes(centers,w,h);
     else {w=(image->Width+1)/2;h=(image->Height+1)/2;}
     for(auto pt:centers) {
         if(image) DSurface::Temp->DrawSHP(FileSystem::UNITx_PAL,image,0,&pt,&DSurface::ViewBounds,
-            BlitterFlags::Centered,0,0,ZGradient::Ground,1000,0,nullptr,0,0,0);
+            flags,0,0,ZGradient::Ground,1000,0,nullptr,0,0,0);
         tactical->RegisterDirtyArea({pt.X-w,pt.Y-h,w*2,h*2},false);
     }
 }

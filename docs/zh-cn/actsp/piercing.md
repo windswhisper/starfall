@@ -15,7 +15,7 @@ Piercing.Lifetime=(正整数帧)
 ; 默认值：30；脚本飞行改用 ProjectileScript.Life。
 
 Piercing.Radius=(小数格数)
-; 飞行路径的检测半径。
+; 飞行路径的基础碰撞半径。实际半径 = 基础半径 × 发射时的弹体体型倍率，Lua 控制的穿透弹也适用。
 ; 默认值：0.5；范围：0–512。
 
 Piercing.DamageFalloff=(小数倍率)

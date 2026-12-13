@@ -281,7 +281,8 @@ std::optional<double> moveDistance(const ConfigFormula& formula,TechnoClass* hol
     return std::nullopt;
 }
 std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass* unit,AbstractClass* aim,
-                                        UnitHealth::Values hp,const string& skillId,bool displayOnly=false) {
+                                        UnitHealth::Values hp,const string& skillId,bool displayOnly=false,
+                                        HealthFormula::CounterReader readRemovable=nullptr) {
     auto type=unit->GetTechnoType();
     auto target=aim && (aim->AbstractFlags&AbstractFlags::Techno)!=AbstractFlags::None?static_cast<TechnoClass*>(aim):nullptr;
     std::optional<double> distance;
@@ -291,7 +292,7 @@ std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass
     if(target && formula.expression.usesTargetValues()) {
         auto targetType=target->GetTechnoType();
         auto health=displayOnly?UnitHealth::snapshot(target):UnitHealth::read(target,targetType->Strength);
-        values=HealthFormula::Values{health.current,health.maximum,targetType->Cost};
+        values=HealthFormula::Values{health.current,health.maximum,targetType->Cost,targetType->Ammo<0?-1:target->Ammo};
     }
     bool missing=false;
     HealthFormula::LiveState live{unit->Veterancy.IsElite()?2:unit->Veterancy.IsVeteran()?1:0};
@@ -304,8 +305,8 @@ std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass
         auto sample=nearbySamples.find({unit->UniqueID,skillId});
         if(sample!=nearbySamples.end() && sample->second.count>=0) live.nearbyCount=sample->second.count;
     }
-    auto result=formula.expression.evaluate(hp.current,hp.maximum,0,distance,heldUnitStacks(unit,skillId),
-        values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter,moveDistance(formula,unit),unit->UniqueID,target?target->UniqueID:0,Logistics::cargoCount);
+    auto result=formula.expression.evaluate(hp.current,hp.maximum,0,distance,heldUnitStacks(unit,skillId,displayOnly?GrantRead::Snapshot:GrantRead::Sync),
+        values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter,moveDistance(formula,unit),unit->UniqueID,target?target->UniqueID:0,Logistics::cargoCount,readRemovable,StatusHUD::context(unit,skillId));
     if(!result && !missing) formula.report();
     return result;
 }
@@ -498,10 +499,12 @@ size_t appendMountStates(TechnoClass* child,vector<string>& ids,TechnoClass*& pa
     }
     return ownCount;
 }
+#include "../../modules/ArtSp/StatusRuntime.inc"
 void tickStates() {
     auto previousShields=ProjectileShield::active;
     ProjectileShield::clear();
     if(UnitMount::links.empty() && buildingPower.empty() && !anyStateSkills && !anyPassiveVisuals && attachedAnims.empty() && activeAnimStates.empty() && applied.empty() && stateTimers.empty() && mirageUnits.empty() && immuneUnits.empty() && mindImmuneUnits.empty() && empUnits.empty() && Stasis::active.empty() && cloakableUnits.empty()) return;
+    ++StatusHUD::stamp;
     auto previousTooltips=std::move(activeTooltips);
     activeTooltips.clear();
     AnimFrame animFrame;
@@ -525,6 +528,7 @@ void tickStates() {
             for(auto& [key,anim]:attachedAnims) if(key.first==id) anim.seen=true;
             for(const auto& key:activeAnimStates) if(key.first==id) nextAnimStates.insert(key);
             for(const auto& shield:previousShields) if(shield.unit==unit) ProjectileShield::active.push_back(shield);
+            StatusHUD::retain(id);
             if(auto it=previousTooltips.find(id);it!=previousTooltips.end()) activeTooltips.emplace(id,std::move(it->second));
             if(auto it=randomShotState.find(id);it!=randomShotState.end()) nextRandomShot.emplace(id,it->second);
             if(mirageUnits.contains(id)) nextMirage.insert(id);
@@ -575,6 +579,7 @@ void tickStates() {
                 if(riding && (!s.passengerCombat || s.nearby.range || s.conditionFormula.expression.usesDistance())) continue;
                 const bool observeCast=s.trigger=="oncast" && !inherited && onMap && (s.stateDelayFrames || s.nearby.range);
                 bool active=(observeCast || s.trigger=="whilestate" || s.tint || (s.anim && !s.animAlways)) && stateActive(source,s,inherited?stateOf(source):bits,sourceHP,frame);
+                if(s.status && !inherited && onMap && !rider) StatusHUD::collect(unit,s,s.trigger!="whilestate" || active);
                 if(onMap && active && s.tint && s.tintStrength>0 &&
                    (s.tintStrength>tint.strength || (s.tintStrength==tint.strength && id<tintId))) {
                     tint={*s.tint,s.tintStrength};
@@ -702,6 +707,7 @@ void tickStates() {
         for(size_t k=0;k<fields.size();++k) if(fields[k]) updateStat(record,k,*fields[k]);
         if(desired==identity && record.percent==defaultStatPercent) applied.erase(unit->UniqueID);
     }
+    StatusHUD::finish();
     std::erase_if(activeTooltips,[](const auto& entry){return entry.second.empty();});
     animFrame.finish();
     mirageUnits.swap(nextMirage);

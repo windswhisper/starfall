@@ -37,8 +37,11 @@ Modifier.VisualScale=(小数倍率或公式)
 ; 范围：0.01–2.00。例如 $(2 - Self.Health / Self.MaxHealth)，半血时为 1.5 倍。
 
 Modifier.ProjectileScale=(小数倍率或公式)
-; 发射时的弹体、命中特效及已有 CellSpread 范围倍率。
+; 发射时的弹体体型倍率，同时缩放命中特效、已有 CellSpread 范围和穿透弹的 Piercing.Radius。
 ; 范围：0.50–2.00。例如 $(min(2, 1 + This.Stack * 10%))，每层放大 10%。
+
+; 可在 VXL 抛射体类型上设置 Voxel.FastScale=yes（默认 no）。
+; 显示倍率就近取 10% 一档，沿用原版 32 个水平朝向，复用相同姿态的缩放图；穿透半径和爆炸范围仍用精确倍率。
 
 Modifier.TooltipText=(文本，可包含公式)
 ; 持续状态生效时，在单位悬停名称下显示一行文字。

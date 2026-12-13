@@ -458,9 +458,12 @@ DEFINE_HOOK(0x73873B,SF_ForceMoveVehicleExplosion,5) {
 // DrawIt takes a screen point by reference. Keep the native position grounded.
 DEFINE_HOOK_AGAIN(0x518F90,SF_ForceMoveDraw,7)
 DEFINE_HOOK(0x73CEC0,SF_ForceMoveDraw,5) {
-    if(const int lift=ForceMove::screenLift(R->ECX<TechnoClass*>())) {
+    auto unit=R->ECX<TechnoClass*>();
+    const auto offset=UnitMount::drawOffset(unit);
+    const int lift=ForceMove::screenLift(unit);
+    if(offset.X || offset.Y || lift) {
         static Point2D location;
-        location=*R->Stack<Point2D*>(4);
+        location=*R->Stack<Point2D*>(4)+offset;
         location.Y-=lift;
         R->Stack(4,&location);
     }
@@ -469,7 +472,11 @@ DEFINE_HOOK(0x73CEC0,SF_ForceMoveDraw,5) {
 // DrawAsVXL has finished the body. Its separate shadow origin is shared by
 // vanilla and Phobos, before bridge handling and locomotor shadow offsets.
 DEFINE_HOOK(0x73C216,SF_ForceMoveVoxelShadow,8) {
-    R->EDX(R->EDX<int>()+ForceMove::screenLift(R->EBP<UnitClass*>()));
+    // The parent has already been composited. A second shadow here darkens
+    // its hull and turret, including when Phobos supplies the shadow drawer.
+    auto unit=R->EBP<UnitClass*>();
+    if(UnitMount::drawsAboveParent(unit)) return 0x73C5C9;
+    R->EDX(R->EDX<int>()+ForceMove::screenLift(unit));
     return 0;
 }
 // A grounded voxel can bake its shadow into the body surface. Draw it on the
@@ -481,6 +488,7 @@ DEFINE_HOOK(0x73C41B,SF_ForceMoveVoxelShadowSurface,5) {
 DEFINE_HOOK_AGAIN(0x70653E,SF_ForceMoveSpriteShadow,10)
 DEFINE_HOOK(0x706469,SF_ForceMoveSpriteShadow,10) {
     auto unit=R->ESI<TechnoClass*>();
+    if(UnitMount::drawsAboveParent(unit)) return 0x706602;
     return ForceMove::screenLift(unit) && unit->WhatAmI()==AbstractType::Infantry?0x706602:0;
 }
 // The native airborne infantry shadow uses height above the bridge or ground.
@@ -488,6 +496,7 @@ DEFINE_HOOK(0x706469,SF_ForceMoveSpriteShadow,10) {
 // without changing the height used for its depth test.
 DEFINE_HOOK(0x5194E7,SF_ForceMoveInfantryShadowVisible,8) {
     auto unit=R->EBP<InfantryClass*>();
+    if(UnitMount::drawsAboveParent(unit)) return 0x51958A;
     if(ForceMove::screenLift(unit) && Game::bDrawShadow && !unit->Type->NoShadow &&
        unit->CloakState==CloakState::Uncloaked)
         return 0x5194EF;
@@ -502,6 +511,7 @@ DEFINE_HOOK(0x51953B,SF_ForceMoveInfantryAirShadow,6) {
 // this draw so forced lean never trips gameplay checks for a tipping unit.
 DEFINE_HOOK(0x73D32B,SF_ForceMoveVoxelTilt,6) {
     auto unit=R->ESI<UnitClass*>();
+    if(UnitMount::takeComposited(unit)) return 0x73D395;
     const auto kick=ActSp::RockerPitch::current(unit);
     if(!kick.angle && !kick.travel && ForceMove::motions.empty() && ForceMove::settling.empty() && ForceMove::scriptTilts.empty()) return 0;
     auto lean=ForceMove::visualTilt(unit);

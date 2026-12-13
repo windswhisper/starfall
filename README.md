@@ -4,7 +4,7 @@
 
 Starfall Lab（流火实验室，简称流火）是《红色警戒 2：尤里的复仇》的 32 位 DLL 扩展。通过 INI 配置单位被动、科研选项、国家限制和前置项目。玩家可通过地图触发器或建筑获取科研点，每 100 点购买一项研究。
 
-当前版本：**0.47**。支持事件触发与持续状态、可叠加被动、信号联动，以及可配置的科研三选一。自定义点选超武可用 `Type=ActionSequence` 执行 INI 结果和 Lua 脚本。[超武配置说明](docs/manual.html#super-action-sequence) · [0.47 中文规则手册](https://windswhisper.github.io/starfall/docs/zh-cn/starfall.html)
+当前版本：**0.48**。支持事件触发与持续状态、可叠加被动、信号联动，以及可配置的科研三选一。自定义点选超武可用 `Type=ActionSequence` 执行 INI 结果和 Lua 脚本。[超武配置说明](docs/manual.html#super-action-sequence) · [0.48 中文规则手册](https://windswhisper.github.io/starfall/docs/zh-cn/starfall.html)
 
 ![科研三选一界面示意图](docs/zh-cn/research/media/research-three-choices.png)
 
@@ -82,7 +82,7 @@ Starfall.Passives=SF_KillRepair
 ## 源码与依赖
 
 - `src/` 是正式 DLL 源码，`assets/research/` 提供科研界面美术。
-- `assets/sound/`、`assets/research/` 中的内置资源由构建脚本打包进 DLL；`examples/` 包含可直接试用的配置和 Lua 脚本。
+- 构建脚本将内置界面贴图和音效打包进 `Starfall.mix`。`examples/` 包含可直接试用的配置和 Lua 脚本。
 - 独立的实机测试、配置和地图在 [tests/](tests/README.md)。
 - Lua 5.4.8 运行库取自 [Lua 官方源码标签](https://github.com/lua/lua/tree/v5.4.8)，源码与许可保存在 `references/lua/`，构建时静态链接进 DLL。
 - [YRpp](https://github.com/Phobos-developers/YRpp) 通过 Git 子模块固定版本，提供编译所需的游戏接口头文件。项目开发参考了 [Phobos](https://github.com/Phobos-developers/Phobos)。

@@ -12,7 +12,7 @@ struct Link {
     FootClass* child=nullptr;
     std::string slot;
     CoordStruct offset{};
-    bool turret=false, transportFire=true,shareExperience=false;
+    bool turret=false, transportFire=true,shareExperience=false,followMouseAim=false;
     std::vector<std::string> excluded;
     int trackerIndex=-1;
     DWORD carrierId=0,orderId=0;
@@ -24,6 +24,11 @@ struct Link {
     }
 };
 inline std::map<DWORD,Link> links;
+Point2D drawOffset(TechnoClass* child);
+bool drawsAboveParent(const ObjectClass* child);
+bool takeComposited(const ObjectClass* child);
+int drawOrder(const ObjectClass* child,int nativeOrder);
+int depthOffset(const TechnoClass* child);
 inline bool mounted(const AbstractClass* unit) {
     return unit && !links.empty() && links.contains(unit->UniqueID);
 }

@@ -5,9 +5,11 @@
 #include "PlayerVariables.h"
 #include "UnitHealth.h"
 #include "Research.h"
+#include "StarfallVersion.h"
 #include "ResearchInternal.h"
 #include "RegisteredTypes.h"
 #include <charconv>
+#include <sstream>
 #include "ConfigText.h"
 #include "ResearchAudio.h"
 #include "VisualScale.h"
@@ -16,6 +18,7 @@
 #include "ActiveSkills.h"
 #include <CaptureManagerClass.h>
 #include "../modules/ActSp/CommandBarOrders.h"
+#include "../modules/ActSp/DirectControl.h"
 #include "BuildingSpawn.h"
 #include "SpawnSite.h"
 #include <TerrainTypeClass.h>
@@ -23,11 +26,13 @@
 #include "CarrierConversion.h"
 #include "BuildingResearch.h"
 #include "ForceMove.h"
+#include "FootMovement.h"
 #include "PassiveRules.h"
 #include "../modules/ActSp/ActSp.h"
 #include "ActionSequence.h"
 #include "../modules/ArtSp/Tracers.h"
 #include "../modules/ArtSp/TipsLabel.h"
+#include "../modules/ArtSp/StatusUI.h"
 #include "TimeStasis.h"
 #include "../modules/Logistics/Logistics.h"
 #include "../modules/Logistics/HarvestArt.h"
@@ -321,7 +326,31 @@ namespace UnitOrders {void readDefinitions(); bool registered(const string&); bo
 bool anyPassiveVisuals=false;
 #include "runtime/InfantryCastArt.inc"
 namespace EquipmentRecipes {void rebind();}
+namespace Training {void read();}
 namespace TypeRecipes {void bindTurretTypes();void bindGlobalRules();}
+BuildingAnimSlot buildingAnimationSlot(const string& name) {
+    using B=BuildingAnimSlot;
+    static const std::map<string,B> slots={
+        {"activeanim",B::Active},{"activeanimtwo",B::ActiveTwo},{"activeanimthree",B::ActiveThree},{"activeanimfour",B::ActiveFour},
+        {"specialanim",B::Special},{"specialanimtwo",B::SpecialTwo},{"specialanimthree",B::SpecialThree},{"specialanimfour",B::SpecialFour},
+        {"superanim",B::Super},{"superanimtwo",B::SuperTwo},{"superanimthree",B::SuperThree},{"superanimfour",B::SuperFour},
+        {"idleanim",B::Idle},{"productionanim",B::Production},{"preproductionanim",B::PreProduction},
+        {"turretanim",B::Turret},{"lowpower",B::LowPower},{"superlowpower",B::SuperLowPower}};
+    auto found=slots.find(name);
+    return found==slots.end()?BuildingAnimSlot::None:found->second;
+}
+bool buildingAnimation(BuildingClass* building,BuildingAnimSlot slot,bool play) {
+    if(slot==BuildingAnimSlot::None) return false;
+    const auto& art=building->Type->GetBuildingAnim(slot);
+    const bool damaged=!building->IsGreenHP(),garrisoned=building->GetOccupantCount()>0;
+    const char* name=damaged?art.Damaged:garrisoned?art.Garrisoned:art.Anim;
+    if(!*name || !AnimTypeClass::Find(name)) return false;
+    if(!play) return true;
+    if(building->GetAnim(slot)) building->DestroyNthAnim(slot);
+    building->PlayNthAnim(slot,damaged,garrisoned,0);
+    return building->GetAnim(slot)!=nullptr;
+}
+#include "../modules/ArtSp/StatusRules.inc"
 #include "runtime/PassiveRegistration.inc"
 
 struct Progress { int count=0; unsigned next=0; };
@@ -431,6 +460,7 @@ struct Event {
     string registeredType;
     TechnoTypeClass* senderType=nullptr;
     TechnoTypeClass* consumedType=nullptr;
+    string formulaPassive;
     bool scriptedHeading=false; // Only the current cast may override its automatic facing.
 };
 bool matchesEventTarget(const Skill& skill,const Event& event) {
@@ -600,29 +630,29 @@ const vector<string>& unitSkills(TechnoClass* unit) {
     return it->second;
 }
 #include "runtime/ResearchPassives.inc"
-int researchLayers(TechnoClass* unit,const string& id) {
-    const auto& layers=researchLayers(unit);
+int researchLayers(TechnoClass* unit,const string& id,GrantRead mode=GrantRead::Sync) {
+    const auto& layers=researchLayers(unit,mode);
     auto it=layers.find(id);
     return it==layers.end() || directSuppressed(unit->UniqueID,id)?0:it->second;
 }
-int heldUnitStacks(TechnoClass* unit,const string& id) {
-    return stackCount(unit->UniqueID,id,researchLayers(unit,id));
+int heldUnitStacks(TechnoClass* unit,const string& id,GrantRead mode=GrantRead::Sync) {
+    return stackCount(unit->UniqueID,id,researchLayers(unit,id,mode));
 }
-bool ownsPassive(TechnoClass* unit,const string& id);
+bool ownsPassive(TechnoClass* unit,const string& id,GrantRead mode=GrantRead::Sync);
 int unitStacks(TechnoClass* unit,const string& id) {
     return unit && ownsPassive(unit,id)?heldUnitStacks(unit,id):0;
 }
 bool changeUnitStacks(TechnoClass* unit,const string& id,int amount,int maximum) {
     return changeStacks(unit->UniqueID,id,amount,maximum,researchLayers(unit,id));
 }
-bool researchSkills(TechnoClass* unit,vector<string>* active=nullptr) {
-    const auto& held=researchLayers(unit);
+bool researchSkills(TechnoClass* unit,vector<string>* active=nullptr,GrantRead mode=GrantRead::Sync) {
+    const auto& held=researchLayers(unit,mode);
     if(active) for(const auto& [id,layers]:held)
         if(!includes(*active,id)) active->push_back(id);
     return !held.empty();
 }
-bool directExtraSkills(TechnoClass* unit,vector<string>* active) {
-    bool found=researchSkills(unit,active);
+bool directExtraSkills(TechnoClass* unit,vector<string>* active,GrantRead mode=GrantRead::Sync) {
+    bool found=researchSkills(unit,active,mode);
     if(auto grants=transportGrants.find(unit->UniqueID);grants!=transportGrants.end()) {
         found=true;
         if(active) for(const auto& [id,grant]:grants->second) if(!includes(*active,id)) active->push_back(id);
@@ -649,8 +679,8 @@ bool directExtraSkills(TechnoClass* unit,vector<string>* active) {
     }
     return found;
 }
-bool extraSkills(TechnoClass* unit,vector<string>* active=nullptr) {
-    bool direct=directExtraSkills(unit,active);
+bool extraSkills(TechnoClass* unit,vector<string>* active=nullptr,GrantRead mode=GrantRead::Sync) {
+    bool direct=directExtraSkills(unit,active,mode);
     if(auto grants=occupantGrants.find(unit->UniqueID);grants!=occupantGrants.end()) {
         direct=true;
         if(active) for(const auto& id:grants->second) if(!includes(*active,id)) active->push_back(id);
@@ -706,6 +736,7 @@ void playTriggerAudio(const Skill& skill,HouseClass* owner,const CoordStruct& at
     if(!skill.triggerSound.empty()) playActionSound(skill.triggerSound,at,owner,skill.triggerSoundAudience);
     if(!skill.triggerEVA.empty()) playEVA(skill.triggerEVA,owner,skill.triggerEVAAudience);
 }
+#include "../modules/ArtSp/PassiveStats.inc"
 #include "runtime/PassiveStates.inc"
 #include "runtime/Stun.inc"
 #include "runtime/Taunt.inc"
@@ -809,7 +840,7 @@ bool meetsEventFormula(const Skill& skill,const Event& event,TechnoClass* holder
     auto value=skill.conditionFormula.expression.evaluate(event.hp,event.maxHp,event.damage,distance,
         event.heldStacks(skill.id),target,&missing,event.selfCost,event.ammo,
         event.passengers>=0?std::optional<int>{event.passengers}:std::nullopt,sender,
-        event.trigger=="onsignal"?std::optional<double>{event.signalValue}:std::nullopt,std::nullopt,event.owner,Research::counter,moveDistance(skill.conditionFormula,holder),event.holder,eventTarget(event),Logistics::cargoCount);
+        event.trigger=="onsignal"?std::optional<double>{event.signalValue}:std::nullopt,std::nullopt,event.owner,Research::counter,moveDistance(skill.conditionFormula,holder),event.holder,eventTarget(event),Logistics::cargoCount,nullptr,StatusHUD::context(holder,skill.id));
     if(!value) {if(!missing) skill.conditionFormula.report();return false;}
     return *value!=0;
 }
@@ -904,6 +935,21 @@ void captureEntry(unsigned kind,TechnoClass* host,FootClass* entrant) {
     if(interactionEvents.entrant&kind) capture("onenter",entrant,host,entrant,host,0,kind);
     if(interactionEvents.host&kind) capture("onunitentered",host,entrant,host,entrant,0,kind);
 }
+void captureOrder(TechnoClass* unit,bool attack,AbstractClass* goal) {
+    const char* trigger=attack?"onattackorder":"onmoveorder";
+    if(!(attack?anyAttackOrders:anyMoveOrders) || !alive(unit) || !unit->IsOnMap || unit->InLimbo) return;
+    vector<string> ids;
+    if(!interested(unit,trigger,&ids)) return;
+    if(!goal) return;
+    auto other=abstract_cast<TechnoClass*>(goal);
+    if(other && (!alive(other) || !other->IsOnMap || other->InLimbo)) return;
+    const auto point=other?other->GetCenterCoords():goal->GetCoords();
+    if(!MapClass::Instance.IsWithinUsableArea(CellClass::Coord2Cell(point),false)) return;
+    auto e=eventSnapshot(trigger,unit,other,unit,other,0);
+    e.impact=point;e.hasImpact=true;e.distance=distanceCells(e.origin,point);
+    e.snapshot=std::move(ids);
+    pending.push_back(std::move(e));
+}
 void handleObjectOrder(TechnoClass* unit,EventClass& command) {
     const bool formation=command.Type==EventType::MegaMissionF;
     const auto mission=static_cast<Mission>(formation?command.MegaMissionF.Mission:command.MegaMission.Mission);
@@ -918,20 +964,7 @@ void handleObjectOrder(TechnoClass* unit,EventClass& command) {
         Mount::order(unit,attack?goalRef.As_Abstract():nullptr,commandKind);
     }
     if(!attack && !moving && mission!=Mission::AttackMove) return;
-    const char* trigger=attack?"onattackorder":"onmoveorder";
-    if(!(attack?anyAttackOrders:anyMoveOrders) || !alive(unit) || !unit->IsOnMap || unit->InLimbo) return;
-    vector<string> ids;
-    if(!interested(unit,trigger,&ids)) return;
-    auto goal=goalRef.As_Abstract();
-    if(!goal) return;
-    auto other=abstract_cast<TechnoClass*>(goal);
-    if(other && (!alive(other) || !other->IsOnMap || other->InLimbo)) return;
-    const auto point=other?other->GetCenterCoords():goal->GetCoords();
-    if(!MapClass::Instance.IsWithinUsableArea(CellClass::Coord2Cell(point),false)) return;
-    auto e=eventSnapshot(trigger,unit,other,unit,other,0);
-    e.impact=point;e.hasImpact=true;e.distance=distanceCells(e.origin,point);
-    e.snapshot=std::move(ids);
-    pending.push_back(std::move(e));
+    if(attack?anyAttackOrders:anyMoveOrders) captureOrder(unit,attack,goalRef.As_Abstract());
 }
 // Keep a separate clock for every instance/skill. The first tick is due one
 // complete interval after acquisition. Leaving the map or losing the skill resets it.
@@ -1007,6 +1040,8 @@ TechnoTypeClass* resultUnitType(const ActionTypeRef&,const Event&,TechnoClass*);
 #include "runtime/TypeRecipes.inc"
 #include "runtime/EquipmentRecipes.inc"
 #include "runtime/PassiveActions.inc"
+bool applyResults(const Skill&,Event&,TechnoClass*&,Objects&,int);
+#include "../modules/ActSp/Training.inc"
 #include "runtime/ReinforcementPods.inc"
 #include "LuaAnim.inc"
 std::map<string,Skill> researchActionSteps;
@@ -1034,6 +1069,7 @@ size_t drawRandomAction(const Skill& skill) {
 bool applyResults(const Skill& s,Event& e,TechnoClass*& holder,Objects& objects,int firstDraw=0) {
     bool success=false;
     Event actionEvent=e;
+    actionEvent.formulaPassive=s.id;
     int draws=s.randomActionCount?s.randomActionCount:static_cast<int>(s.actions.size());
     for(int draw=firstDraw;draw<draws;++draw) {
         const size_t index=s.randomActionCount?drawRandomAction(s):static_cast<size_t>(draw);
@@ -1075,14 +1111,16 @@ bool applyResults(const Skill& s,Event& e,TechnoClass*& holder,Objects& objects,
         if(actionEvent.scriptedHeading) e.scriptedHeading=true;
         if(changed) success=true;
         if(e.trigger!="ondeath") holder=findLive(objects,e.holder);
+        if(!holder && e.trigger=="ontraining") break;
         if(!changed && (action.landFirst || (!s.randomActionCount && stopsSequenceOnFailure(action.action)))) break;
     }
     return success;
 }
 void recordTrigger(const Skill& skill,DWORD uid,TechnoClass* holder) {
-    if(skill.maxTriggers<=0) return;
-    const auto total=++triggerTotals[uid][skill.id];
-    if(skill.removeOnMaxTriggers && total>=static_cast<unsigned>(skill.maxTriggers) && holder)
+    if(skill.maxTriggers<=0 && !skill.trackTriggers) return;
+    auto& total=triggerTotals[uid][skill.id];
+    if(total<INT_MAX) ++total;
+    if(skill.maxTriggers>0 && skill.removeOnMaxTriggers && total>=static_cast<unsigned>(skill.maxTriggers) && holder)
         removeHeldPassive(holder,skill.id);
 }
 
@@ -1119,7 +1157,8 @@ void dispatch() {
             e.landing.reset();
             if(e.trigger=="ondeath") holder=nullptr;
             const Skill* skill=nullptr;
-            if(e.trigger=="onpickup" && e.snapshot.size()==1) {
+            if(e.trigger=="ontraining") skill=Training::resultsFor(id);
+            else if(e.trigger=="onpickup" && e.snapshot.size()==1) {
                 if(auto it=pickupTypes.find(e.snapshot.front());it!=pickupTypes.end()) skill=&it->second.reward;
             } else if(e.trigger=="onweaponfire") {
                 if(auto it=weaponScripts.find(id);it!=weaponScripts.end()) skill=&it->second;
@@ -1222,12 +1261,13 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
         int stacks=e.heldStacks(id);
         for(const auto& action:skill.actions) {
             if(action.action=="runscript") {
+                e.formulaPassive=id;
                 e.damage=damage;
                 success|=invokeSkillScript(action,e,nullptr,stacks,&damage);
                 if(!damage) break;
                 continue;
             }
-            auto adjusted=pendingDamageAmount(action,e,damage,stacks,holder);
+            auto adjusted=pendingDamageAmount(action,e,damage,stacks,holder,skill.id);
             if(!adjusted) continue;
             damage=*adjusted;success=true;
             if(!damage) break;
@@ -1245,9 +1285,11 @@ int adjustPendingDamage(const char* trigger,TechnoClass* holder,TechnoClass* oth
 
 bool recheckLoadedStages=false;
 void reset() {
+    Training::rules.clear();Training::queues.clear();
     randomShotState.clear();pendingShotRearm.clear();
     ArtSp::TurretModels::reset();
     ActSp::TurretArc::reset();
+    DirectControl::types.clear();DirectControl::states.clear();DirectControl::facing.clear();DirectControl::hasLocks=false;
     PlacementRotations::clear();
     ActSp::NestedOpenTopped::enabled=false;
     ActSp::AirShrapnel::enabled=false;
@@ -1301,6 +1343,8 @@ void reset() {
     UnitMount::links.clear();Mount::rebind=false;mountedBindings.clear();
     passiveTints.clear();
     activeTooltips.clear();
+    StatusHUD::rows.clear();
+    ArtSp::Status::resetImages();
     bodyPalettes.clear();
     clearRulesSections();
     ++ActiveSkills::generation;
@@ -1504,6 +1548,7 @@ bool CommandBarOrders::execute(int sender,unsigned index,int object,CellStruct c
     return UnitOrders::start(unit,entry.id,center,entry.radius);
 }
 #include "ActiveCast.inc"
+#include "../modules/ActSp/DirectControl.inc"
 // Infantry's native SHP frame selector has already resolved the viewer's disguise.
 // Supply a display sequence offset and frame; it still applies native facing and shadow selection.
 DEFINE_HOOK(0x518E08,SF_InfantryCastArtFrame,7) {
@@ -1558,6 +1603,122 @@ bool Research::Detail::Runtime::conversionSupportsTypes(const TechnoTypeClass* f
 bool Research::Detail::Runtime::canTransformUnit(TechnoClass* unit,TechnoTypeClass* to) { return ::canTransformUnit(unit,to); }
 bool Research::Detail::Runtime::transformUnit(TechnoClass* unit,TechnoTypeClass* to) { return ::transformUnit(unit,to); }
 
+bool TrainingOrders::entryCell(const FootClass* u,const CellClass* c) {return Training::entryCell(u,c);}
+namespace UnitMount {
+static const Link* visibleLink(const ObjectClass* child) {
+    if(links.empty() || !child) return nullptr;
+    auto it=links.find(child->UniqueID);
+    if(it==links.end() || !alive(it->second.parent) || child->InLimbo || !child->IsOnMap) return nullptr;
+    auto parent=it->second.parent;
+    return parent->IsOnMap && !parent->InLimbo && !parent->Transporter?&it->second:nullptr;
+}
+Point2D drawOffset(TechnoClass* child) {
+    const auto link=visibleLink(child);
+    if(!link) return {};
+    auto parent=link->parent;
+    CoordStruct at;
+    auto foot=abstract_cast<FootClass*>(parent);
+    if(foot && foot->Locomotor && parent->GetTechnoType()->Voxel) {
+        // Use the hull matrix of this draw, including native facing quantization and slope.
+        auto matrix=foot->Locomotor->Draw_Matrix(nullptr);
+        if(Mount::turretAnchor(*link)) {
+            matrix.Translate(float(parent->GetTechnoType()->TurretOffset),0,0);
+            matrix.RotateZ(float(parent->TurretFacing().GetRadian<32>()-parent->PrimaryFacing.Current().GetRadian<32>()));
+        }
+        matrix.Translate(float(link->offset.X),float(link->offset.Y),float(link->offset.Z));
+        const auto v=matrix.GetTranslation();
+        const double scale=VisualScale::percent(link->parentId)/100.;
+        at=CoordStruct{int(std::lround(v.X*scale)),-int(std::lround(v.Y*scale)),int(std::lround(v.Z*scale))};
+        if(auto m=ForceMove::motions.find(link->parentId);m!=ForceMove::motions.end()) at.Z+=m->second.lift();
+        // Round the local displacement once. Projecting two moving world
+        // positions independently makes an otherwise rigid mount wobble.
+        return TacticalClass::CoordsToScreen(parent->GetRenderCoords())+TacticalClass::CoordsToScreen(at)
+            -TacticalClass::CoordsToScreen(child->GetRenderCoords());
+    } else {
+        at=Mount::position(*link);
+        if(foot) at+=parent->GetRenderCoords()-parent->Location;
+    }
+    return TacticalClass::CoordsToScreen(at)-TacticalClass::CoordsToScreen(child->GetRenderCoords());
+}
+static const Link* upperLink(const ObjectClass* child) {
+    const auto link=visibleLink(child);
+    if(!link || link->offset.Z<0) return nullptr;
+    // A flush turret mount sits on the turret, even without extra FLH height.
+    return (link->offset.Z>0 || Mount::turretAnchor(*link))?link:nullptr;
+}
+bool drawsAboveParent(const ObjectClass* child) {
+    return upperLink(child)!=nullptr;
+}
+#include "runtime/MountVoxels.inc"
+// Native layer sorting can leave a mount ahead of its parent. Voxel blits
+// do not resolve this by depth alone. Only change the renderer's view,
+// never the simulation's layer vector or the order of unrelated objects.
+static ObjectClass** renderLayer(LayerClass& layer) {
+    bodyMounts.clear();
+    composited.clear();
+    if(layer.Count<2 || links.empty()) return layer.Items;
+    static std::vector<ObjectClass*> ordered;
+    std::unordered_map<ObjectClass*,int> parents;
+    for(const auto& [id,link]:links)
+        if(link.parent && link.child && link.offset.Z>=0) parents.emplace(link.parent,-1);
+    if(parents.empty()) return layer.Items;
+    auto items=layer.Items;
+    // Walk backwards so that several early siblings keep their relative order.
+    for(int i=layer.Count-1;i>=0;--i) {
+        auto object=items[i];
+        if(auto p=parents.find(object);p!=parents.end()) {
+            p->second=i;
+        } else if(object && (object->AbstractFlags & AbstractFlags::Techno)!=AbstractFlags::None) {
+            auto link=upperLink(object);
+            if(!link) continue;
+            if(!Mount::turretAnchor(*link) && link->child->WhatAmI()==AbstractType::Unit)
+                bodyMounts.emplace(link->parentId,object->UniqueID);
+            auto parent=parents.find(link->parent);
+            if(parent==parents.end() || parent->second<0) continue;
+            if(items==layer.Items) {
+                ordered.assign(items,items+layer.Count);
+                items=ordered.data();
+            }
+            std::swap(items[i],items[parent->second]);
+            parent->second=i;
+        }
+    }
+    return items;
+}
+DEFINE_HOOK(0x6D8F39,SF_MountedRenderLayer,6) {
+    if(links.empty()) return 0;
+    // EBX is the layer's byte offset. The renderer reloads Items on each
+    // iteration, with its zero-based index at esp+38h.
+    static_assert(sizeof(LayerClass)==0x18);
+    auto& layer=MapClass::ObjectsInLayers[R->EBX<unsigned>()/sizeof(LayerClass)];
+    static ObjectClass** view=nullptr;
+    static ObjectClass** source=nullptr;
+    static int count=0;
+    if(!R->Stack<int>(0x38)) {
+        view=renderLayer(layer);
+        source=layer.Items;
+        count=layer.Count;
+    }
+    if(source!=layer.Items || count!=layer.Count || view==source) return 0;
+    R->EAX(view);
+    return 0x6D8F3F;
+}
+int drawOrder(const ObjectClass* child,int nativeOrder) {
+    const auto link=upperLink(child);
+    if(!link) return nativeOrder;
+    return std::max(nativeOrder,link->parent->GetYSort()+1);
+}
+int depthOffset(const TechnoClass* child) {
+    const auto link=upperLink(child);
+    if(!link) return 0;
+    const auto lift=int(std::lround(link->offset.Z*(VisualScale::percent(link->parentId)/100.)));
+    return std::max(1,2*TacticalClass::AdjustForZ(lift));
+}
+}
+bool TrainingOrders::any() {return !Training::rules.empty();}
+bool TrainingOrders::enabled(BuildingClass* host) {return host && Training::rules.contains(host->Type);}
+bool TrainingOrders::allowed(FootClass* unit,BuildingClass* host) {return Training::allowed(unit,host);}
+
 void Research::ensureReady() { if(!ready) readSkills(); }
 // HouseClass::UpdatePower no longer needs its earlier comparison temporary
 // at ESP+14h during the building loop. Keep this building's starting total
@@ -1601,7 +1762,7 @@ void ActionSequence::executeSteps(DWORD id,const Cast& cast,const vector<Skill>&
 // Shared synchronized command entry for unit orders and point superweapons.
 DEFINE_HOOK(0x4C6CB0,SF_ActionSequenceCommand,6) {
     auto event=R->ECX<EventClass*>();
-    if(Taunt::blocksOrder(*event)) return 0x4C6CEF;
+    if(Taunt::blocksOrder(*event) || Training::order(*event)) return 0x4C6CEF;
     if(event->Type==EventType::Deploy) if(auto unit=event->Deploy.Whom.As_Techno();alive(unit)) {
         const int skill=ActiveSkills::deploySkill(unit);
         if(skill>=0 && unit->Owner && unit->Owner->ArrayIndex==event->HouseIndex) {
@@ -1644,7 +1805,7 @@ DEFINE_HOOK(0x68AD2F, SF_MapPassiveBindings, 5) {
     if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindGlobalRules();}
     mapRules=std::move(rules);
     ActionSequence::mapFields.clear();ActionSequence::collect(ini,ActionSequence::mapFields);
-    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();}
+    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();Training::read();}
     mapPassiveBindings.clear();mapPassengersBySize.clear();bindings.clear();
     ProjectileScript::mapSpeeds.clear();ProjectileScript::weaponSpeeds.clear();
     if(ini) for(auto section=ini->Sections.First();section && section->IsValid();section=section->Next()) {
@@ -1684,6 +1845,7 @@ DEFINE_HOOK(0x502A95,SF_TipsLabelRegisterGain,6) {
     if(!Research::unlocked.empty()) pendingResearchUnits.insert(unit->UniqueID);
     queueGainCheck(unit->UniqueID);
     ArtSp::TipsLabel::refresh(unit);
+    if(DirectControl::hasLocks) DirectControl::selectionDirty=true;
     return 0;
 }
 // SetOwningHouse skips native registration when the unit is inside a transport.
@@ -1719,6 +1881,7 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     splitTargets.erase(R->ECX<TechnoClass*>()->UniqueID);
     ProjectileShield::forget(R->ECX<TechnoClass*>());
     auto id=R->ECX<TechnoClass*>()->UniqueID;
+    StatusHUD::rows.erase(id);
     unitResearchPassives.erase(id);
     pendingResearchUnits.erase(id);
     Stun::timers.erase(id);
@@ -1771,6 +1934,15 @@ DEFINE_HOOK(0x5B2FD0,SF_ForceMoveMission,6) {
     if(Taunt::blocksMission(R->ECX<AbstractClass*>(),R->Stack<Mission>(4))) return 0x5B3030;
     if((ForceMove::locked(R->ECX<AbstractClass*>()) || actionLocked(R->ECX<AbstractClass*>())) && R->Stack<Mission>(4)!=Mission::Sleep) return 0x5B3030;
     return 0;
+}
+// IsCellOccupied also walks the cell's object list independently of its
+// occupation bits. Skip just the mounted object, keeping other blockers
+// (including the parent) and the native terrain checks in the loop.
+DEFINE_HOOK(0x73F530,SF_MountVehiclePath,6) {
+    return UnitMount::mounted(R->ESI<ObjectClass*>())?0x73FA87:0;
+}
+DEFINE_HOOK(0x51C259,SF_MountInfantryPath,6) {
+    return UnitMount::mounted(R->ESI<ObjectClass*>())?0x51C70F:0;
 }
 // Virtual guns share the real passenger's firing port. Only the parent has
 // a seat, so the native passenger index search must not look for the child.
@@ -1936,7 +2108,8 @@ DEFINE_HOOK(0x6D4684,SF_DrawRewardText,6) {
     PlacementRotations::drawTurretDirection();
     ArtSp::ContinuousBeam::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
     ArtSp::Tracers::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
-    ArtSp::TipsLabel::draw();
+    StatusHUD::draw();
+    ArtSp::TipsLabel::draw(StatusHUD::rows.empty()?nullptr:StatusHUD::lift);
     Logistics::draw();
     RewardText::draw();
     return 0;
@@ -1966,6 +2139,9 @@ DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
     ActSp::RockerPitch::expire();
     RewardText::expire(Unsorted::CurrentFrame);
     ForceMove::tick();
+    if(!DirectControl::states.empty()) Research::ensureReady(); // load can restore control before rule binding
+    if(!DirectControl::types.empty() || !DirectControl::states.empty()) DirectControl::localFrame();
+    DirectControl::tick();
     Mount::tick();
     incomingDamage.clear();
     clearCompletedVolleys();
@@ -1997,6 +2173,7 @@ DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
     tickScriptTimers();
     ActSp::tick();
     UnitOrders::tick();
+    Training::tick();
     Logistics::tick();
     return 0;
 }
@@ -2097,6 +2274,6 @@ SYRINGE_HANDSHAKE(info) {
     if(!info || info->cbSize<sizeof(SyringeHandshakeInfo)) return E_INVALIDARG;
     if(info->exeCRC!=0x54CC0A13) return E_FAIL;
     if(info->Message && info->cchMessage>0)
-        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab 0.47");
+        _snprintf_s(info->Message,info->cchMessage,_TRUNCATE,"Starfall Lab " STARFALL_VERSION);
     return S_OK;
 }

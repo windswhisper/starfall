@@ -53,6 +53,7 @@ inline bool stopsSequenceOnFailure(std::string_view name) {
 }
 bool parseState(Skill& skill,const std::set<string>& keys);
 bool readAction(Skill& skill,const string& section,const ScriptFields* fields=nullptr);
+bool readActionList(Skill& skill,const string& list,const char* key,bool random=false);
 bool readActions(Skill& skill,const std::set<string>& keys);
 bool readAnimations(Skill& skill,const std::set<string>& keys);
 bool beforeHealthLoss(const string& trigger);

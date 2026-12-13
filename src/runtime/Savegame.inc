@@ -34,6 +34,7 @@ constexpr DWORD unitResearchSaveTag=0x86504653;
 constexpr DWORD recipeFieldsSaveTag=0x89504653;
 constexpr DWORD equipmentSaveTag=0x8A504653;
 constexpr DWORD productionOrderSaveTag=0x8B504653;
+constexpr DWORD controlSaveTag=0x8D504653;
 constexpr DWORD transformAnimationSaveTag=0x8C504653;
 constexpr DWORD registeredVehiclesSaveTag=0x88504653;
 constexpr DWORD productionLicensesSaveTag=0x87504653;
@@ -525,7 +526,7 @@ bool saveState(IStream* stream) {
             w.word(id);w.word(l.parentId);w.str(l.slot);
             w.word(l.offset.X);w.word(l.offset.Y);w.word(l.offset.Z);
             // Old saves contain only the low transport-fire bit.
-            w.word(l.turret);w.word((l.transportFire?1u:0u)|(l.shareExperience?2u:0u));w.word(l.carrierId);w.word(l.orderId);
+            w.word(l.turret);w.word((l.transportFire?1u:0u)|(l.shareExperience?2u:0u)|(l.followMouseAim?4u:0u));w.word(l.carrierId);w.word(l.orderId);
             if(saveMountOrders) {
                 w.word(l.groundOrder.X);w.word(l.groundOrder.Y);
                 w.word(0); // Former movement fire lock.
@@ -712,6 +713,13 @@ bool saveState(IStream* stream) {
         if(w.bytes.size()>64*1024*1024) return false;
         header[0]=transformAnimationSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
     }
+    if(!DirectControl::states.empty()) {
+        w.word(static_cast<DWORD>(DirectControl::states.size()));
+        for(auto& [house,c]:DirectControl::states) {w.word(house);w.word(c.input.unit);}
+        w.word(header[0]);w.word(header[1]);
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=controlSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -725,11 +733,28 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>transformAnimationSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>controlSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
     if(FAILED(stream->Read(data.data(),header[1],&got)) || got!=header[1]) return fail("truncated payload");
+    decltype(DirectControl::states) controls;
+    if(header[0]==controlSaveTag) {
+        if(data.size()<12) return fail("missing direct control footer");
+        Reader footer{data,data.size()-8};
+        header[0]=footer.word();header[1]=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag ||
+           header[0]>transformAnimationSaveTag || header[1]>data.size()-12) return fail("invalid direct control footer");
+        Reader reader{data,header[1]};
+        auto count=reader.word();
+        if(count>DWORD(HouseClass::Array.Count) || header[1]+12+count*8!=data.size()) return fail("invalid direct control size");
+        while(count--) {
+            auto house=reader.word(),id=reader.word();
+            if(house>=DWORD(HouseClass::Array.Count) || !id || controls.contains(house)) return fail("invalid direct control owner");
+            controls[house].input={id,0,DirectControl::Active};
+        }
+        data.resize(header[1]);
+    }
     const bool restoreTransformAnimations=header[0]==transformAnimationSaveTag;
     if(restoreTransformAnimations) {
         if(data.size()<8) return fail("missing transform animation footer");
@@ -1485,7 +1510,7 @@ bool loadState(IStream* stream) {
         l.parentId=r.word();l.slot=r.str();
         l.offset={static_cast<int>(r.word()),static_cast<int>(r.word()),static_cast<int>(r.word())};
         auto turret=r.word(),fire=r.word();
-        l.turret=turret!=0;l.transportFire=(fire&1)!=0;l.shareExperience=(fire&2)!=0;l.carrierId=r.word();l.orderId=r.word();
+        l.turret=turret!=0;l.transportFire=(fire&1)!=0;l.shareExperience=(fire&2)!=0;l.followMouseAim=(fire&4)!=0;l.carrierId=r.word();l.orderId=r.word();
         if(header[0]>=mountOrdersSaveTag) {
             const int x=r.word(),y=r.word();
             const auto moving=r.word(),interrupted=r.word();
@@ -1497,7 +1522,7 @@ bool loadState(IStream* stream) {
         for(DWORD k=r.word();r.ok && k--;) l.excluded.push_back(r.str());
         if(!l.parentId || (!l.slot.empty() && !usedMountSlots.emplace(l.parentId,l.slot).second) ||
            std::max({l.offset.X,l.offset.Y,l.offset.Z})>16384 || std::min({l.offset.X,l.offset.Y,l.offset.Z})< -16384) r.ok=false;
-        if(!id || id==l.parentId || turret>1 || fire>3 || !mounts.emplace(id,std::move(l)).second) r.ok=false;
+        if(!id || id==l.parentId || turret>1 || fire>7 || !mounts.emplace(id,std::move(l)).second) r.ok=false;
     }
     for(const auto& [id,l]:mounts) if(mounts.contains(l.parentId)) r.ok=false;
     decltype(splitTargets) restoredSplits;
@@ -1735,7 +1760,7 @@ bool loadState(IStream* stream) {
     linkedGrants.swap(restoredLinks);
     nextSignalChain=restoredNextSignalChain;
     sequenceState.commit();
-    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();}
+    if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();Training::read();}
     LuaAnim::entries.swap(restoredLuaAnimations);
     if(r.ok && r.pos==data.size()) {hitSequences.swap(restoredHitSequences);observedHits.swap(restoredObservedHits);Research::seenOffers.swap(seen);}
     if(r.ok && r.pos==data.size()) {
@@ -1759,6 +1784,7 @@ bool loadState(IStream* stream) {
     if(r.ok && r.pos==data.size()) {triggerTotals.swap(restoredTotals);mindImmuneUnits.swap(restoredMindImmunes);volleyWeapons.swap(restoredVolleys);passiveStacks.swap(restoredStacks);}
     if(r.ok && r.pos==data.size()) { spawnGrants.swap(restoredSpawns);VisualScale::explosions.swap(explosions);Research::clearOfferCache();gainSeen.swap(acquired);UnitHealth::pools.swap(healthPools);Research::globalIncome.initialized=incomeInitialized!=0;Research::globalIncome.lastFrame=incomeLast; Research::refreshedSlots.swap(refreshes); immuneUnits.swap(immunes);fireRateBase.swap(fireRates);rangeBase.swap(weaponRanges);projectileBase.swap(launchSizes);VisualScale::projectiles.swap(shotSizes);warheadGrants.swap(grants); rebindGrants=!warheadGrants.empty(); mirageUnits.swap(mirages); VisualScale::base.swap(sizes); Research::buildingRewards.swap(rewards); attachedAnims.swap(attachments); activeAnimStates.swap(animStates); Research::unlockOrder.swap(order); nearbySamples.swap(samples); periodic.swap(clocks); previousState.swap(statesBefore);reportedDeaths.swap(deaths);removedPassives.swap(removed);passiveBullets.swap(bullets);stateTimers.swap(timers); applied.swap(states); Research::points.swap(points); Research::producers.swap(producers); Research::savedOffers.swap(offers); counts.swap(restored); pending.swap(events); Research::unlocked.swap(upgrades); }
     if(r.ok && r.pos==data.size()) {
+        DirectControl::states.swap(controls);DirectControl::facing.clear();
         delayedResults.swap(delays);
         transformingBodies.clear();
         landingSites.clear();

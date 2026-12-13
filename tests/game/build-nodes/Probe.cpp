@@ -1,6 +1,7 @@
 #include "../../../src/Starfall.cpp"
 #include <DisplayClass.h>
 #include <FactoryClass.h>
+#include "../../../src/MountedAsset.h"
 
 namespace {
 void check(bool ok,const char* name) {
@@ -82,6 +83,23 @@ DEFINE_HOOK(0x55B4EB,ActSp_TestBuildNodes,5) {
         PlacementExclusion::configure(type,"4","GAPOWR,NAPOWR","Self","piff.shp");
         auto custom=sample();
         check(!custom.empty() && custom!=colors,"native SHP replaces stripes");
+        // Override the default by filename alone, as a mod would at startup.
+        PlacementExclusion::clear();
+        auto tile=Resources::builtinBytes(403,1024*1024);
+        check(Resources::validPackedGlyph(tile),"default tile present in Starfall.mix");
+        auto header=reinterpret_cast<const SHPFile*>(tile.data())->GetFrameHeader(0);
+        size_t row=header.Offset;
+        for(int y=0;y<header.Height;++y) {
+            const auto end=row+tile[row]+256u*tile[row+1];
+            for(size_t i=row+2;i<end;) {
+                if(tile[i]) tile[i++]=50;
+                else i+=2;
+            }
+            row=end;
+        }
+        std::ofstream("sfexcl.shp",std::ios::binary).write(reinterpret_cast<const char*>(tile.data()),tile.size());
+        PlacementExclusion::configure(type,"4","GAPOWR,NAPOWR","Self","");
+        check(sample().size()==1,"same-name loose exclusion tile overrides the pack");
         view.CurrentBuilding=prev;view.CurrentBuildingType=prevType;
         view.CurrentFoundation_CenterCell=center0;view.CurrentFoundation_TopLeftOffset=offset0;
         view.CurrentFoundation_Data=data0;tactical->TacticalPos=pos0;

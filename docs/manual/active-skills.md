@@ -2,6 +2,29 @@
 
 [Manual home](../manual.md) · [Lua guide](lua.md)
 
+## Skill slots and hotkeys
+
+Set `Active.Slot=1` through `6` on a skill to request a position on the bar. The default, `0`, fills free positions. Explicit requests take precedence. The first registered skill wins a tie. Other claimants take the next free position, wrapping to fill gaps before spilling onto another page. Cooldowns and unmet conditions keep their slots. The upper left badge shows the key. The upper right shows the number of selected holders when several share the skill.
+
+Players can edit these defaults in the same `[Starfall]` section of `keyboardmd.ini` as [direct control](actsp.md#direct-control).
+
+```ini
+[Starfall]
+ActiveSkill.Slot1=Q
+ActiveSkill.Slot2=E
+ActiveSkill.Slot3=R
+ActiveSkill.Slot4=T
+ActiveSkill.Slot5=G
+ActiveSkill.Slot6=V
+ActiveSkill.NextPage=Tab
+ActiveSkill.QuickCast=no
+ActiveSkill.Priority=yes
+```
+
+Use a letter, a digit, F1–F12, Tab, Up, Down, Left, Right, Space, Shift, Ctrl or Alt. Use `None` to unbind a key. Keys apply to the visible page. Empty slots and single-page navigation leave native shortcuts available. With `Priority=no`, skill shortcuts work only during direct control. Direct control bindings take precedence while controlling a unit. Chat and the research panel suspend skill shortcuts.
+
+Untargeted skills cast immediately. For a targeted skill, left-click to confirm or cancel with right-click, Esc or the same key. With `QuickCast=yes`, a hotkey casts at the pointer immediately if the target is valid. Clicking a skill button still uses normal targeting. Both modes use the same range, target and `Active.CastMode` checks.
+
 ## Active skills
 
 Active skills share `[Starfall.PassiveTypes]` registration and passive ownership sources. Set `Trigger=Active` and use `Action` for one [instant result](passives.md), or `Actions` for an ordered list of result sections. A list can mix ordinary results with `RunScript`. Cooldown starts if any result succeeds. For example, a single `Heal` cast on a full-health unit leaves the skill ready.

@@ -8,7 +8,7 @@ p kbd{color:var(--ink);border-color:#b8c1bc;padding:1px 5px}
 .table-wrap tbody tr{padding:10px 12px}.table-wrap tbody th,.table-wrap tbody td{padding:0}.table-wrap tbody td{margin-top:5px}.table-wrap tbody th{font-size:14px}
 .table-wrap tr:has(td:nth-child(3)) td:before{content:attr(data-label) "　";font-size:12px;font-weight:650;color:var(--dim)}
 }
-@media print{html,body{background:white;color:black;font-size:10pt}.top,.sidebar,.pager,.copy,.skip,.results,.cards,.crumb,.interactive{display:none!important}.frame,main{display:block;max-width:none;padding:0}.js article,article{display:block!important;margin:0 0 20pt}article+article{break-before:page}h1,h2,h3,figcaption{break-after:avoid}figure,.table-wrap{overflow:visible}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}.table-wrap table{min-width:0}table,th,td{font-size:9pt}tr,figure{break-inside:avoid}a{color:inherit}figure,figcaption{background:white;color:black;border:1px solid #bbb}.key,.section-name,.comment,figcaption b{color:black}body .hit{outline:none}thead{display:table-header-group}}.nav-home{margin-bottom:15px}.nav-group>summary,.nav-subgroup>summary{cursor:pointer;list-style:none;user-select:none;border-radius:4px}.nav-group>summary::-webkit-details-marker,.nav-subgroup>summary::-webkit-details-marker{display:none}.nav-group>summary::before,.nav-subgroup>summary::before{content:"▸";display:inline-block;width:15px;color:#879493}.nav-group[open]>summary::before,.nav-subgroup[open]>summary::before{content:"▾"}.nav-group>summary:hover,.nav-subgroup>summary:hover{background:#f0f0e9}.nav-group>summary{padding:4px 8px;font-size:13px}.nav-subgroup>summary{padding:3px 8px 3px 17px;font-size:12px;color:#647477;font-weight:650}.sidebar a{padding-left:24px}.nav-subgroup a{padding-left:36px}.nav-home a{padding-left:9px}article ul{padding-left:1.5em}article li{margin:3px 0}article h4{font-size:16px;margin:24px 0 10px}.sidebar .nav-group+.nav-group{margin-top:8px}.sidebar .nav-group>summary{display:flex;align-items:center;gap:5px;margin:0;padding:7px 10px;border:1px solid #e1e5df;background:#f3f5f0;color:#394d4d;font-size:13px;font-weight:700;line-height:1.5;transition:background-color .15s,border-color .15s}.sidebar .nav-group>summary::before{width:13px;flex:none;color:#82918c}.sidebar .nav-group>summary:hover{background:#e9eee8;border-color:#cbd7d0}.sidebar .nav-group[open]>summary{background:#f5eae4;border-color:#e9d5c8;color:#8d432d}.sidebar .nav-group[open]>summary::before{color:#b45b3d}.sidebar summary:focus-visible{outline:3px solid #cc754e;outline-offset:2px}.nav-subgroup:first-of-type{margin-top:5px}.sidebar .nav-group>summary{font-size:15px}.sidebar .nav-subgroup>summary{font-size:14px}.sidebar .nav-group>a,.sidebar .nav-subgroup>a{font-size:13px}.manual-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:12px;margin:0 0 20px}.manual-images img{display:block;width:100%;height:auto;border-radius:4px}.home-footer img{display:block;width:80px;height:80px;object-fit:cover;border-radius:50%}.home-footer a:focus-visible{outline:3px solid #cc754e;outline-offset:3px}.manual-demo:only-child{justify-self:start;min-width:0;max-width:100%}.manual-demo:only-child img{width:auto;max-width:100%}.example-launch{margin-top:8px;padding:4px 0;border:0;background:none;color:var(--hot);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.example-links{display:flex;flex-wrap:wrap;column-gap:18px}.example-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:calc(100% - 32px);padding:clamp(14px,3vw,24px);border:1px solid #d7d9d0;border-radius:8px;background:var(--paper);color:var(--ink)}.example-dialog::backdrop{background:#14222699}.example-header{display:flex;align-items:start;justify-content:space-between;gap:12px;margin-bottom:14px}.example-header h2{margin:0;font-size:clamp(18px,4vw,22px);line-height:1.35}.example-header button{border:1px solid #c3c8bf;border-radius:4px;padding:3px 10px;background:none;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}.example-dialog figure{margin:0}@media print{.example-launch,.example-dialog{display:none!important}}</style></head><body><a class="skip" href="#main">跳至正文</a><header class="top"><div class="bar"><a class="brand" href="#start"><img class="emblem" src="../../assets/brand/starfall-lab-comet-fragments.png" alt=""><span>StarfallLab 流火实验室</span></a><span class="version">v0.47</span><button class="menu" type="button">目录</button><div class="tools"><label class="searchbox"><span class="lens" aria-hidden="true"></span><input id="search" type="search" placeholder="搜索参数或章节" aria-label="搜索手册"><kbd>/</kbd></label><button id="print" type="button">打印</button></div></div></header><div class="frame"><nav class="sidebar" aria-label="手册目录"><div class="nav-home"><a href="#start">手册首页</a></div><details class="nav-group"><summary class="group">基础配置</summary><a href="#page-basics-conventions">通用类型、单位与数值约定</a></details><details class="nav-group"><summary class="group">被动能力</summary><a href="#page-passives-overview">被动能力简介</a><details class="nav-subgroup"><summary class="subgroup">注册与来源</summary><a href="#page-passives-foundation-registration">注册、定义与授予</a><a href="#page-passives-foundation-warhead-grants">弹头授予被动</a><a href="#page-passives-foundation-sources">被动来源</a><a href="#page-passives-foundation-stacks">被动层数</a></details><details class="nav-subgroup"><summary class="subgroup">触发、条件与目标</summary><a href="#page-passives-events-triggers">触发时机</a><a href="#page-passives-events-event-filters">事件条件</a><a href="#page-passives-events-holder-state">持有者状态条件</a><a href="#page-passives-events-continuous-state">持续状态专用条件</a></details><details class="nav-subgroup"><summary class="subgroup">一次性结果</summary><a href="#page-passives-actions-index">结果概述</a><a href="#page-passives-actions-catalog">一次性结果参数</a><a href="#page-passives-events-targets">结果目标</a><a href="#page-passives-actions-multiple">多结果</a><a href="#page-passives-actions-random">随机结果</a><a href="#page-passives-actions-force-move">强制位移</a><a href="#page-passives-actions-teleport">超时空传送</a><a href="#page-passives-actions-jump">载具跳跃</a><a href="#page-passives-actions-ejection">弹射乘客与单位</a><a href="#page-passives-actions-register-vehicle">临时注册单位与建筑</a><a href="#page-passives-actions-attachments">挂载子单位</a><a href="#page-passives-events-signals">自定义信号</a></details><details class="nav-subgroup"><summary class="subgroup">持续性结果</summary><a href="#page-passives-continuous-index">持续效果概述</a><a href="#page-passives-continuous-stats">属性倍率</a><a href="#page-passives-continuous-limits">被动属性上下限</a><a href="#page-passives-continuous-weapons-abilities">武器与特殊能力</a><a href="#page-passives-continuous-projectile-shield">抛射体护盾</a><a href="#page-passives-continuous-aura-links">关联被动与光环</a><a href="#page-passives-continuous-visuals">被动动画与染色</a></details><details class="nav-subgroup"><summary class="subgroup">数值公式</summary><a href="#page-passives-formulas-index">公式语法与规则</a><a href="#page-passives-formulas-variables">常用变量</a></details></details><details class="nav-group"><summary class="group">主动技能</summary><a href="#page-active-overview">主动技能简介</a><details class="nav-subgroup"><summary class="subgroup">基础配置</summary><a href="#page-active-registration">主动技能注册与授予</a><a href="#page-active-targeting">目标选择与释放方式</a><a href="#page-active-cooldown">主动技能冷却</a></details><details class="nav-subgroup"><summary class="subgroup">界面与效果</summary><a href="#page-active-icons">主动技能名称与图标</a><a href="#page-active-indicators">主动技能目标指示器</a><a href="#page-active-results">主动技能结果</a></details></details><details class="nav-group"><summary class="group">科研三选一</summary><a href="#page-research-overview">科研三选一简介</a><details class="nav-subgroup"><summary class="subgroup">项目与结果</summary><a href="#page-research-projects">科研项目</a><a href="#page-research-effects">科研结果</a></details><details class="nav-subgroup"><summary class="subgroup">抽取与奖励</summary><a href="#page-research-selection">科研抽取与全局设置</a><a href="#page-research-free-choices">免费与随机科研奖励</a></details><details class="nav-subgroup"><summary class="subgroup">进度与组合</summary><a href="#page-research-counters">科研计数器</a><a href="#page-research-stages">科研阶段</a><a href="#page-research-bonds">科研羁绊</a></details><details class="nav-subgroup"><summary class="subgroup">建筑科研</summary><a href="#page-research-building-points">建筑定时产出科研点</a><a href="#page-research-building-free">建筑免费科研</a></details><details class="nav-subgroup"><summary class="subgroup">界面与资源</summary><a href="#page-research-interface">科研界面与提示</a></details></details><details class="nav-group"><summary class="group">Lua 脚本</summary><a href="#page-lua-overview">Lua 脚本简介</a><details class="nav-subgroup"><summary class="subgroup">脚本入口</summary><a href="#page-lua-entries">Lua 脚本入口</a><a href="#page-lua-weapon">武器开火脚本</a><a href="#page-lua-warhead">弹头引爆脚本</a></details><details class="nav-subgroup"><summary class="subgroup">上下文与查询</summary><a href="#page-lua-context">Lua 上下文与事件数据</a><a href="#page-lua-units">单位句柄与属性</a><a href="#page-lua-queries">玩家与附近单位查询</a></details><details class="nav-subgroup"><summary class="subgroup">指令与结果</summary><a href="#page-lua-orders">Lua 单位指令</a><a href="#page-lua-actions">Lua 结果调用</a><a href="#page-lua-type-recipes">Lua 规则查询与注册</a></details><details class="nav-subgroup"><summary class="subgroup">状态与表现</summary><a href="#page-lua-timers">状态、定时任务与同步随机</a><a href="#page-lua-animations">Lua 可移动动画</a><a href="#page-lua-projectiles">Lua 抛射体运动</a></details><a href="#page-lua-limits">Lua 运行环境与限制</a></details><details class="nav-group"><summary class="group">地图与小队</summary><details class="nav-subgroup"><summary class="subgroup">地图触发与小队脚本</summary><a href="#page-map-trigger-actions">地图触发动作</a><a href="#page-map-reinforcement-pods">空降舱援军</a><a href="#page-map-team-actions">小队脚本动作</a></details><details class="nav-subgroup"><summary class="subgroup">预设与单位绑定</summary><a href="#page-map-grant-presets">被动授予预设</a><a href="#page-map-lua-presets">地图 Lua 预设</a><a href="#page-map-unit-bindings">地图单位被动绑定</a></details></details><details class="nav-group"><summary class="group">特殊行为</summary><details class="nav-subgroup"><summary class="subgroup">单位与建筑</summary><a href="#page-actsp-rally-point">集结点范围</a><a href="#page-actsp-drones">子机与地面守卫</a><a href="#page-actsp-garrison">高级驻军</a><a href="#page-actsp-nested-open-topped">嵌套载具开火</a><a href="#page-actsp-platform">建筑高台</a><a href="#page-actsp-placement-exclusion">建筑排斥范围</a><a href="#page-actsp-build-nodes">移动建造节点</a><a href="#page-actsp-placement-rotations">建筑放置方向与科技归属</a><a href="#page-actsp-walls">实体围墙</a><a href="#page-actsp-orders">持续单位指令</a><a href="#page-actsp-turret-arc">炮塔朝向与射界</a><a href="#page-actsp-fixed-wing">跳跃喷气载具的固定翼飞行</a></details><details class="nav-subgroup"><summary class="subgroup">武器与抛射体</summary><a href="#page-actsp-projectile-blocker">建筑拦截抛射体</a><a href="#page-actsp-projectile-script">Lua 抛射体路径</a><a href="#page-actsp-piercing">穿透抛射体</a><a href="#page-actsp-air-shrapnel">对空碎片武器</a><a href="#page-actsp-decoys">热诱弹</a><a href="#page-actsp-fire-origin">相对目标的武器发射位置</a><a href="#page-actsp-rocker-pitch">开火抬头</a></details></details><details class="nav-group"><summary class="group">视觉效果</summary><details class="nav-subgroup"><summary class="subgroup">武器与单位表现</summary><a href="#page-artsp-turret-models">载具炮塔模型</a><a href="#page-artsp-tracers">武器曳光</a><a href="#page-artsp-beams">持续光束</a><a href="#page-artsp-labels">单位头顶注释</a><a href="#page-artsp-cloak">隐形淡影</a></details></details><details class="nav-group"><summary class="group">物流</summary><a href="#page-logistics-overview">物流玩法</a><details class="nav-subgroup"><summary class="subgroup">物品与站点</summary><a href="#page-logistics-items">物流物品</a><a href="#page-logistics-stations">建筑库存与需求</a></details><details class="nav-subgroup"><summary class="subgroup">运输与采集</summary><a href="#page-logistics-vehicles">物流货车</a><a href="#page-logistics-workers">搬运步兵</a><a href="#page-logistics-terrain">地形货源</a></details></details><details class="nav-group"><summary class="group">杂项</summary><details class="nav-subgroup"><summary class="subgroup">独立规则</summary><a href="#page-misc-audio-audience">音效与 EVA 听众</a><a href="#page-misc-pickups">自定义拾取物</a><a href="#page-misc-superweapons">自定义超武</a></details></details><details class="nav-group"><summary class="group">额外说明</summary><a href="#page-resources-test-panel">测试面板</a><a href="#page-resources-reference">素材引用</a><a href="#page-resources-log">Starfall.log 日志</a></details></nav><main id="main" tabindex="-1"><section class="results" hidden><div class="crumb">规则词典 / 搜索</div><h2>搜索结果</h2><p role="status"></p><div class="list"></div></section><article id="start" data-title="手册首页"><div class="crumb">规则词典 <span>/</span> 首页</div><h1>StarfallLab 流火实验室</h1><p>面向模组制作者的规则和接口参考。选择功能入口查看简介与参数，完整目录位于页面左侧。</p><p>推荐与流火一同使用 <strong>Ares 3.0p1</strong> 和 <strong>Phobos Build 48</strong>。安装与兼容性说明见<a href="../../README.md">项目 README</a>。</p><h3>主要功能</h3><div class="cards"><a class="card" href="#page-passives-overview"><strong>被动能力<i aria-hidden="true">→</i></strong><span>为单位配置事件触发或持续生效的能力，组合条件、结果、层数和公式。</span></a><a class="card" href="#page-active-overview"><strong>主动技能<i aria-hidden="true">→</i></strong><span>配置由玩家操作释放的技能，设置目标、冷却、图标和指示器。</span></a><a class="card" href="#page-research-overview"><strong>科研三选一<i aria-hidden="true">→</i></strong><span>创建可供玩家选择的科研项目，配置稀有度、获取条件和升级奖励。</span></a><a class="card" href="#page-lua-overview"><strong>Lua 脚本<i aria-hidden="true">→</i></strong><span>通过脚本查询游戏状态、执行结果、安排定时任务并扩展自定义行为。</span></a></div><div class="home-footer"><h4 id="start--支持流火开发">支持流火开发</h4><p><a href="https://afdian.com/a/windwill"><img width="80" src="../../assets/brand/afdian-avatar.png" alt="斩断云天的爱发电主页"></a></p><p>如果流火帮你做出了好玩的红警模组，欢迎<a href="https://afdian.com/a/windwill">在爱发电请我喝杯奶茶</a>，谢谢你的支持！</p></div></article><article id="page-basics-conventions" data-title="通用类型、单位与数值约定"><div class="crumb">基础配置</div><h2>通用类型、单位与数值约定</h2><p>本节说明配置中常见的数据类型、计量单位和术语，便于理解各参数的填写要求。</p><h3 id="page-basics-conventions--ini-参数的配置位置">INI 参数的配置位置</h3><p>词典中的 INI 参数表<strong>默认写在游戏加载的 <code>rulesmd.ini</code> 规则中</strong>。需要写在 <code>artmd.ini</code>、地图文件或其他位置的参数，会在对应参数表附近特别标注。部分流火配置也支持写入 <code>Starfall.ini</code>；是否支持及读取优先级以对应功能的说明为准。</p><h3 id="page-basics-conventions--通用类型与单位">通用类型与单位</h3><ul><li><strong>ID</strong>：被动、科研、结果等对象使用的标识符。引用时填写 ID，而不是显示名称；合并配置时应使用不冲突的 ID。</li><li><strong>布尔值</strong>：除字段另有说明外，使用 <code>yes</code> 或 <code>no</code>。不能假定所有字段都接受 <code>true</code> 或 <code>1</code>。</li><li><strong>列表</strong>：通常用英文逗号分隔。是否保留重复项取决于具体字段，例如被动的 <code>Actions</code> 保留重复执行步骤。</li><li><strong>百分比与倍率</strong>：按字段要求填写。例如 <code>+25%</code> 表示增加 25%，<code>1.25</code> 表示 1.25 倍；两种格式不能随意互换。</li><li><strong>格</strong>：地图坐标单位，不是屏幕像素。整数坐标还须位于可游玩地图内。</li><li><strong>帧与游戏秒</strong>：帧指模拟帧；按游戏秒配置的流火设置以 15 帧为一游戏秒，实际经过时间受游戏速度影响。</li><li><strong>玩家（House）</strong>：游戏中拥有单位或科研的玩家实例，与出生点编号不是同一概念。</li><li><strong>配置注释</strong>：INI 使用分号 <code>;</code> 引出注释，不要依赖字符串中的分号被保留。</li></ul><p>单位类型、武器、弹头和动画等原版对象 ID 必须在当前规则中存在。不同功能的参数、默认值和限制以各自章节为准。</p></article><article id="page-passives-overview" data-title="被动能力简介"><div class="crumb">被动能力</div><h2>被动能力简介</h2><div class="manual-images"><div class="manual-demo"><img src="passives/media/tesla-counterattack.webp" alt="磁暴线圈受伤后发射电流反击" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-passives-overview--example-3" aria-label="查看示例代码 · 磁暴线圈受伤后发射电流反击">查看示例代码</button></div></div><p>被动能力用于给单位或建筑添加自动生效的规则。单位可以自带被动，也可以通过科研、弹头或其他效果获得被动。</p><p><strong>事件型被动在指定时机检查条件，然后执行结果；持续型被动在条件满足期间保持效果，条件失效后撤销。</strong> 被动还可以使用层数、公式和信号组织更复杂的行为。</p><p><strong>这项功能允许创作者只使用ini就可实现便捷地配置特殊能力，而无需繁杂的跳板逻辑。</strong></p><p>查阅参数时，可以先从<a href="#page-passives-foundation-registration">注册、定义与授予</a>了解如何让单位获得被动，再查看<a href="#page-passives-events-triggers">触发时机</a>、<a href="#page-passives-actions-index">一次性结果</a>或<a href="#page-passives-continuous-index">持续性结果</a>。</p></article><article id="page-passives-foundation-registration" data-title="注册、定义与授予"><div class="crumb">被动能力 <span>/</span> 注册与来源</div><h2>注册、定义与授予</h2><p>被动先注册，再授予单位。注册本身不会使单位获得该能力。事件型被动可执行一次性结果；持续型被动使用 <code>Trigger=WhileState</code> 和 <code>Modifier.*</code>。</p><p>示例中的磁能坦克通过 <code>Starfall.Passives</code> 获得被动，每次击杀回复 50 点生命。</p><div class="manual-images"><div class="manual-demo"><img src="passives/media/tesla-tank-kill-heal.webp" alt="磁能坦克击杀后恢复生命" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-passives-foundation-registration--example-9" aria-label="查看示例代码 · 磁能坦克击杀后恢复生命">查看示例代码</button></div></div><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.PassiveTypes]
+@media print{html,body{background:white;color:black;font-size:10pt}.top,.sidebar,.pager,.copy,.skip,.results,.cards,.crumb,.interactive{display:none!important}.frame,main{display:block;max-width:none;padding:0}.js article,article{display:block!important;margin:0 0 20pt}article+article{break-before:page}h1,h2,h3,figcaption{break-after:avoid}figure,.table-wrap{overflow:visible}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}.table-wrap table{min-width:0}table,th,td{font-size:9pt}tr,figure{break-inside:avoid}a{color:inherit}figure,figcaption{background:white;color:black;border:1px solid #bbb}.key,.section-name,.comment,figcaption b{color:black}body .hit{outline:none}thead{display:table-header-group}}.nav-home{margin-bottom:15px}.nav-group>summary,.nav-subgroup>summary{cursor:pointer;list-style:none;user-select:none;border-radius:4px}.nav-group>summary::-webkit-details-marker,.nav-subgroup>summary::-webkit-details-marker{display:none}.nav-group>summary::before,.nav-subgroup>summary::before{content:"▸";display:inline-block;width:15px;color:#879493}.nav-group[open]>summary::before,.nav-subgroup[open]>summary::before{content:"▾"}.nav-group>summary:hover,.nav-subgroup>summary:hover{background:#f0f0e9}.nav-group>summary{padding:4px 8px;font-size:13px}.nav-subgroup>summary{padding:3px 8px 3px 17px;font-size:12px;color:#647477;font-weight:650}.sidebar a{padding-left:24px}.nav-subgroup a{padding-left:36px}.nav-home a{padding-left:9px}article ul{padding-left:1.5em}article li{margin:3px 0}article h4{font-size:16px;margin:24px 0 10px}.sidebar .nav-group+.nav-group{margin-top:8px}.sidebar .nav-group>summary{display:flex;align-items:center;gap:5px;margin:0;padding:7px 10px;border:1px solid #e1e5df;background:#f3f5f0;color:#394d4d;font-size:13px;font-weight:700;line-height:1.5;transition:background-color .15s,border-color .15s}.sidebar .nav-group>summary::before{width:13px;flex:none;color:#82918c}.sidebar .nav-group>summary:hover{background:#e9eee8;border-color:#cbd7d0}.sidebar .nav-group[open]>summary{background:#f5eae4;border-color:#e9d5c8;color:#8d432d}.sidebar .nav-group[open]>summary::before{color:#b45b3d}.sidebar summary:focus-visible{outline:3px solid #cc754e;outline-offset:2px}.nav-subgroup:first-of-type{margin-top:5px}.sidebar .nav-group>summary{font-size:15px}.sidebar .nav-subgroup>summary{font-size:14px}.sidebar .nav-group>a,.sidebar .nav-subgroup>a{font-size:13px}.manual-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:12px;margin:0 0 20px}.manual-images img{display:block;width:100%;height:auto;border-radius:4px}.home-footer img{display:block;width:80px;height:80px;object-fit:cover;border-radius:50%}.home-footer a:focus-visible{outline:3px solid #cc754e;outline-offset:3px}.manual-demo:only-child{justify-self:start;min-width:0;max-width:100%}.manual-demo:only-child img{width:auto;max-width:100%}.example-launch{margin-top:8px;padding:4px 0;border:0;background:none;color:var(--hot);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.example-links{display:flex;flex-wrap:wrap;column-gap:18px}.example-dialog{width:min(720px,calc(100% - 24px));max-width:none;max-height:calc(100% - 32px);padding:clamp(14px,3vw,24px);border:1px solid #d7d9d0;border-radius:8px;background:var(--paper);color:var(--ink)}.example-dialog::backdrop{background:#14222699}.example-header{display:flex;align-items:start;justify-content:space-between;gap:12px;margin-bottom:14px}.example-header h2{margin:0;font-size:clamp(18px,4vw,22px);line-height:1.35}.example-header button{border:1px solid #c3c8bf;border-radius:4px;padding:3px 10px;background:none;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}.example-dialog figure{margin:0}@media print{.example-launch,.example-dialog{display:none!important}}</style></head><body><a class="skip" href="#main">跳至正文</a><header class="top"><div class="bar"><a class="brand" href="#start"><img class="emblem" src="../../assets/brand/starfall-lab-comet-fragments.png" alt=""><span>StarfallLab 流火实验室</span></a><span class="version">v0.48</span><button class="menu" type="button">目录</button><div class="tools"><label class="searchbox"><span class="lens" aria-hidden="true"></span><input id="search" type="search" placeholder="搜索参数或章节" aria-label="搜索手册"><kbd>/</kbd></label><button id="print" type="button">打印</button></div></div></header><div class="frame"><nav class="sidebar" aria-label="手册目录"><div class="nav-home"><a href="#start">手册首页</a></div><details class="nav-group"><summary class="group">基础配置</summary><a href="#page-basics-conventions">通用类型、单位与数值约定</a></details><details class="nav-group"><summary class="group">被动能力</summary><a href="#page-passives-overview">被动能力简介</a><details class="nav-subgroup"><summary class="subgroup">注册与来源</summary><a href="#page-passives-foundation-registration">注册、定义与授予</a><a href="#page-passives-foundation-warhead-grants">弹头授予被动</a><a href="#page-passives-foundation-sources">被动来源</a><a href="#page-passives-foundation-stacks">被动层数</a></details><details class="nav-subgroup"><summary class="subgroup">触发、条件与目标</summary><a href="#page-passives-events-triggers">触发时机</a><a href="#page-passives-events-event-filters">事件条件</a><a href="#page-passives-events-holder-state">持有者状态条件</a><a href="#page-passives-events-continuous-state">持续状态专用条件</a></details><details class="nav-subgroup"><summary class="subgroup">一次性结果</summary><a href="#page-passives-actions-index">结果概述</a><a href="#page-passives-actions-catalog">一次性结果参数</a><a href="#page-passives-events-targets">结果目标</a><a href="#page-passives-actions-multiple">多结果</a><a href="#page-passives-actions-random">随机结果</a><a href="#page-passives-actions-force-move">强制位移</a><a href="#page-passives-actions-teleport">超时空传送</a><a href="#page-passives-actions-jump">载具跳跃</a><a href="#page-passives-actions-ejection">弹射乘客与单位</a><a href="#page-passives-actions-register-vehicle">临时注册单位与建筑</a><a href="#page-passives-actions-attachments">挂载子单位</a><a href="#page-passives-events-signals">自定义信号</a></details><details class="nav-subgroup"><summary class="subgroup">持续性结果</summary><a href="#page-passives-continuous-index">持续效果概述</a><a href="#page-passives-continuous-stats">属性倍率</a><a href="#page-passives-continuous-limits">被动属性上下限</a><a href="#page-passives-continuous-weapons-abilities">武器与特殊能力</a><a href="#page-passives-continuous-projectile-shield">抛射体护盾</a><a href="#page-passives-continuous-aura-links">关联被动与光环</a><a href="#page-passives-continuous-visuals">被动动画与染色</a></details><details class="nav-subgroup"><summary class="subgroup">数值公式</summary><a href="#page-passives-formulas-index">公式语法与规则</a><a href="#page-passives-formulas-variables">常用变量</a></details></details><details class="nav-group"><summary class="group">主动技能</summary><a href="#page-active-overview">主动技能简介</a><details class="nav-subgroup"><summary class="subgroup">基础配置</summary><a href="#page-active-registration">主动技能注册与授予</a><a href="#page-active-targeting">目标选择与释放方式</a><a href="#page-active-cooldown">主动技能冷却</a></details><details class="nav-subgroup"><summary class="subgroup">界面与效果</summary><a href="#page-active-icons">主动技能名称与图标</a><a href="#page-active-hotkeys">技能槽位与快捷键</a><a href="#page-active-indicators">主动技能目标指示器</a><a href="#page-active-results">主动技能结果</a></details></details><details class="nav-group"><summary class="group">科研三选一</summary><a href="#page-research-overview">科研三选一简介</a><details class="nav-subgroup"><summary class="subgroup">项目与结果</summary><a href="#page-research-projects">科研项目</a><a href="#page-research-effects">科研结果</a></details><details class="nav-subgroup"><summary class="subgroup">抽取与奖励</summary><a href="#page-research-selection">科研抽取与全局设置</a><a href="#page-research-free-choices">免费与随机科研奖励</a></details><details class="nav-subgroup"><summary class="subgroup">进度与组合</summary><a href="#page-research-counters">科研计数器</a><a href="#page-research-stages">科研阶段</a><a href="#page-research-bonds">科研羁绊</a></details><details class="nav-subgroup"><summary class="subgroup">建筑科研</summary><a href="#page-research-building-points">建筑定时产出科研点</a><a href="#page-research-building-free">建筑免费科研</a></details><details class="nav-subgroup"><summary class="subgroup">界面与资源</summary><a href="#page-research-interface">科研界面与提示</a></details></details><details class="nav-group"><summary class="group">Lua 脚本</summary><a href="#page-lua-overview">Lua 脚本简介</a><details class="nav-subgroup"><summary class="subgroup">脚本入口</summary><a href="#page-lua-entries">Lua 脚本入口</a><a href="#page-lua-weapon">武器开火脚本</a><a href="#page-lua-warhead">弹头引爆脚本</a></details><details class="nav-subgroup"><summary class="subgroup">上下文与查询</summary><a href="#page-lua-context">Lua 上下文与事件数据</a><a href="#page-lua-units">单位句柄与属性</a><a href="#page-lua-queries">玩家与附近单位查询</a></details><details class="nav-subgroup"><summary class="subgroup">指令与结果</summary><a href="#page-lua-orders">Lua 单位指令</a><a href="#page-lua-actions">Lua 结果调用</a><a href="#page-lua-type-recipes">Lua 规则查询与注册</a></details><details class="nav-subgroup"><summary class="subgroup">状态与表现</summary><a href="#page-lua-timers">状态、定时任务与同步随机</a><a href="#page-lua-animations">Lua 可移动动画</a><a href="#page-lua-projectiles">Lua 抛射体运动</a></details><a href="#page-lua-limits">Lua 运行环境与限制</a></details><details class="nav-group"><summary class="group">地图与小队</summary><details class="nav-subgroup"><summary class="subgroup">地图触发与小队脚本</summary><a href="#page-map-trigger-actions">地图触发动作</a><a href="#page-map-reinforcement-pods">空降舱援军</a><a href="#page-map-team-actions">小队脚本动作</a></details><details class="nav-subgroup"><summary class="subgroup">预设与单位绑定</summary><a href="#page-map-grant-presets">被动授予预设</a><a href="#page-map-lua-presets">地图 Lua 预设</a><a href="#page-map-unit-bindings">地图单位被动绑定</a></details></details><details class="nav-group"><summary class="group">特殊行为</summary><details class="nav-subgroup"><summary class="subgroup">单位与建筑</summary><a href="#page-actsp-rally-point">集结点范围</a><a href="#page-actsp-drones">子机与地面守卫</a><a href="#page-actsp-garrison">高级驻军</a><a href="#page-actsp-training">高级训练所</a><a href="#page-actsp-nested-open-topped">嵌套载具开火</a><a href="#page-actsp-platform">建筑高台</a><a href="#page-actsp-placement-exclusion">建筑排斥范围</a><a href="#page-actsp-build-nodes">移动建造节点</a><a href="#page-actsp-counts-as">类型归属</a><a href="#page-actsp-placement-rotations">建筑放置方向</a><a href="#page-actsp-walls">实体围墙</a><a href="#page-actsp-orders">持续单位指令</a><a href="#page-actsp-direct-control">单位直接操控</a><a href="#page-actsp-turret-arc">炮塔朝向与射界</a><a href="#page-actsp-fixed-wing">跳跃喷气载具的固定翼飞行</a></details><details class="nav-subgroup"><summary class="subgroup">武器与抛射体</summary><a href="#page-actsp-projectile-blocker">建筑拦截抛射体</a><a href="#page-actsp-projectile-script">Lua 抛射体路径</a><a href="#page-actsp-piercing">穿透抛射体</a><a href="#page-actsp-air-shrapnel">对空碎片武器</a><a href="#page-actsp-decoys">热诱弹</a><a href="#page-actsp-fire-origin">相对目标的武器发射位置</a><a href="#page-actsp-rocker-pitch">开火抬头</a></details></details><details class="nav-group"><summary class="group">视觉效果</summary><details class="nav-subgroup"><summary class="subgroup">武器与单位表现</summary><a href="#page-artsp-turret-models">载具炮塔模型</a><a href="#page-artsp-tracers">武器曳光</a><a href="#page-artsp-beams">持续光束</a><a href="#page-artsp-labels">单位头顶注释</a><a href="#page-artsp-status">单位状态显示</a><a href="#page-artsp-cloak">隐形淡影</a></details></details><details class="nav-group"><summary class="group">物流</summary><a href="#page-logistics-overview">物流玩法</a><details class="nav-subgroup"><summary class="subgroup">物品与站点</summary><a href="#page-logistics-items">物流物品</a><a href="#page-logistics-stations">建筑库存与需求</a></details><details class="nav-subgroup"><summary class="subgroup">运输与采集</summary><a href="#page-logistics-vehicles">物流货车</a><a href="#page-logistics-workers">搬运步兵</a><a href="#page-logistics-terrain">地形货源</a></details></details><details class="nav-group"><summary class="group">杂项</summary><details class="nav-subgroup"><summary class="subgroup">独立规则</summary><a href="#page-misc-audio-audience">音效与 EVA 听众</a><a href="#page-misc-pickups">自定义拾取物</a><a href="#page-misc-superweapons">自定义超武</a></details></details><details class="nav-group"><summary class="group">额外说明</summary><a href="#page-resources-test-panel">测试面板</a><a href="#page-resources-reference">素材引用</a><a href="#page-resources-log">Starfall.log 日志</a></details></nav><main id="main" tabindex="-1"><section class="results" hidden><div class="crumb">规则词典 / 搜索</div><h2>搜索结果</h2><p role="status"></p><div class="list"></div></section><article id="start" data-title="手册首页"><div class="crumb">规则词典 <span>/</span> 首页</div><h1>StarfallLab 流火实验室</h1><p>面向模组制作者的规则和接口参考。选择功能入口查看简介与参数，完整目录位于页面左侧。</p><p>推荐与流火一同使用 <strong>Ares 3.0p1</strong> 和 <strong>Phobos Build 48</strong>。安装与兼容性说明见<a href="../../README.md">项目 README</a>。</p><h3>主要功能</h3><div class="cards"><a class="card" href="#page-passives-overview"><strong>被动能力<i aria-hidden="true">→</i></strong><span>为单位配置事件触发或持续生效的能力，组合条件、结果、层数和公式。</span></a><a class="card" href="#page-active-overview"><strong>主动技能<i aria-hidden="true">→</i></strong><span>配置由玩家操作释放的技能，设置目标、冷却、图标和指示器。</span></a><a class="card" href="#page-research-overview"><strong>科研三选一<i aria-hidden="true">→</i></strong><span>创建可供玩家选择的科研项目，配置稀有度、获取条件和升级奖励。</span></a><a class="card" href="#page-lua-overview"><strong>Lua 脚本<i aria-hidden="true">→</i></strong><span>通过脚本查询游戏状态、执行结果、安排定时任务并扩展自定义行为。</span></a></div><div class="home-footer"><h4 id="start--支持流火开发">支持流火开发</h4><p><a href="https://afdian.com/a/windwill"><img width="80" src="../../assets/brand/afdian-avatar.png" alt="斩断云天的爱发电主页"></a></p><p>如果流火帮你做出了好玩的红警模组，欢迎<a href="https://afdian.com/a/windwill">在爱发电请我喝杯奶茶</a>，谢谢你的支持！</p></div></article><article id="page-basics-conventions" data-title="通用类型、单位与数值约定"><div class="crumb">基础配置</div><h2>通用类型、单位与数值约定</h2><p>本节说明配置中常见的数据类型、计量单位和术语，便于理解各参数的填写要求。</p><h3 id="page-basics-conventions--ini-参数的配置位置">INI 参数的配置位置</h3><p>词典中的 INI 参数表<strong>默认写在游戏加载的 <code>rulesmd.ini</code> 规则中</strong>。需要写在 <code>artmd.ini</code>、地图文件或其他位置的参数，会在对应参数表附近特别标注。部分流火配置也支持写入 <code>Starfall.ini</code>；是否支持及读取优先级以对应功能的说明为准。</p><h3 id="page-basics-conventions--通用类型与单位">通用类型与单位</h3><ul><li><strong>ID</strong>：被动、科研、结果等对象使用的标识符。引用时填写 ID，而不是显示名称；合并配置时应使用不冲突的 ID。</li><li><strong>布尔值</strong>：除字段另有说明外，使用 <code>yes</code> 或 <code>no</code>。不能假定所有字段都接受 <code>true</code> 或 <code>1</code>。</li><li><strong>列表</strong>：通常用英文逗号分隔。是否保留重复项取决于具体字段，例如被动的 <code>Actions</code> 保留重复执行步骤。</li><li><strong>百分比与倍率</strong>：按字段要求填写。例如 <code>+25%</code> 表示增加 25%，<code>1.25</code> 表示 1.25 倍；两种格式不能随意互换。</li><li><strong>格</strong>：地图坐标单位，不是屏幕像素。整数坐标还须位于可游玩地图内。</li><li><strong>帧与游戏秒</strong>：帧指模拟帧；按游戏秒配置的流火设置以 15 帧为一游戏秒，实际经过时间受游戏速度影响。</li><li><strong>玩家（House）</strong>：游戏中拥有单位或科研的玩家实例，与出生点编号不是同一概念。</li><li><strong>配置注释</strong>：INI 使用分号 <code>;</code> 引出注释，不要依赖字符串中的分号被保留。</li></ul><p>单位类型、武器、弹头和动画等原版对象 ID 必须在当前规则中存在。不同功能的参数、默认值和限制以各自章节为准。</p></article><article id="page-passives-overview" data-title="被动能力简介"><div class="crumb">被动能力</div><h2>被动能力简介</h2><div class="manual-images"><div class="manual-demo"><img src="passives/media/tesla-counterattack.webp" alt="磁暴线圈受伤后发射电流反击" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-passives-overview--example-3" aria-label="查看示例代码 · 磁暴线圈受伤后发射电流反击">查看示例代码</button></div></div><p>被动能力用于给单位或建筑添加自动生效的规则。单位可以自带被动，也可以通过科研、弹头或其他效果获得被动。</p><p><strong>事件型被动在指定时机检查条件，然后执行结果；持续型被动在条件满足期间保持效果，条件失效后撤销。</strong> 被动还可以使用层数、公式和信号组织更复杂的行为。</p><p><strong>这项功能允许创作者只使用ini就可实现便捷地配置特殊能力，而无需繁杂的跳板逻辑。</strong></p><p>查阅参数时，可以先从<a href="#page-passives-foundation-registration">注册、定义与授予</a>了解如何让单位获得被动，再查看<a href="#page-passives-events-triggers">触发时机</a>、<a href="#page-passives-actions-index">一次性结果</a>或<a href="#page-passives-continuous-index">持续性结果</a>。</p></article><article id="page-passives-foundation-registration" data-title="注册、定义与授予"><div class="crumb">被动能力 <span>/</span> 注册与来源</div><h2>注册、定义与授予</h2><p>被动先注册，再授予单位。注册本身不会使单位获得该能力。事件型被动可执行一次性结果；持续型被动使用 <code>Trigger=WhileState</code> 和 <code>Modifier.*</code>。</p><p>示例中的磁能坦克通过 <code>Starfall.Passives</code> 获得被动，每次击杀回复 50 点生命。</p><div class="manual-images"><div class="manual-demo"><img src="passives/media/tesla-tank-kill-heal.webp" alt="磁能坦克击杀后恢复生命" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-passives-foundation-registration--example-9" aria-label="查看示例代码 · 磁能坦克击杀后恢复生命">查看示例代码</button></div></div><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.PassiveTypes]
 0=(被动 ID)
 ; Starfall.ini 中可连续写 +=被动ID，也可与数字编号混用。
 
@@ -1008,6 +1008,10 @@ Action.TransportFire=(FollowTransport 或 Disabled)
 ; 启用 OpenTopped.Nested 后，FollowTransport 跟随最外层敞篷载具索敌、开火及接收指令。
 ; 默认值：FollowTransport。
 
+Action.FollowMouseAim=(布尔值)
+; 母体开启鼠标瞄准并处于操控时，子单位跟随同一瞄准点和开火输入。
+; 各自计算射界、射程和装填时间。默认值：no，保持独立索敌。
+
 Action.ShareExperience=(布尔值)
 ; yes 时子单位的击杀经验只计入母体，可升级的子单位同步母体的经验和等级。
 ; Trainable=no 的子单位仍可贡献经验，自身不晋升。解除挂载后各自独立。
@@ -1024,7 +1028,7 @@ AttachNode.节点名.FLH=(前,左,高整数偏移)
 ; 设置命名节点相对母体的偏移。
 
 AttachNode.节点名.Anchor=(Body 或 Turret)
-; 设置命名节点相对本体或炮塔。</code></pre></figure><p>子单位的位置随母体上的挂载点移动，所属方与母体一致，并保留自己的原生类型被动。载具子单位的车身与锚点同向，自身炮塔仍可独立瞄准。<code>Action.Anchor</code> 和 <code>AttachNode.节点名.Anchor</code> 同时控制挂载坐标与车身朝向：Body 跟随母体本体，Turret 跟随母体炮塔；母体无炮塔时使用 Body。</p><p>母体强制攻击地面时，子单位按自身武器射程攻击指定格。母体下达停止指令会打断当前攻击；普通移动指令会打断旧攻击，行进中可以按原生威胁判断重新索敌。子单位不会主动选择零威胁建筑，但可以执行对该建筑的明确攻击指令。母体在开放式运输载具内时，子单位跟随运输载具的指令。母体销毁时子单位移除；子单位销毁后槽位释放。同占地建筑变形保留挂载单位及偏移。</p><p>狂风坦克首次获得被动时，会在车体后部上方挂载一名尤里新兵。新兵的挂载位置随车体移动和转向。</p><div class="manual-images"><div class="manual-demo"><img src="passives/media/lasher-mount-initiate.webp" alt="车体挂载尤里新兵：狂风坦克携带挂载子单位" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-passives-actions-attachments--example-66" aria-label="查看示例代码 · 车体挂载尤里新兵：狂风坦克携带挂载子单位">查看示例代码</button></div></div><h3 id="page-passives-actions-attachments--乘客登车后挂载">乘客登车后挂载</h3><p>战斗要塞需要先能搭载灰熊坦克。第一个登车的灰熊占用 TankBay，保留血量、经验和被动，同时腾出原来的乘客空间。槽位已满时，新登车的灰熊留在车内。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.PassiveTypes]
+; 设置命名节点相对本体或炮塔。</code></pre></figure><p>子单位的位置随母体上的挂载点移动，所属方与母体一致，并保留自己的原生类型被动。载具子单位的车身与锚点同向，自身炮塔仍可独立瞄准。<code>Action.Anchor</code> 和 <code>AttachNode.节点名.Anchor</code> 同时控制挂载坐标与车身朝向：Body 跟随母体本体，Turret 跟随母体炮塔；母体无炮塔时使用 Body。</p><p>挂载中的子单位不阻挡载具和步兵通行，也不能单独成为攻击目标。敌人受到子单位攻击时，按原版条件反击母体。母体在开放式运输载具内时，反击目标为外层载具。解除挂载后，子单位恢复原有的目标判定。</p><p>母体强制攻击地面时，子单位按自身武器射程攻击指定格。母体下达停止指令会打断当前攻击；普通移动指令会打断旧攻击，行进中可以按原生威胁判断重新索敌。子单位不会主动选择零威胁建筑，但可以执行对该建筑的明确攻击指令。母体在开放式运输载具内时，子单位跟随运输载具的指令。母体销毁时子单位移除；子单位销毁后槽位释放。同占地建筑变形保留挂载单位及偏移。</p><p>狂风坦克首次获得被动时，会在车体后部上方挂载一名尤里新兵。新兵的挂载位置随车体移动和转向。</p><div class="manual-images"><div class="manual-demo"><img src="passives/media/lasher-mount-initiate.webp" alt="车体挂载尤里新兵：狂风坦克携带挂载子单位" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-passives-actions-attachments--example-72" aria-label="查看示例代码 · 车体挂载尤里新兵：狂风坦克携带挂载子单位">查看示例代码</button></div></div><h3 id="page-passives-actions-attachments--乘客登车后挂载">乘客登车后挂载</h3><p>战斗要塞需要先能搭载灰熊坦克。第一个登车的灰熊占用 TankBay，保留血量、经验和被动，同时腾出原来的乘客空间。槽位已满时，新登车的灰熊留在车内。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.PassiveTypes]
 0=BoardTank
 
 [BFRT]
@@ -1136,8 +1140,11 @@ Modifier.VisualScale=(小数倍率或公式)
 ; 范围：0.01–2.00。例如 $(2 - Self.Health / Self.MaxHealth)，半血时为 1.5 倍。
 
 Modifier.ProjectileScale=(小数倍率或公式)
-; 发射时的弹体、命中特效及已有 CellSpread 范围倍率。
+; 发射时的弹体体型倍率，同时缩放命中特效、已有 CellSpread 范围和穿透弹的 Piercing.Radius。
 ; 范围：0.50–2.00。例如 $(min(2, 1 + This.Stack * 10%))，每层放大 10%。
+
+; 可在 VXL 抛射体类型上设置 Voxel.FastScale=yes（默认 no）。
+; 显示倍率就近取 10% 一档，沿用原版 32 个水平朝向，复用相同姿态的缩放图；穿透半径和爆炸范围仍用精确倍率。
 
 Modifier.TooltipText=(文本，可包含公式)
 ; 持续状态生效时，在单位悬停名称下显示一行文字。
@@ -1373,7 +1380,7 @@ Tint.Color=(红,绿,蓝)
 
 Tint.Strength=(整数百分比)
 ; 原图向目标颜色混合的程度，范围 0%–100%。
-; 默认值：50%；需要 Tint.Color。</code></pre></figure><p>动画 ID 必须已在游戏中注册。纯视觉被动在满足字段限制时可不写 <code>Trigger</code>；被动消失或单位离场时附着动画会移除或隐藏。多个染色效果以强度最大的为准，铁幕或力场护盾优先显示。</p></article><article id="page-passives-formulas-index" data-title="公式语法与规则"><div class="crumb">被动能力 <span>/</span> 数值公式</div><h2>公式语法与规则</h2><p>公式使用 <code>$(...)</code> 包裹。比较运算结果为 0 或 1；小数和百分比字面量均可使用，例如 <code>1.5%</code> 等于 <code>0.015</code>。</p><p>支持一元 <code>+</code>、<code>-</code>，算术 <code>+</code>、<code>-</code>、<code>*</code>、<code>/</code>，比较 <code>&gt;</code>、<code>&gt;=</code>、<code>&lt;</code>、<code>&lt;=</code>、<code>==</code>、<code>!=</code>，以及 <code>min(a,b)</code>、<code>max(a,b)</code>、<code>clamp(x,low,high)</code>、<code>floor(x)</code>、<code>if(condition,thenValue,elseValue)</code>。不支持 <code>&amp;&amp;</code>、<code>||</code>、Lua 的 <code>and/or</code> 或连续比较。</p></article><article id="page-passives-formulas-variables" data-title="常用变量"><div class="crumb">被动能力 <span>/</span> 数值公式</div><h2>常用变量</h2><p>公式变量用于读取持有者、目标、所属玩家和事件的数值；可用范围取决于触发上下文。</p><div class="table-wrap"><table><thead><tr><th scope="col">变量</th><th scope="col">含义及范围</th></tr></thead><tbody><tr><td><code>Self.Health</code>、<code>Self.MaxHealth</code>、<code>Self.Cost</code></td><td>持有者生命、最大生命和类型基础价格。</td></tr><tr><td><code>Self.Ammo</code>、<code>Self.Passengers</code></td><td>弹药数（无限弹药为 -1）、直接载员数。反应炉按当前收容的单位个数计数，每个载具也算 1。</td></tr><tr><td><code>Self.DestinationDistance</code></td><td>持有者到当前移动命令目的格的水平直线距离，以格为单位，可含小数。无有效移动目的地时无值。</td></tr><tr><td><code>Self.Rank</code></td><td>等级：0 新兵、1 老兵、2 精英；仅持续状态。</td></tr><tr><td><code>Self.GattlingStage</code>、<code>Self.MaxGattlingStage</code></td><td>当前盖特阶段及总阶段数；仅持续状态；未配置盖特阶段时均为 0。</td></tr><tr><td><code>Nearby.Count</code></td><td>当前被动上次扫描到的匹配单位数。用于 <code>WhileState</code> 的属性倍率公式，需配置 <code>Condition.Nearby.Range</code>。同一个被动的条件和倍率共用该次扫描。</td></tr><tr><td><code>Owner.PowerOutput</code>、<code>Owner.PowerDrain</code>、<code>Owner.PowerSurplus</code></td><td>所属玩家的总发电、耗电和剩余电力；仅持续状态。</td></tr><tr><td><code>Target.Health</code>、<code>Target.MaxHealth</code>、<code>Target.Cost</code></td><td>事件对方或当前目标的数值，并非 <code>Action.Target</code> 的数值。</td></tr><tr><td><code>This.Stack</code></td><td>当前被动的有效层数。</td></tr><tr><td><code>Event.Damage</code></td><td>实际损血或待结算损血；仅用于对应伤害事件。</td></tr><tr><td><code>Event.Distance</code></td><td>持有者到事件对方或目标点的水平格数，不计算高度。</td></tr><tr><td><code>Sender.Health</code>、<code>Sender.MaxHealth</code>、<code>Sender.Cost</code></td><td>信号发送者的数值；仅 <code>OnSignal</code>。</td></tr><tr><td><code>Event.SignalValue</code></td><td>信号携带的数值；仅 <code>OnSignal</code>。</td></tr><tr><td><code>Player.变量名</code></td><td>事件所属玩家的当前值；持续状态取单位所属玩家，科研说明和阶段取对应玩家。缺少所属玩家时无值。</td></tr><tr><td><code>Global.变量名</code></td><td>本局所有玩家共享的整数，取公式执行时的当前值。</td></tr><tr><td><code>Research.ProjectID.CounterName</code></td><td>指定科研项目计数器的当前值。</td></tr><tr><td><code>Self.Cargo.&lt;物品ID&gt;</code>、<code>Target.Cargo.&lt;物品ID&gt;</code></td><td>持有者、事件对方或当前瞄准目标的实时货物件数。建筑读取库存，搬运单位读取已装货物。没有该物品为 0，缺少目标时无值。</td></tr></tbody></table></div><p>在 <code>[Starfall.PlayerVariables]</code> 中声明玩家局部变量，每位玩家从相同初值独立计数。<code>[Starfall.GlobalVariables]</code> 声明全局变量。两者均按“变量名=初值”填写，每行一个，可以同名。变量名由英文字母、数字或下划线组成，最长 127 个字符，忽略大小写。地图可覆盖同名变量的初值。每局从初值开始，读档恢复保存值。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.GlobalVariables]
+; 默认值：50%；需要 Tint.Color。</code></pre></figure><p>动画 ID 必须已在游戏中注册。纯视觉被动在满足字段限制时可不写 <code>Trigger</code>；被动消失或单位离场时附着动画会移除或隐藏。多个染色效果以强度最大的为准，铁幕或力场护盾优先显示。</p></article><article id="page-passives-formulas-index" data-title="公式语法与规则"><div class="crumb">被动能力 <span>/</span> 数值公式</div><h2>公式语法与规则</h2><p>公式使用 <code>$(...)</code> 包裹。比较运算结果为 0 或 1；小数和百分比字面量均可使用，例如 <code>1.5%</code> 等于 <code>0.015</code>。</p><p>支持一元 <code>+</code>、<code>-</code>，算术 <code>+</code>、<code>-</code>、<code>*</code>、<code>/</code>，比较 <code>&gt;</code>、<code>&gt;=</code>、<code>&lt;</code>、<code>&lt;=</code>、<code>==</code>、<code>!=</code>，以及 <code>min(a,b)</code>、<code>max(a,b)</code>、<code>clamp(x,low,high)</code>、<code>floor(x)</code>、<code>if(condition,thenValue,elseValue)</code>。不支持 <code>&amp;&amp;</code>、<code>||</code>、Lua 的 <code>and/or</code> 或连续比较。</p></article><article id="page-passives-formulas-variables" data-title="常用变量"><div class="crumb">被动能力 <span>/</span> 数值公式</div><h2>常用变量</h2><p>公式变量用于读取持有者、目标、所属玩家和事件的数值；可用范围取决于触发上下文。</p><div class="table-wrap"><table><thead><tr><th scope="col">变量</th><th scope="col">含义及范围</th></tr></thead><tbody><tr><td><code>Self.Health</code>、<code>Self.MaxHealth</code>、<code>Self.Cost</code></td><td>持有者生命、最大生命和类型基础价格。</td></tr><tr><td><code>Self.Ammo</code>、<code>Self.Passengers</code></td><td>弹药数（无限弹药为 -1）、直接载员数。反应炉按当前收容的单位个数计数，每个载具也算 1。</td></tr><tr><td><code>Self.DestinationDistance</code></td><td>持有者到当前移动命令目的格的水平直线距离，以格为单位，可含小数。无有效移动目的地时无值。</td></tr><tr><td><code>Self.Rank</code></td><td>等级：0 新兵、1 老兵、2 精英；仅持续状态。</td></tr><tr><td><code>Self.GattlingStage</code>、<code>Self.MaxGattlingStage</code></td><td>当前盖特阶段及总阶段数；仅持续状态；未配置盖特阶段时均为 0。</td></tr><tr><td><code>Nearby.Count</code></td><td>当前被动上次扫描到的匹配单位数。用于 <code>WhileState</code> 的属性倍率公式，需配置 <code>Condition.Nearby.Range</code>。同一个被动的条件和倍率共用该次扫描。</td></tr><tr><td><code>Owner.PowerOutput</code>、<code>Owner.PowerDrain</code>、<code>Owner.PowerSurplus</code></td><td>所属玩家的总发电、耗电和剩余电力；仅持续状态。</td></tr><tr><td><code>Target.Health</code>、<code>Target.MaxHealth</code>、<code>Target.Cost</code></td><td>事件对方或当前目标的数值，并非 <code>Action.Target</code> 的数值。</td></tr><tr><td><code>This.Stack</code></td><td>当前被动的有效层数。</td></tr><tr><td><code>This.Count</code>、<code>This.TriggerCount</code></td><td>当前被动本轮条件累计次数、成功触发次数。</td></tr><tr><td><code>This.Cooldown</code>、<code>This.RemainingCooldown</code></td><td>当前被动的冷却总帧数、剩余冷却帧数。</td></tr><tr><td><code>This.Duration</code>、<code>This.RemainingDuration</code></td><td>临时授予的总帧数、剩余帧数。永久持有时为 -1。</td></tr><tr><td><code>Self.Passive.ID.Stack</code>、<code>Self.Passive.ID.Count</code></td><td>将 ID 替换为被动名，读取持有者指定被动的有效层数、本轮条件累计次数。未持有时为 0。</td></tr><tr><td><code>Event.Damage</code></td><td>实际损血或待结算损血；仅用于对应伤害事件。</td></tr><tr><td><code>Event.Distance</code></td><td>持有者到事件对方或目标点的水平格数，不计算高度。</td></tr><tr><td><code>Sender.Health</code>、<code>Sender.MaxHealth</code>、<code>Sender.Cost</code></td><td>信号发送者的数值；仅 <code>OnSignal</code>。</td></tr><tr><td><code>Event.SignalValue</code></td><td>信号携带的数值；仅 <code>OnSignal</code>。</td></tr><tr><td><code>Player.变量名</code></td><td>事件所属玩家的当前值；持续状态取单位所属玩家，科研说明和阶段取对应玩家。缺少所属玩家时无值。</td></tr><tr><td><code>Global.变量名</code></td><td>本局所有玩家共享的整数，取公式执行时的当前值。</td></tr><tr><td><code>Research.ProjectID.CounterName</code></td><td>指定科研项目计数器的当前值。</td></tr><tr><td><code>Self.Cargo.&lt;物品ID&gt;</code>、<code>Target.Cargo.&lt;物品ID&gt;</code></td><td>持有者、事件对方或当前瞄准目标的实时货物件数。建筑读取库存，搬运单位读取已装货物。没有该物品为 0，缺少目标时无值。</td></tr></tbody></table></div><p>在 <code>[Starfall.PlayerVariables]</code> 中声明玩家局部变量，每位玩家从相同初值独立计数。<code>[Starfall.GlobalVariables]</code> 声明全局变量。两者均按“变量名=初值”填写，每行一个，可以同名。变量名由英文字母、数字或下划线组成，最长 127 个字符，忽略大小写。地图可覆盖同名变量的初值。每局从初值开始，读档恢复保存值。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.GlobalVariables]
 Wave=1
 
 [波次奖励]
@@ -1451,7 +1458,31 @@ Active.Icon=(图片路径)
 ; 技能按钮图标，支持 PNG 或游戏可加载的 PCX。
 ; 默认值：内置备用图标。</code></pre></figure><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[FieldRepair]
 Active.Name=战地维修
-Active.Description=为选定的己方或盟友单位恢复 50 点生命。</code></pre></figure><p>PNG 图标支持透明通道；图片本身的不透明黑色像素不会自动变透明。图标绘制会裁切到按钮开口，重要图案应尽量放在图片中间。</p></article><article id="page-active-indicators" data-title="主动技能目标指示器"><div class="crumb">主动技能 <span>/</span> 界面与效果</div><h2>主动技能目标指示器</h2><p>目标指示器显示技能的施法范围、目标位置和方向。贴图只影响本地显示，不改变有效射程或实际命中范围。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[主动技能 ID]
+Active.Description=为选定的己方或盟友单位恢复 50 点生命。</code></pre></figure><p>PNG 图标支持透明通道；图片本身的不透明黑色像素不会自动变透明。图标绘制会裁切到按钮开口，重要图案应尽量放在图片中间。</p></article><article id="page-active-hotkeys" data-title="技能槽位与快捷键"><div class="crumb">主动技能 <span>/</span> 界面与效果</div><h2>技能槽位与快捷键</h2><p>技能栏每页最多显示 6 个技能。左上角显示当前页的快捷键，多个选中单位持有同一技能时，右上角显示持有者数量。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[主动技能 ID]
+Active.Slot=(整数)
+; 0 自动排列，1–6 优先占用对应槽位。
+; 默认值：0。</code></pre></figure><p>先安排指定槽位的技能，再用自动排列的技能填空。同一槽位由先注册的技能占用，其余技能向后找空位，页尾无空位时从前补空，满页后翻页。冷却中或条件不满足的技能保留位置。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[EmergencyRepair]
+Trigger=Active
+Active.Name=紧急维修
+Active.Slot=1
+Active.Target=None
+Action=Heal
+Action.Amount=50</code></pre></figure><p>玩家在游戏目录的 <code>keyboardmd.ini</code> 中修改以下默认值。与<a href="#page-actsp-direct-control">直接操控</a>共用同一个 <code>[Starfall]</code> 段。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall]
+ActiveSkill.Slot1=Q
+ActiveSkill.Slot2=E
+ActiveSkill.Slot3=R
+ActiveSkill.Slot4=T
+ActiveSkill.Slot5=G
+ActiveSkill.Slot6=V
+ActiveSkill.NextPage=Tab
+
+ActiveSkill.QuickCast=no
+; yes 按键时直接使用鼠标所指的单位、位置、区域或方向。
+; no 按键后左键确认，右键、Esc 或再按同一键取消。无目标技能立即释放。
+
+ActiveSkill.Priority=yes
+; yes 当前页有对应技能时优先响应，空槽位保留原版快捷键。
+; no 仅在直接操控期间启用技能快捷键。</code></pre></figure><p>可用单键 <code>A–Z</code>、<code>0–9</code>、<code>F1–F12</code>、<code>Tab</code>、<code>Up</code>、<code>Down</code>、<code>Left</code>、<code>Right</code>、<code>Space</code>、<code>Shift</code>、<code>Ctrl</code>、<code>Alt</code>。填 <code>None</code> 可取消该键。直接操控期间，冲突的操控键优先。仅多页时占用翻页键。</p><p>快捷键沿用 <code>Active.CastMode</code> 和技能的目标限制。快速施法时，鼠标位于界面上或目标无效时不释放。点击技能按钮仍按普通方式施法。聊天和科研面板打开时暂停技能快捷键。</p></article><article id="page-active-indicators" data-title="主动技能目标指示器"><div class="crumb">主动技能 <span>/</span> 界面与效果</div><h2>主动技能目标指示器</h2><p>目标指示器显示技能的施法范围、目标位置和方向。贴图只影响本地显示，不改变有效射程或实际命中范围。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[主动技能 ID]
 Active.Indicator.Texture=(PNG 文件路径)
 ; 设置地面目标预览贴图；Area 使用范围圈，Unit、Point、Direction 使用目标准星。
 ; 默认值：内置范围圈或准星。
@@ -2148,7 +2179,52 @@ BetterGarrison.RangeBonus=(整数格数)
 
 BetterGarrison.FireRateMultiplier=(小数倍率)
 ; 覆盖该建筑类型的驻军射速倍率。
-; 默认值：继承全局。</code></pre></figure><p>驻军武器遵循 <code>OpenTransportWeapon</code>、<code>FireInTransport</code> 等原有配置。手动攻击的可选目标由当前最早进入的驻军武器决定；各驻军优先攻击可攻击的指定目标，否则按自身武器规则索敌。可手动攻击符合武器条件的中立对象，按住 Ctrl 可对可攻击的空地强制开火。对建筑下达「停止」会同时中断所有驻军的当前攻击。驻军保留装填进度，随后可按正常警戒规则重新索敌。</p></article><article id="page-actsp-nested-open-topped" data-title="嵌套载具开火"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>嵌套载具开火</h2><p>开启后，若每层载具都设置了 <code>OpenTopped=yes</code>，内层乘客也能从最外层载具所在位置自动索敌、开火。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[CombatDamage]
+; 默认值：继承全局。</code></pre></figure><p>驻军武器遵循 <code>OpenTransportWeapon</code>、<code>FireInTransport</code> 等原有配置。手动攻击的可选目标由当前最早进入的驻军武器决定；各驻军优先攻击可攻击的指定目标，否则按自身武器规则索敌。可手动攻击符合武器条件的中立对象，按住 Ctrl 可对可攻击的空地强制开火。对建筑下达「停止」会同时中断所有驻军的当前攻击。驻军保留装填进度，随后可按正常警戒规则重新索敌。</p></article><article id="page-actsp-training" data-title="高级训练所"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>高级训练所</h2><p>选中自己的步兵或地面载具，点击训练建筑即可排队。每座建筑一次容纳一个学员。训练结束后，单位从建筑旁出场并前往该建筑的集结点。选中建筑后可在地面设置集结点。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[建筑类型 ID]
+Training.Enabled=(布尔值)
+; 控制本建筑是否接受训练。
+; 默认值：no。
+
+Training.UnitTypes=(兵种 ID 或类别列表)
+; @Infantry 接受全部符合入场条件的步兵，@Vehicle 接受全部符合入场条件的载具。
+; 类别和具体兵种 ID 可用英文逗号混填，匹配任一项即可。
+; 默认值：空，接受所有符合条件的单位。
+
+Training.Duration=(非负整数帧)
+; 指定训练时间，单位跨入建筑后开始计时。
+; 默认值：90。
+
+Training.BuildingAnim=(建筑动画槽位)
+; 学员入场时播放建筑的原生动画；原版部队回收站的回收动作使用 SpecialAnim。
+; 可选 None、ActiveAnim、ActiveAnimTwo、ActiveAnimThree、ActiveAnimFour、SpecialAnim、SpecialAnimTwo、SpecialAnimThree、SpecialAnimFour、SuperAnim、SuperAnimTwo、SuperAnimThree、SuperAnimFour、IdleAnim、ProductionAnim、PreProductionAnim、TurretAnim、LowPower、SuperLowPower。
+; 默认值：None。
+
+Training.Condition.Formula=$(表达式)
+; Self 为学员，Target 为训练建筑；结果非零时允许训练。
+; Self 或 Target 可读取 Ammo、Cargo.&lt;物品 ID&gt;、RemovablePassiveStack.&lt;被动 ID&gt;。
+; 默认值：空，不额外限制。
+
+Training.Actions=(结果节 ID 列表)
+; 结业时按顺序执行一项或多项通用一次性结果。各结果沿用自身的目标和参数。
+; 必填；多个 ID 用英文逗号分隔。费用由条件公式判断，实际扣除写在结果列表中。</code></pre></figure><p>以下配置要求训练建筑至少有 2 件 Parts，且学员尚未达到精英。结业时从建筑扣除货物，学员晋升一级并恢复 50 点生命。Parts 需已注册，建筑需配置相应库存。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[GAPOWR]
+Training.Enabled=yes
+Training.UnitTypes=@Infantry,MTNK
+Training.Duration=90
+Training.Condition.Formula=$(min(Target.Cargo.Parts &gt;= 2, Self.Rank &lt; 2))
+Training.Actions=TrainPay,TrainVeteran,TrainHeal
+
+[TrainPay]
+Action=ConsumeCargo
+Action.Target=Target
+Action.Item=Parts
+Action.Amount=2
+
+[TrainVeteran]
+Action=Promote
+Action.Levels=1
+
+[TrainHeal]
+Action=Heal
+Action.Amount=50</code></pre></figure><p>轮到学员、抵达入口及出场结算时均检查公式。出场检查失败时跳过整组结果。列表开始执行后沿用被动多结果的失败和延时规则，已执行的结果不回滚。修改待结算伤害、开火前换武器等专用结果仍需对应的触发时机。</p><p>等待或接近入口期间，给单位下达新指令可以取消排队。出口堵塞时，已入场的学员会等待空位。排队顺序和训练进度随存档保存。</p></article><article id="page-actsp-nested-open-topped" data-title="嵌套载具开火"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>嵌套载具开火</h2><p>开启后，若每层载具都设置了 <code>OpenTopped=yes</code>，内层乘客也能从最外层载具所在位置自动索敌、开火。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[CombatDamage]
 OpenTopped.Nested=(布尔值)
 ; 允许多层载具中的乘客开火。
 ; 默认值：no。</code></pre></figure><p>设置了 <code>Action.TransportFire=FollowTransport</code> 的挂载子单位也会从最外层载具索敌、开火，并响应其指令。卸下一层后，控制权随剩余载具层级切换。</p><p>仍需满足原有的载员尺寸、容量和车内开火限制。</p></article><article id="page-actsp-platform" data-title="建筑高台"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>建筑高台</h2><div class="manual-images"><div class="manual-demo"><img src="actsp/media/high-platform.webp" alt="建筑高台提供抬高的台面供单位使用" loading="lazy"><div class="example-links"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-actsp-platform--example-3" aria-label="查看规则配置 · example_rules_2.ini">查看规则配置</button><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-actsp-platform--example-4" aria-label="查看美术配置 · example_art_2.ini">查看美术配置</button></div></div></div><p>建筑高台为高于周围地面的建筑平台，可承载地面单位和普通建筑。新建高台须使用完整的矩形外圈地基，中间留空作为台面。1×1 建筑即使填写 <code>HighPlatform.Enabled=yes</code> 也按普通建筑放置。旧存档中已建成的高台保留原台面。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[高台建筑类型 ID]
@@ -2186,10 +2262,14 @@ Placement.ExclusionHouses=(所属关系列表)
 
 Placement.ExclusionSHP=(SHP 文件名)
 ; 使用贴图第 0 帧逐格显示禁建区。建议 60×30 像素的菱形，使用 unittem.pal 等当前战区单位色盘。
-; 默认值：空。未填写或文件不可用时显示半透明红灰斜纹。</code></pre></figure></article><article id="page-actsp-build-nodes" data-title="移动建造节点"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>移动建造节点</h2><div class="manual-images"><div class="manual-demo"><img src="actsp/media/mobile-build-node.webp" alt="心灵控制车在当前位置提供建筑放置范围" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-actsp-build-nodes--example-3" aria-label="查看示例代码 · 心灵控制车在当前位置提供建筑放置范围">查看示例代码</button></div></div><p>移动建造节点让指定步兵、载具或符合条件的旋翼飞机在当前位置提供建造范围，节点随单位移动。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[步兵、载具或飞机类型 ID]
+; 默认值：sfexcl.shp，半透明绘制。在游戏根目录或已加载的模组 MIX 中放置同名 SHP 即可全局替换。
+; 单独指定其他文件时优先使用该建筑的贴图；找不到时使用默认地格。</code></pre></figure></article><article id="page-actsp-build-nodes" data-title="移动建造节点"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>移动建造节点</h2><div class="manual-images"><div class="manual-demo"><img src="actsp/media/mobile-build-node.webp" alt="心灵控制车在当前位置提供建筑放置范围" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-actsp-build-nodes--example-3" aria-label="查看示例代码 · 心灵控制车在当前位置提供建筑放置范围">查看示例代码</button></div></div><p>移动建造节点让指定步兵、载具或符合条件的旋翼飞机在当前位置提供建造范围，节点随单位移动。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[步兵、载具或飞机类型 ID]
 BuildNode.Enabled=(布尔值)
 ; 允许该单位为所属玩家提供建筑放置范围。
-; 默认值：no。</code></pre></figure><p>建筑仍使用自身的 <code>Adjacent</code> 和原版地基、地形检查。被运输、驻军或处于坠落状态的单位不提供节点；空中 Jumpjet、Hover 单位及旋翼飞机使用其正下方的地图格。</p></article><article id="page-actsp-placement-rotations" data-title="建筑放置方向与科技归属"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>建筑放置方向与科技归属</h2><p>建筑生产就绪后，在地图放置预览中滚动鼠标滚轮切换方向。向上滚动选择列表中的下一个方向，向下滚动选择上一个。每个方向使用对应建筑的占地和美术，侧栏只需生产一次。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[主建筑 ID]
+; 默认值：no。</code></pre></figure><p>建筑仍使用自身的 <code>Adjacent</code> 和原版地基、地形检查。被运输、驻军或处于坠落状态的单位不提供节点；空中 Jumpjet、Hover 单位及旋翼飞机使用其正下方的地图格。</p></article><article id="page-actsp-counts-as" data-title="类型归属"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>类型归属</h2><p>类型归属让单位或建筑变体在受支持的类型判断中也视为指定原型，可用于独立配置的变体。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[单位或建筑 ID]
+TechnoType.CountsAs=(同类别原型 ID)
+; 指定本类型所属的原型，使按原型的类型筛选也能匹配本类型。
+; 默认值：空；原型必须已注册且与本类型属于同一类别。</code></pre></figure><p>类型归属可以形成继承链，但不能循环引用。支持的判断包括科研授予被动、售价修正和类型筛选；建筑变体还可满足原型的建造前提并共享其建造上限。筛选时单独指定变体 ID 仍可只匹配该变体及其后代。</p><p><code>Starfall.ResearchAs</code> 仍可单独设置科研归属。生成、变形和 Lua 查询使用单位的实际类型 ID。通过 <code>Placement.Rotations</code> 配置的建筑方向变体会自动归属于主建筑，详见<a href="#page-actsp-placement-rotations">建筑放置方向</a>。</p></article><article id="page-actsp-placement-rotations" data-title="建筑放置方向"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>建筑放置方向</h2><p>建筑生产就绪后，在地图放置预览中滚动鼠标滚轮切换方向。向上滚动选择列表中的下一个方向，向下滚动选择上一个。每个方向使用对应建筑的占地和美术，侧栏只需生产一次。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[主建筑 ID]
 Placement.Rotations=(一个或三个其他建筑 ID)
 ; 填写已注册、与主建筑同一建造类别的普通建筑。主建筑自身是第一个方向。
 ; 这些变体自动视为主建筑。变体只用于旋转时，可设 TechLevel=-1。
@@ -2201,12 +2281,9 @@ Placement.RotateTurret=(yes/no)
 ; 建筑完工后以所选方向为正前方。变体优先使用自身的炮塔规则，未配置时沿用主建筑。
 ; 旋转变体省略 ROT 时沿用主建筑炮塔的转速。显式填写 ROT=0 时瞬间转向。
 ; 可单独使用。与 Placement.Rotations 合用时，每转一格同时切换一个建筑变体。
-
-[单位或建筑 ID]
-TechnoType.CountsAs=(同类别原型 ID)
-; 按类型筛选时，该类型也满足原型条件。可用于独立变体。</code></pre></figure><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[GAGATE_A]
+</code></pre></figure><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[GAGATE_A]
 Placement.Rotations=GAGATE_B
-BuildLimit=1</code></pre></figure><p>示例中，两种朝向共用一个名额，竖闸门也能满足 <code>Prerequisite=GAGATE_A</code>。科研授予被动、售价修正和按原型 ID 筛选的效果可覆盖变体。只填变体 ID 可单独匹配该变体。原有的 <code>Starfall.ResearchAs</code> 仍可用于单独设置科研归属。生成、变形及 Lua 读取实际类型时使用具体 ID。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[GTGCAN]
+BuildLimit=1</code></pre></figure><p>示例中，两种朝向共用一个名额，竖闸门也能满足 <code>Prerequisite=GAGATE_A</code>。方向变体自动归属于主建筑；独立变体可用 <a href="#page-actsp-counts-as">类型归属</a>配置。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[GTGCAN]
 Placement.RotateTurret=yes
 Turret.DefaultAngle=30
 Turret.Angle=30,60</code></pre></figure><p>示例中，巨炮放置时指向北偏东 30°，允许向左转 30°、向右转 60°。滚轮向上一格后，炮口和整个 90° 扇形同步顺时针旋转。配置 <code>0,0</code> 时预览为一条射线，全周射界保留圆形。</p><p><a href="../../tests/maps/Starfall_GateRotation.map">原版闸门测试地图</a></p></article><article id="page-actsp-walls" data-title="实体围墙"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>实体围墙</h2><div class="manual-images"><div class="manual-demo"><img src="actsp/media/entity-wall.webp" alt="摆放两段实体墙体后自动补齐中间的空格" loading="lazy"><button class="example-launch" type="button" aria-haspopup="dialog" aria-controls="page-actsp-walls--example-3" aria-label="查看示例代码 · 摆放两段实体墙体后自动补齐中间的空格">查看示例代码</button></div></div><p>实体围墙使用真实建筑作为端点和连接段；同所属方、同分组且位于同一高度的端点可沿地图轴连接。放置时，自动补齐的墙段使用原版建造方块 <code>PLACE.SHP</code> 预览。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[建筑类型 ID]
@@ -2292,7 +2369,37 @@ Action=CancelUnitOrder
 
 Action.Order=(指令 ID)
 ; 指定要启动或限制取消的已注册指令。
-; StartUnitOrder 必填；CancelUnitOrder 可省略。</code></pre></figure><p>移动、攻击、停止或部署等手动指令可以接管单位。指令随存档保留，单位死亡或所属方改变时结束。Lua 方法见<a href="#page-lua-orders">Lua 单位指令</a>。</p></article><article id="page-actsp-turret-arc" data-title="炮塔朝向与射界"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>炮塔朝向与射界</h2><p>在带有 <code>Turret=yes</code> 的载具或建筑类型节中设置。载具以当前车头为正前方，建筑默认以地图北方为正前方。启用 <code>Placement.RotateTurret=yes</code> 后，建筑以放置时选择的方向为正前方，射界和空闲朝向随之旋转。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[载具或建筑 ID]
+; StartUnitOrder 必填；CancelUnitOrder 可省略。</code></pre></figure><p>移动、攻击、停止或部署等手动指令可以接管单位。指令随存档保留，单位死亡或所属方改变时结束。Lua 方法见<a href="#page-lua-orders">Lua 单位指令</a>。</p></article><article id="page-actsp-direct-control" data-title="单位直接操控"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>单位直接操控</h2><p>单选可操控的步兵或载具后，默认按 F 切换操控，Esc 退出手动操控。按 WASD 向屏幕四个方向移动，按住两个方向键可斜向移动。支持 Drive、Walk、Mech 移动方式。</p><p>玩家在游戏目录的 <code>keyboardmd.ini</code> 中设置个人键位，保留原有的 <code>[Hotkey]</code>。以下为默认值。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall]
+DirectControl.Toggle=F
+DirectControl.Up=W
+DirectControl.Down=S
+DirectControl.Left=A
+DirectControl.Right=D
+DirectControl.Fire=MouseLeft</code></pre></figure><p>支持单个按键 <code>A–Z</code>、<code>0–9</code>、<code>F1–F12</code>、<code>Tab</code>、<code>Up</code>、<code>Down</code>、<code>Left</code>、<code>Right</code>、<code>Space</code>、<code>Shift</code>、<code>Ctrl</code>、<code>Alt</code>、<code>MouseLeft</code>、<code>MouseRight</code>、<code>MouseMiddle</code>，不区分大小写。允许与原版快捷键重复。流火内部冲突或无效的键位恢复默认值。个人键位不写入存档，修改后重新启动游戏生效。</p><p>以下参数写在 <code>rulesmd.ini</code> 或地图中。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[General]
+DirectControl.CameraFollow=(布尔值)
+; 操控时镜头跟随单位。默认值：yes。
+
+[载具或步兵 ID]
+SelectionLock=(布尔值)
+; 登场时强制单选己方该单位。与 DirectControl 同时开启时自动操控，不能手动退出。
+; 多个单位符合条件时保留当前锁定，失效后重新选取。默认值：no。
+
+SelectionLock.CameraFollow=(布尔值)
+; 锁定时即使未开启操控或关闭了全局跟随，也让镜头跟随。默认值：no。
+
+DirectControl=(布尔值)
+; 允许直接操控。默认值：no。
+
+DirectControl.MouseAim=(布尔值)
+; 指向敌人或地面并按开火键。炮塔对准按下时的目标后开火一次，按住时后续射击跟随鼠标。
+; 单击最多等待转向 90 帧，不等待装填。
+; 范围外不追击。无炮塔单位停下后转身瞄准。默认值：no。
+
+DirectControl.AutoFire=(布尔值)
+; 开启鼠标瞄准时，指向可攻击的敌人即可自动开火。默认值：no。</code></pre></figure><p>单车挑战示例。灰熊坦克登场后自动锁定，按住开火键射击。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[MTNK]
+SelectionLock=yes
+DirectControl=yes
+DirectControl.MouseAim=yes</code></pre></figure></article><article id="page-actsp-turret-arc" data-title="炮塔朝向与射界"><div class="crumb">特殊行为 <span>/</span> 单位与建筑</div><h2>炮塔朝向与射界</h2><p>在带有 <code>Turret=yes</code> 的载具或建筑类型节中设置。载具以当前车头为正前方，建筑默认以地图北方为正前方。启用 <code>Placement.RotateTurret=yes</code> 后，建筑以放置时选择的方向为正前方，射界和空闲朝向随之旋转。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[载具或建筑 ID]
 Turret.DefaultAngle=(整数角度)
 ; 空闲时的朝向，也是射界中心。从正前方顺时针计算。
 ; 默认值：0；范围：0–360，360 与 0 相同。
@@ -2339,7 +2446,7 @@ Piercing.Lifetime=(正整数帧)
 ; 默认值：30；脚本飞行改用 ProjectileScript.Life。
 
 Piercing.Radius=(小数格数)
-; 飞行路径的检测半径。
+; 飞行路径的基础碰撞半径。实际半径 = 基础半径 × 发射时的弹体体型倍率，Lua 控制的穿透弹也适用。
 ; 默认值：0.5；范围：0–512。
 
 Piercing.DamageFalloff=(小数倍率)
@@ -2459,7 +2566,152 @@ ContinuousBeam=(布尔值)
 ; 默认值：no；武器须启用 IsLaser、IsElectricBolt 或 IsRadBeam。</code></pre></figure><p>同时启用多个原版光束标记时，按激光、电弧、辐射光束的顺序选择。失去目标、脱离射程、切换目标或停止后连接结束；再次开火建立新的连接。点地开火使用原有单次视觉效果。</p></article><article id="page-artsp-labels" data-title="单位头顶注释"><div class="crumb">视觉效果 <span>/</span> 武器与单位表现</div><h2>单位头顶注释</h2><p>单位头顶注释为可见的单位或建筑显示一行类型文字，未选中时也可见。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[步兵、载具、飞机或建筑类型 ID]
 TipsLabel=(文本或文本 ID)
 ; 设置生命条上方显示的注释。
-; 默认值：空，不显示；地图可在同名类型节覆盖。</code></pre></figure></article><article id="page-artsp-cloak" data-title="隐形淡影"><div class="crumb">视觉效果 <span>/</span> 武器与单位表现</div><h2>隐形淡影</h2><p>完全隐形的敌方步兵或载具可在当前视野内显示淡影。单位仍沿用原生的选取、索敌和反隐规则。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[AudioVisual]
+; 默认值：空，不显示；地图可在同名类型节覆盖。</code></pre></figure></article><article id="page-artsp-status" data-title="单位状态显示"><div class="crumb">视觉效果 <span>/</span> 武器与单位表现</div><h2>单位状态显示</h2><p>选中步兵、载具或飞行器时，进度条在血条下方，数字角标在左侧。建筑的默认进度条沿屋顶斜排，数字角标位于血条左下端外侧，状态图标从血条左下端上方开始，沿血条向右上方斜排。取消选中后，进度条和数字角标隐藏。状态图标由 <code>BuffIcons.Display</code> 单独控制。可以只写显示字段，不必指定触发时机。显示只读取数值，不会产生或消耗资源。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[被动 ID]
+StatusBar.Value=(数值或公式)
+; 显示进度条的当前值。
+; 使用 StatusBar.* 参数时必填。
+
+StatusBar.Max=(数值或公式)
+; 进度条的最大值；不大于 0 时隐藏，显示比例限制在 0%–100%。
+; 默认值：100。
+
+StatusBar.Frame=(PNG 或 PCX 文件名)
+; 指定进度条底框；按图片原尺寸绘制。
+; 默认值：使用内置样式。
+
+StatusBar.Texture=(PNG 或 PCX 文件名)
+; 指定进度条填充图片；从左向右裁切，不拉伸。
+; 默认值：使用内置样式。
+
+StatusBar.Color=(红,绿,蓝)
+; 未指定填充图时使用的颜色。
+; 默认值：沿用全局设置。
+
+StatusBar.Offset=(X,Y)
+; 相对默认位置的像素偏移，向右、向下为正。
+; 默认值：0,0；每个分量范围：-512–512。
+
+StatusBar.Priority=(整数)
+; 多个进度条中选择优先级最高的一项。
+; 默认值：0。
+
+StatusBar.Audience=(Self、Allies 或 All)
+; 指定进度条可见的玩家；仍受视野和隐形限制。
+; 默认值：沿用全局设置。
+
+StatusNumber.Value=(数值或公式)
+; 显示向下取整的数字。
+; 使用 StatusNumber.* 参数时必填。
+
+StatusNumber.Frame=(PNG 或 PCX 文件名)
+; 指定数字角标底框。
+; 默认值：使用内置样式。
+
+StatusNumber.Color=(红,绿,蓝)
+; 指定数字颜色。
+; 默认值：沿用全局设置。
+
+StatusNumber.FontSize=(整数)
+; 指定数字字号。
+; 默认值：12；范围：8–32。
+
+StatusNumber.Offset=(X,Y)
+; 角标整体相对默认位置的像素偏移。
+; 默认值：0,0；每个分量范围：-512–512。
+
+StatusNumber.TextOffset=(X,Y)
+; 数字相对框中心的像素偏移。
+; 默认值：0,0；每个分量范围：-512–512。
+
+StatusNumber.Priority=(整数)
+; 多个数字角标中选择优先级最高的一项。
+; 默认值：0。
+
+StatusNumber.Audience=(Self、Allies 或 All)
+; 指定数字可见的玩家；仍受视野和隐形限制。
+; 默认值：沿用全局设置。</code></pre></figure><p>默认进度条使用原版血条分格：步兵 8 格（18×4），载具和飞行器 17 格（36×4）；建筑长度跟随占地深度。</p><p>显示公式不能使用事件伤害、信号值、目标数值或距离；可用变量见<a href="#page-passives-formulas-variables">公式变量</a>。</p><h3 id="page-artsp-status--状态图标">状态图标</h3><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[被动 ID]
+Buff.Icon=(PNG 或 PCX 文件名)
+; 指定状态图标，保留透明区域；同一被动只显示一个图标。
+; 使用 Buff.* 参数时必填。
+
+Buff.Name=(名称)
+; 鼠标悬停时显示的名称。
+; 默认值：空。
+
+Buff.Description=(描述)
+; 鼠标悬停时显示的描述。
+; 默认值：空。
+
+Buff.ShowStacks=(布尔值)
+; 层数超过 1 时显示层数。
+; 默认值：yes。
+
+Buff.ShowDuration=(布尔值)
+; 临时被动用遮罩表示经过的时间。
+; 默认值：yes。
+
+Buff.Display=(Active 或 Owned)
+; Active 生效时显示，Owned 持有时显示；仅 WhileState 区分两者。
+; 默认值：Active。
+
+Buff.Priority=(整数)
+; 指定图标排列优先级，较高者靠左。
+; 默认值：0。
+
+Buff.Audience=(Self、Allies 或 All)
+; 指定图标可见的玩家。
+; 默认值：沿用全局设置。</code></pre></figure><h3 id="page-artsp-status--全局显示设置">全局显示设置</h3><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[AudioVisual]
+StatusBar.Audience=(Self、Allies 或 All)
+; 设置进度条默认听众。
+; 默认值：Self。
+
+StatusBar.Color=(红,绿,蓝)
+; 设置进度条默认颜色。
+; 默认值：蓝色。
+
+StatusNumber.Audience=(Self、Allies 或 All)
+; 设置数字角标默认听众。
+; 默认值：Self。
+
+StatusNumber.Color=(红,绿,蓝)
+; 设置数字角标默认颜色。
+
+BuffIcons.Display=(Always、Selected、Hover 或 SelectedOrHover)
+; 分别表示始终、选中、悬停、选中或悬停时显示。
+; 默认值：Selected。
+
+BuffIcons.Audience=(Self、Allies 或 All)
+; 设置图标默认听众。
+; 默认值：Self。
+
+BuffIcons.Size=(整数像素)
+; 指定图标边长。
+; 默认值：16；范围：8–64。
+
+BuffIcons.Spacing=(整数像素)
+; 指定图标间距。
+; 默认值：2；范围：0–32。
+
+BuffIcons.MaxCount=(整数)
+; 指定每个单位最多显示的图标数，超出时在末尾显示 +数量。
+; 默认值：6；范围：1–24。</code></pre></figure><p>被动中的显示设置优先。图片支持 PNG 和 PCX，可从游戏目录或 MIX 读取。全局换图直接用同名文件覆盖 <code>Starfall.mix</code> 中的资源。框和填充按原尺寸居中绘制，图标内容按 <code>BuffIcons.Size</code> 绘制。</p><div class="table-wrap"><table><thead><tr><th scope="col">默认文件</th><th scope="col">尺寸</th><th scope="col">用途</th></tr></thead><tbody><tr><td><code>sfbar.png</code></td><td>36×4</td><td>进度条底框</td></tr><tr><td><code>sfbarfill.png</code></td><td>36×4</td><td>进度条填充</td></tr><tr><td><code>sflevel.png</code></td><td>18×18</td><td>数字角标框</td></tr></tbody></table></div><h3 id="page-artsp-status--示例">示例</h3><p>每消灭三个敌人恢复一次生命。条形显示本轮已累计的击杀数，数字显示成功触发次数。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.PassiveTypes]
++=KillRepair
+
+[MTNK]
+Starfall.Passives=KillRepair
+
+[KillRepair]
+Trigger=OnKill
+Filter.TargetHouse=Enemies
+Condition.Count=3
+Action=Heal
+Action.Amount=50
+StatusBar.Value=$(This.Count)
+StatusBar.Max=3
+StatusNumber.Value=$(This.TriggerCount)
+Buff.Icon=sfrdefault.png
+Buff.Name=战地维修
+Buff.Description=每消灭三个敌人恢复50点生命。</code></pre></figure></article><article id="page-artsp-cloak" data-title="隐形淡影"><div class="crumb">视觉效果 <span>/</span> 武器与单位表现</div><h2>隐形淡影</h2><p>完全隐形的敌方步兵或载具可在当前视野内显示淡影。单位仍沿用原生的选取、索敌和反隐规则。</p><figure><figcaption><span><b>INI</b> 参数格式</span><button class="copy" type="button">复制</button></figcaption><pre><code>[AudioVisual]
 Cloak.Visible=no
 ; 全局默认是否显示淡影。可选 yes、no；默认 no。
 
@@ -2983,7 +3235,7 @@ Action.Eject.Range=12
 Action.Eject.OpenHeight=3
 Action.Eject.HorizontalSpeed=8
 Action.Eject.Interval=9
-; 在落点上方 3 格打开降落伞，水平速度为每游戏秒 8 格，相邻乘客间隔 9 帧。</code></pre></figure></dialog><dialog class="example-dialog" id="page-passives-actions-attachments--example-66" aria-labelledby="page-passives-actions-attachments--example-66-title"><div class="example-header"><h2 id="page-passives-actions-attachments--example-66-title">车体挂载尤里新兵：狂风坦克携带挂载子单位</h2><form method="dialog"><button type="submit" autofocus>关闭</button></form></div><figure><figcaption><span><b>INI</b></span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.PassiveTypes]
+; 在落点上方 3 格打开降落伞，水平速度为每游戏秒 8 格，相邻乘客间隔 9 帧。</code></pre></figure></dialog><dialog class="example-dialog" id="page-passives-actions-attachments--example-72" aria-labelledby="page-passives-actions-attachments--example-72-title"><div class="example-header"><h2 id="page-passives-actions-attachments--example-72-title">车体挂载尤里新兵：狂风坦克携带挂载子单位</h2><form method="dialog"><button type="submit" autofocus>关闭</button></form></div><figure><figcaption><span><b>INI</b></span><button class="copy" type="button">复制</button></figcaption><pre><code>[Starfall.PassiveTypes]
 114=SFDemo_LasherMountInitiate
 
 [LTNK]

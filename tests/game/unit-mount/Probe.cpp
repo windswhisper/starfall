@@ -4,6 +4,88 @@ void check(bool ok,const char* name) {
     std::ofstream("mount.log",std::ios::app)<<(ok?"PASS ":"FAIL ")<<name<<"\n";
     if(!ok) TerminateProcess(GetCurrentProcess(),2);
 }
+void checkMountedPixels(UnitMount::Link& link) {
+    auto parent=link.parent;
+    auto child=link.child;
+    auto surface=DSurface::Temp;
+    auto bounds=DSurface::ViewBounds;
+    RectangleStruct patch{140,100,120,120};
+    auto camera=TacticalClass::Instance;
+    const auto oldCamera=camera->TacticalPos;
+    const auto oldOffset=link.offset;
+    const auto oldTurret=link.turret;
+    const auto oldFacing=parent->SecondaryFacing.Current();
+    const bool oldShadow=Game::bDrawShadow;
+    bool joined=false;
+    camera->TacticalPos=TacticalClass::CoordsToScreen(parent->GetRenderCoords())-Point2D{200,180};
+    auto render=[&](bool host,bool mount,bool shadow,bool noChildShadow=false) {
+        Game::bDrawShadow=shadow;
+        ZBuffer::Instance->FillRect(0xFFFF,patch);
+        ABuffer::Instance->FillRect(0x7F,patch);
+        surface->FillRect(&patch,0x39E7);
+        auto draw=[&](TechnoClass* u) {
+            auto p=camera->CoordsToClient(u->GetRenderCoords()).first;
+            auto type=u->GetTechnoType();
+            const auto saved=type->NoShadow;
+            type->NoShadow=!shadow || (u==child && noChildShadow);
+            u->DrawIt(&p,&bounds);
+            type->NoShadow=saved;
+        };
+        LayerClass layer;
+        if(host && noChildShadow) layer.AddItem(parent);
+        if(mount) layer.AddItem(child);
+        if(host && !noChildShadow) layer.AddItem(parent);
+        auto items=UnitMount::renderLayer(layer);
+        for(int i=0;i<layer.Count;++i) {
+            draw(static_cast<TechnoClass*>(items[i]));
+            if(items[i]==parent) joined=UnitMount::composited.contains(child->UniqueID);
+        }
+        vector<WORD> pixels;
+        auto pitch=surface->GetPitch();
+        auto data=static_cast<const BYTE*>(surface->Lock(patch.X,patch.Y));
+        for(int y=0;y<patch.Height;++y) {
+            auto row=reinterpret_cast<const WORD*>(data+y*pitch);
+            pixels.insert(pixels.end(),row,row+patch.Width);
+        }
+        surface->Unlock();
+        return pixels;
+    };
+    int overlaps=0;
+    for(int height:{84,0}) for(int i=0;i<8;++i) {
+        parent->SecondaryFacing.SetCurrent(DirStruct(i*8192));
+        link.turret=true;link.offset={48,0,height};
+        Mount::syncPose(link,Mount::position(link));
+        auto host=render(true,false,false),body=render(false,true,false),both=render(true,true,false);
+        auto shaded=render(true,true,true),expected=render(true,true,true,true);
+        int covered=0;
+        for(size_t n=0;n<body.size();++n) {
+            if(body[n]!=0x39E7 && host[n]!=0x39E7 && body[n]!=host[n]) {
+                ++overlaps;if(both[n]!=body[n]) ++covered;
+            }
+        }
+        if(covered || shaded!=expected)
+            std::ofstream("mount.log",std::ios::app)<<child->GetTechnoType()->ID<<" angle "<<i<<" height "<<height<<" covered "<<covered<<" shadow mismatch "<<(shaded!=expected)<<std::endl;
+        check(!covered && shaded==expected,"turret mount visible without darkening parent");
+    }
+    check(overlaps>0,"mounted pixels overlap the host");
+    if(child->WhatAmI()==AbstractType::Unit) {
+        const auto oldChildFacing=child->SecondaryFacing.Current();
+        link.turret=false;link.offset={154,88,100};
+        Mount::syncPose(link,Mount::position(link));
+        auto host=render(true,false,false);
+        child->SecondaryFacing.SetCurrent(DirStruct(0));
+        auto pose=render(true,true,false);
+        check(joined && pose!=host && UnitMount::composited.empty(),"body mount drawn in hull pass exactly once");
+        child->SecondaryFacing.SetCurrent(DirStruct(2048));
+        check(render(true,true,false)==pose,"idle turret lag cannot change the body mount image");
+        child->SecondaryFacing.SetCurrent(oldChildFacing);
+    }
+    Game::bDrawShadow=oldShadow;
+    camera->TacticalPos=oldCamera;
+    link.offset=oldOffset;link.turret=oldTurret;
+    parent->SecondaryFacing.SetCurrent(oldFacing);
+    Mount::syncPose(link,Mount::position(link));
+}
 FootClass* make(const char* id,HouseClass* owner,CellStruct cell) {
     auto type=TechnoTypeClass::Find(id);
     auto result=spawnUnit(type,owner,MapClass::Instance.GetCellAt(cell)->GetCoordsWithBridge());
@@ -121,6 +203,7 @@ void checkDismantling(HouseClass* owner,const PassiveAction& installer) {
     check(links.size()==initial+1 && links.rbegin()->second.slot=="left" &&
         links.rbegin()->second.child->GetTechnoType()==InfantryTypeClass::Find("E1") &&
         owner->Available_Money()==credits,"immune gun silently replaced in same slot");
+    checkMountedPixels(links.rbegin()->second);
 
     auto loose=installer;loose.mountSlot.clear();
     check(Mount::create(parent,loose),"install free vehicle");
@@ -170,7 +253,9 @@ void installBuildingMount(HouseClass* owner,HouseClass* enemy,const PassiveActio
     auto& turret=UnitMount::links.rbegin()->second;
     tower->PrimaryFacing.SetCurrent(DirStruct(DirType::North));Mount::tick();
     const auto north=turret.child->Location;
-    tower->PrimaryFacing.SetCurrent(DirStruct(DirType::East));Mount::tick();
+    tower->PrimaryFacing.SetCurrent(DirStruct(DirType::East));
+    check(UnitMount::drawOffset(turret.child)!=Point2D{0,0},"turret slot follows turn before next tick");
+    Mount::tick();
     check(turret.child->PrimaryFacing.Current()==tower->TurretFacing() && turret.child->Location==north+CoordStruct{96,96,0},"turret rotates relative to fixed foundation");
     auto target=buildingAt("GAPILL",enemy,{62,65});
     const auto threat=target->Type->ThreatPosed;
@@ -235,10 +320,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
             type->Trainable=trained;
             fort->Veterancy.SetElite();Mount::tick();
             check(tank->Veterancy.IsElite(),"mounted child follows parent elite");
-            victim->UnInit();
             capture("onkill",fort,spare,fort,spare,0);dispatch();
             check(!UnitMount::mounted(tank) && tank->IsOnMap && !tank->InLimbo && tank->Health==100 &&
                   tank->GetMapCoords()!=fort->GetMapCoords() && !tank->Transporter,"detach releases the original tank beside its carrier");
+            victim->SetTarget(tank);
+            check(victim->Target==tank,"detached tank can be targeted again");
+            victim->UnInit();
         }
         auto parent=make("MTNK",owner,{55,62});
         auto dummy=make("MTNK",HouseClass::FindByPlayerAt(HouseClass::PlayerAtB),{57,62});
@@ -252,6 +339,70 @@ DEFINE_HOOK(0x55B4EB,SF_TestUnitMount,5) {
         auto child=links.begin()->second.child;
         auto& l=links.begin()->second;
         check(l.slot=="left" && l.parent==parent,"ordered slots");
+        {
+            int score=0;
+            auto coords=CoordStruct::Empty;
+            check(!dummy->CanAutoTargetObject(ThreatType::Range,1<<int(AbstractType::Unit),-1,child,&score,UINT_MAX,&coords)
+                  && dummy->GetFireError(child,0,false)==FireError::ILLEGAL,"mount excluded from attack targets");
+            dummy->SetTarget(child);
+            check(dummy->Target==parent,"mount attack redirects to parent");
+            dummy->SetTarget(nullptr);
+            dummy->ForceMission(Mission::Guard);
+            int hit=10;
+            dummy->ReceiveDamage(&hit,0,child->GetWeapon(0)->WeaponType->Warhead,child,false,false,owner);
+            check(dummy->Target==parent,"retaliation targets parent");
+            dummy->SetTarget(nullptr);
+            dummy->ForceMission(Mission::Guard);
+        }
+        {
+            auto infantry=make("E1",owner,{55,60});
+            auto lane=MapClass::Instance.GetCellAt(CellStruct{55,61});
+            auto blocked=[&](FootClass* mover,CellClass* cell) {
+                return mover->IsCellOccupied(cell,FacingType::None,cell->Level,mover->GetCell(),false)!=Move::OK;
+            };
+            auto at=lane->GetCoordsWithBridge();
+            at.Z+=100;
+            Mount::syncPose(l,at);
+            check(child->GetCell()==lane && !blocked(parent,lane) && !blocked(infantry,lane),
+                  "mounted gun permits vehicle and infantry passage");
+            Mount::syncPose(l,dummy->Location);
+            check(blocked(parent,dummy->GetCell()),"mount does not hide a real blocker");
+            Mount::syncPose(l,Mount::position(l));
+            infantry->UnInit();
+        }
+        checkMountedPixels(l);
+        {
+            LayerClass layer;
+            auto sibling=std::next(links.begin())->second.child;
+            layer.AddItem(child);layer.AddItem(dummy);layer.AddItem(sibling);layer.AddItem(parent);
+            const auto view=UnitMount::renderLayer(layer);
+            check(view[0]==parent && view[1]==dummy && view[2]==child && view[3]==sibling &&
+                  layer.Items[0]==child && layer.Items[3]==parent,"render-only sibling ordering");
+        }
+        // Move the parent between the simulation pose update and drawing.
+        const auto oldLocation=parent->Location;
+        const auto oldFacing=parent->PrimaryFacing.Current();
+        auto screenAnchor=[&] {
+            return TacticalClass::CoordsToScreen(child->GetRenderCoords())+UnitMount::drawOffset(child);
+        };
+        const auto beforeMove=screenAnchor();
+        parent->SetLocation(oldLocation+CoordStruct{64,16,0});
+        check(screenAnchor()!=beforeMove,"draw tracks parent movement before next simulation tick");
+        const auto beforeTurn=screenAnchor();
+        parent->PrimaryFacing.SetCurrent(DirStruct(oldFacing.GetFacing<32>()==8?DirType::South:DirType::East));
+        const auto afterTurn=screenAnchor();
+        check(afterTurn!=beforeTurn,"body slot turns at draw time");
+        const auto rear=l.offset;
+        l.offset={-240,-240,120};
+        Mount::syncPose(l,Mount::position(l));
+        check(child->GetYSort()>parent->GetYSort() && UnitMount::depthOffset(child)>0,
+              "elevated rear slot draws after parent with foreground depth");
+        l.offset.Z=0;
+        check(UnitMount::depthOffset(child)==0 && UnitMount::drawOrder(child,-1)==-1,"level slot retains native depth");
+        l.offset=rear;
+        Mount::syncPose(l,Mount::position(l));
+        check(screenAnchor()==afterTurn,"simulation catch-up does not jump on screen");
+        parent->PrimaryFacing.SetCurrent(oldFacing);parent->SetLocation(oldLocation);Mount::tick();
         auto second=std::next(links.begin())->second.child;
         check(consumeTarget(second),"child removed independently");
         auto named=a;named.mountSlot.clear();named.mountNode="right";

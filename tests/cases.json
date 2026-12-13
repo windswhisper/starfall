@@ -66,6 +66,8 @@
       "lua-timers",
       "lua-anim",
       "active-skills",
+      "active-hotkeys",
+      "status-ui",
       "area-barrage",
       "unit-orders",
       "map-lua",
@@ -104,6 +106,7 @@
       "tornado"
     ],
     "movement": [
+      "direct-control",
       "actsp",
       "force-move",
       "vehicle-jump",
@@ -132,6 +135,7 @@
       "logistics-infantry",
       "example-starters",
       "unit-mount",
+      "direct-control",
       "research-grant",
       "research-superweapon",
       "research-unit-results",
@@ -142,6 +146,8 @@
       "spawn-building",
       "action-sequence",
       "active-skills",
+      "active-hotkeys",
+      "status-ui",
       "area-barrage",
       "aura",
       "before-damage",
@@ -253,9 +259,15 @@
                   "load":["PASS restored callbacks and positions","PASS repeated attack orders"]}
     },
     {
+      "Name":"direct-control","Kind":"game","Map":"maps/Starfall_TestRange.map",
+      "Save":"DirectControl.sav","Log":"control.log","Phases":["fresh","load"],"Standalone":false,
+      "Expected":{"fresh":["PASS bindings allow swaps and ignore native section","PASS invalid and conflicting bindings fall back individually","PASS lock and camera","PASS movement and order ownership","PASS drag cannot replace a turning first shot","PASS accepted tap survives cursor leaving the map","PASS single tap waits for turret after release","PASS stop and save"],
+                  "load":["PASS restored without keys","PASS keyboard fire uses local bindings after load","PASS lost lock and manual switch","PASS release to normal control"]}
+    },
+    {
       "Name":"unit-mount","Kind":"game","Map":"maps/Starfall_TestRange.map",
       "Save":"UnitMount.sav","Log":"mount.log","Phases":["fresh","load"],"Standalone":false,
-      "Expected":{"fresh":["PASS shared kill awards parent once and preserves score","PASS untrainable child transfers experience","PASS mounted child follows parent elite","PASS independent and shared slots coexist","PASS Count All clears only the selected parent","PASS Lua filters counts and failed sequence","PASS mounted save","PASS transport fires","PASS mount follows synchronized ground attack","PASS stop interrupts ground attack immediately","PASS move interrupts unit attack immediately","PASS transport mount fires at ordered ground cell","PASS carrier stop interrupts virtual passenger","PASS ground order survives save","PASS outside transport mounted gun fires at ground","PASS mounted Initiate fires at Lasher ground target","PASS mounted gun fires during move","PASS parent removal","PASS turret rotates relative to fixed foundation","PASS sold building clears child"],
+      "Expected":{"fresh":["PASS shared kill awards parent once and preserves score","PASS untrainable child transfers experience","PASS mounted child follows parent elite","PASS detached tank can be targeted again","PASS mount excluded from attack targets","PASS mount attack redirects to parent","PASS retaliation targets parent","PASS mounted gun permits vehicle and infantry passage","PASS mount does not hide a real blocker","PASS independent and shared slots coexist","PASS Count All clears only the selected parent","PASS Lua filters counts and failed sequence","PASS mounted save","PASS transport fires","PASS mount follows synchronized ground attack","PASS stop interrupts ground attack immediately","PASS move interrupts unit attack immediately","PASS transport mount fires at ordered ground cell","PASS carrier stop interrupts virtual passenger","PASS ground order survives save","PASS outside transport mounted gun fires at ground","PASS mounted Initiate fires at Lasher ground target","PASS mounted gun fires during move","PASS parent removal","PASS turret rotates relative to fixed foundation","PASS sold building clears child"],
                   "load":["PASS sharing flags survive load","PASS restored slots and references","PASS ground order survives save","PASS outside transport mounted gun fires at ground","PASS mounted Initiate fires at Lasher ground target","PASS mounted gun fires during move","PASS recycle last installed gun inside saved transport","PASS parent removal","PASS saved building roof restored","PASS sold building clears child"]}
     },
     {
@@ -655,6 +667,24 @@
           "PASS saved after launch"
         ]
       }
+    },
+    {
+      "Name":"buff-icons","Kind":"game","Map":"maps/Starfall_BuffIcons.map",
+      "Log":"buff-icons.log","Save":"BuffIcons.sav","Phases":["fresh"],"Standalone":false,
+      "Expected":{"fresh":["PASS tank icons","PASS infantry icons","PASS building icons"]}
+    },
+    {
+      "Name":"status-ui","Kind":"game","Map":"maps/Starfall_TestRange.map",
+      "Log":"status.log","Save":"Status.sav","Phases":["fresh","load"],"Standalone":false,
+      "Expected":{"fresh":["PASS global options","PASS live stats","PASS draw badges","PASS temporary countdown","PASS saved"],
+                  "load":["PASS live stats","PASS temporary countdown","PASS expired restores UI"]}
+    },
+    {
+      "Name":"active-hotkeys","Kind":"game","Map":"maps/Starfall_TestRange.map",
+      "Log":"hotkeys.log","Save":"","Phases":["normal","quick","direct"],"Standalone":false,
+      "Expected":{"normal":["PASS reserved slots and merged cast","PASS repeated press and escape cancel","PASS normal targeted cast","PASS page and overflow","PASS cooldown consumes key","PASS synchronized cast executed"],
+                  "quick":["PASS invalid pointer has no order","PASS quick point area direction and unit"],
+                  "direct":["PASS priority off retains native key","PASS skill enabled during direct control"]}
     },
     {
       "Name": "active-skills",
@@ -2242,6 +2272,7 @@
           "created 100 at distance 480",
           "damage 0 restored 1 stack 0",
           "created 300 at distance 480",
+            "PASS bucketed VXL raster reused across scale and heading",
           "saved 1"
         ],
         "load": [
@@ -3126,6 +3157,32 @@
       "Phases": ["fresh"],
       "Standalone": true,
       "Expected": {"fresh": ["PASS ordinary shot uses the configured 0.02 pitch", "PASS rapid shots cap at 45 degrees", "PASS rendered hull nose lifts", "PASS native shot captures east direction", "PASS right side lifts", "PASS left side lifts", "PASS rear lifts", "PASS native shot combines pitch and turret travel", "PASS turretless vehicle ignores travel", "PASS turret travel works without pitch", "PASS drawing restores shared type and native state", "PASS native travel does not stack", "PASS matches native turret transform", "PASS turret returns halfway", "PASS turret returns to rest", "PASS smooth return to neutral"]}
+    },
+    {
+      "Name": "elite-training",
+      "Kind": "game",
+      "Map": "maps/Starfall_EliteTraining.map",
+      "Log": "elite-training.log",
+      "Save": "EliteTraining.sav",
+      "Phases": ["fresh","load"],
+      "Standalone": true,
+      "Expected": {
+        "fresh": ["PASS training map ready", "PASS saved before crossing the foundation", "PASS both trainees visibly entered and activated the grinder", "PASS elite graduates", "PASS same elite weapon at triple rate", "PASS training cannot stack"],
+        "load": ["PASS entry movement restored", "PASS both trainees visibly entered and activated the grinder", "PASS elite graduates", "PASS same elite weapon at triple rate", "PASS training cannot stack"]
+      }
+    },
+    {
+      "Name": "training-queue",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Save": "TrainingQueue.sav",
+      "Log": "training.log",
+      "Phases": ["fresh","load"],
+      "Standalone": true,
+      "Expected": {
+        "fresh": ["PASS whitelist and per-building switch", "PASS native entry cursors", "PASS stop cancels waiting trainee", "PASS no partial payment", "PASS layer and cargo exchanged for passive", "PASS delayed building result pending", "PASS delayed script affects training building", "PASS graduate follows rally point", "PASS ordered mixed queue", "PASS saved during training", "PASS paid once per graduate"],
+        "load": ["PASS queue restored", "PASS delayed script affects training building", "PASS graduate follows rally point", "PASS paid once per graduate"]
+      }
     },
     {
       "Name": "turret-arc",

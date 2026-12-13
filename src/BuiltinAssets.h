@@ -16,7 +16,10 @@ inline constexpr Asset assets[] = {
     {112, "assets/active/sfindicator_target.png"}, {113, "assets/active/sfindicator_arrow.png"},
     {201, "assets/sound/Cards.wav"}, {202, "assets/sound/Select.wav"},
     {203, "assets/sound/Available.wav"},
-    {401, "examples/ActSp/AreaAttack.shp"}, {402, "examples/ActSp/AutoBoard.shp"}
+    {401, "examples/ActSp/AreaAttack.shp"}, {402, "examples/ActSp/AutoBoard.shp"},
+    {403, "assets/placement/sfexcl.shp"},
+    {501, "assets/status/sfbar.png"}, {502, "assets/status/sfbarfill.png"},
+    {503, "assets/status/sflevel.png"}
 };
 
 // YR MIX uses CRC32 of the uppercase basename with Westwood's partial-word padding.

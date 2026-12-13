@@ -2,6 +2,41 @@
 
 [Manual home](../manual.md)
 
+## Unit status indicators
+
+Configure each indicator on a passive. A passive containing only these fields needs no trigger. Indicators read existing state without changing it. The default progress bar matches the native health bar. Infantry use 8 pips (18×4), vehicles and aircraft use 17 (36×4), and buildings use a diagonal row along the roof. Buildings show the number just outside the lower-left end of the health bar and place the first buff icon just above and to the left of that end. Additional icons follow the bar up and to the right. One bar and one number win independently by highest priority. The next eligible indicator returns when its predecessor expires.
+
+```ini
+[Growth]
+StatusBar.Value=$(This.Stack)
+StatusBar.Max=10
+StatusNumber.Value=$(Self.Rank+1)
+Buff.Icon=sfrdefault.png
+Buff.Name=Growth
+Buff.Description=Each stack increases speed.
+```
+
+| Fields | Behavior |
+| --- | --- |
+| `StatusBar.Value`, `StatusBar.Max` | Constants or formulas. The maximum defaults to 100. Clamp the ratio to 0–1 and hide the bar for a nonpositive maximum. |
+| `StatusBar.Frame`, `StatusBar.Texture`, `StatusBar.Color` | Native-size frame and fill. Reveal the fill from the left. Set an RGB color to replace the default blue when no custom texture is supplied. |
+| `StatusNumber.Value`, `StatusNumber.Frame`, `StatusNumber.Color` | Round down the value or formula and center the number over the frame. |
+| `StatusNumber.FontSize`, `StatusNumber.TextOffset` | Font size 8–32 (default 12) and relative text offset in pixels. |
+| `StatusBar.Offset`, `StatusNumber.Offset` | X,Y in pixels. Positive values move right and down. |
+| `Buff.Icon`, `Buff.Name`, `Buff.Description` | Borderless icon with hover text. Transparent pixels remain clear. One icon per passive. |
+| `Buff.ShowStacks`, `Buff.ShowDuration` | Both default to yes. Stacks above one appear in the corner. A dark mask grows as a temporary grant expires. |
+| `Buff.Display` | `Active` (default) follows WhileState activation. `Owned` shows the icon while held. Event passives display while held. |
+
+Each prefix (`StatusBar`, `StatusNumber`, `Buff`) supports `.Priority` (default 0, highest first) and `.Audience` (`Self`, `Allies` including self, `All`). Vision and cloaking rules still apply. The bar and number appear only while the unit is selected. Hovering alone does not show them.
+
+Under `[AudioVisual]`, set `.Audience` (default `Self`) on `StatusBar`, `StatusNumber` and `BuffIcons`. Only icons use `BuffIcons.Display` (`Selected` by default, `Hover`, `SelectedOrHover` or `Always`). Use `StatusBar.Color` and `StatusNumber.Color` for RGB defaults. `BuffIcons.Size` (8–64), `BuffIcons.Spacing` (0–32), and `BuffIcons.MaxCount` (1–24) default to 16, 2 and 6. Extra icons collapse into a count. For global artwork, replace the files by name. `sfbar.png` and `sfbarfill.png` are 36×4. `sflevel.png` is 18×18. Individual overrides accept loose or MIX-based PNG and PCX files.
+
+Passive formulas can also read `This.Count` (progress toward Condition.Count), `This.TriggerCount` (successful activations), `This.Cooldown`, `This.RemainingCooldown`, `This.Duration` and `This.RemainingDuration`. Times are in frames, and a permanent grant has duration −1. `Self.Passive.ID.Stack` and `Self.Passive.ID.Count` return zero if the named passive is absent. Indicators read live holder values, without an event target or damage snapshot.
+
+## Scaled voxel projectiles
+
+Set `Voxel.FastScale=yes` on a voxel projectile type in rules. Default: `no`. It rounds the displayed scale to the nearest 10 percentage points (minimum 1%) and reuses scaled images of matching native poses. The native renderer uses 32 horizontal facings. Pitch and HVA frames remain visible, and the projectile moves every frame. Damage, piercing radius and explosion spread use the exact launch scale.
+
 ## Vehicle turret models
 
 Set these keys on a single-turret VXL vehicle in `rulesmd.ini` or the map. Each basename selects both its `.vxl` and its matching `.hva` from the game files or MIX archives. The body keeps its own art.

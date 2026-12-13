@@ -25,6 +25,9 @@ void readMap(CCINIClass* ini) {
         }
     };
     collect(TechnoTypeClass::Array);collect(WeaponTypeClass::Array);collect(WarheadTypeClass::Array);
+    auto general=sectionFields(ini,"General");
+    if(auto field=general.find("DirectControl.CameraFollow");field!=general.end())
+        mapOverrides["general"].insert(*field);
     auto combat=sectionFields(ini,"CombatDamage");
     for(const char* key:{"OpenTopped.Nested","Shrapnel.TargetAir"})
         if(auto field=combat.find(key);field!=combat.end())
@@ -125,7 +128,40 @@ void bindFixedWing(UnitTypeClass* type) {
         else configLog(string("[")+type->ID+"] invalid Jumpjet.FixedWing (requires Jumpjet vehicle and yes/no)");
     }
 }
+bool controlFlag(const string& section,const char* key,const std::optional<string>& raw,bool fallback=false) {
+    if(!raw) return fallback;
+    auto value=lower(trim(*raw));
+    if(value=="yes" || value=="true" || value=="1") return true;
+    if(value=="no" || value=="false" || value=="0") return false;
+    configLog("["+section+"] invalid "+key+" (requires yes/no)");
+    return fallback;
+}
+void bindControl(TechnoTypeClass* type) {
+    auto flag=[&](const char* key){return controlFlag(type->ID,key,iniField(type,key));};
+    DirectControl::Options opt;
+    opt.lock=flag("SelectionLock");
+    opt.drive=flag("DirectControl");
+    if(!opt.lock && !opt.drive) return;
+    using Id=LocomotionClass::CLSIDs;
+    if(type->Locomotor!=Id::Drive && type->Locomotor!=Id::Walk && type->Locomotor!=Id::Mech) {
+        configLog(string("[")+type->ID+"] direct control requires Drive, Walk or Mech");return;
+    }
+    opt.camera=opt.lock && flag("SelectionLock.CameraFollow");
+    opt.aim=opt.drive && flag("DirectControl.MouseAim");
+    opt.automatic=opt.aim && flag("DirectControl.AutoFire");
+    DirectControl::types[type]=opt;
+    DirectControl::hasLocks|=opt.lock;
+}
 void bindGlobalRules() {
+    auto general=[](const char* key,const char* fallback) {
+        if(auto section=mapOverrides.find("general");section!=mapOverrides.end())
+            if(auto it=section->second.find(key);it!=section->second.end()) return it->second;
+        return PassiveRules::read("General",key,fallback);
+    };
+    DirectControl::types.clear();DirectControl::hasLocks=false;
+    DirectControl::follow=controlFlag("General","DirectControl.CameraFollow",general("DirectControl.CameraFollow","yes"),true);
+    for(auto type:UnitTypeClass::Array) bindControl(type);
+    for(auto type:InfantryTypeClass::Array) bindControl(type);
     GuardPoints::clearRanges();
     for(auto type:BuildingTypeClass::Array) if(auto range=iniField(type,"RallyPoint.Range"))
         GuardPoints::configureRange(type,*range);
@@ -294,6 +330,7 @@ Type* derive(Type* base,Fields overrides) {
     if constexpr(Type::AbsID==AbstractType::UnitType) {bindTurretModel(type);bindFixedWing(type);}
     if constexpr(Type::AbsID==AbstractType::BuildingType)
         if(auto range=iniField(type,"RallyPoint.Range")) GuardPoints::configureRange(type,*range);
+    if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::InfantryType) bindControl(type);
     if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::BuildingType) bindTurretArc(type);
     byRecipe.emplace(std::move(key),type);
     bindings.erase(id);mountedBindings.erase(id);

@@ -27,7 +27,7 @@ void clearGrantProgress(TechnoClass* unit,const string& id) {
         extraSkills(unit,&ids);
         if(includes(ids,id)) return;
     }
-    if(auto skill=skills.find(id);skill!=skills.end() && skill->second.removeOnMaxTriggers) {
+    if(auto skill=skills.find(id);skill!=skills.end() && (skill->second.removeOnMaxTriggers || (skill->second.trackTriggers && !skill->second.maxTriggers))) {
         auto totals=triggerTotals.find(unit->UniqueID);
         if(totals!=triggerTotals.end()) {
             totals->second.erase(id);

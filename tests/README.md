@@ -32,6 +32,7 @@
 .\tests\run.ps1 -Suite network
 .\tests\run.ps1 -Suite network -NetworkProfile Impaired -Seed 8642097
 .\tests\run.ps1 -Case unit-mount -ModernSpawner
+.\tests\run.ps1 -Case direct-control -ModernSpawner
 .\tests\run.ps1 -Case multiplayer -PlayerCount 3 -MountsOnly -NetworkProfile Impaired
 
 # 全部功能回归

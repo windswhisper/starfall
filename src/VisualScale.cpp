@@ -1,17 +1,20 @@
 #include "VisualScale.h"
 #include "ForceMove.h"
+#include "UnitMount.h"
 #include "../modules/ActSp/HighPlatforms.h"
 #include "../modules/ActSp/EntityWalls.h"
 #include <FootClass.h>
 #include <UnitClass.h>
 #include <AnimClass.h>
 #include <BuildingClass.h>
+#include <BulletClass.h>
 #include <DisplayClass.h>
 #include <CCINIClass.h>
 #include <Unsorted.h>
 #include <Surface.h>
 #include <TacticalClass.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <tuple>
 #include <utility>
@@ -20,6 +23,7 @@
 namespace VisualScale {
 static int placementScale=100;
 static std::map<BuildingTypeClass*,int> placementScales;
+static std::map<BulletTypeClass*,bool> fastVoxelTypes;
 static int rasterPercent(double value) {
     // Beyond this magnification a single source pixel already covers the view.
     // Bound only the raster calculation; never discard earned size increments.
@@ -254,7 +258,7 @@ SHPStruct* framePair(SHPStruct* source,int index,int scale,bool cleanBody=false)
     return reinterpret_cast<SHPStruct*>(cached->second.data());
 }
 }
-void clearSprites() { sprites.clear();cacheBytes=0;placementScales.clear();buildingAnimSlots.clear(); }
+void clearSprites() { sprites.clear();cacheBytes=0;placementScales.clear();buildingAnimSlots.clear();fastVoxelTypes.clear(); }
 }
 
 // Phobos draws its placement ghost directly through CC_Draw_Shape, before the
@@ -396,6 +400,26 @@ DEFINE_HOOK(0x455C96, SF_BuildingRenderBounds, 7) {
 // that raster at the final blit, never projecting oversized geometry into it.
 // Keep the native blitter for palette conversion, transparency and depth tests.
 namespace {
+// The native projectile renderer already rounds its horizontal angle to 32 facings.
+// Cache the indexed raster, before the native palette, lighting and depth blit.
+struct VoxelFrame {
+    int width=0,height=0,scaledWidth=0,scaledHeight=0;
+    std::vector<BYTE> original,scaled;
+    bool matches(const BYTE* src,int pitch,int w,int h,int dw,int dh) const {
+        if(width!=w || height!=h || scaledWidth!=dw || scaledHeight!=dh) return false;
+        for(int y=0;y<h;++y)
+            if(memcmp(original.data()+y*w,src+y*pitch,w)!=0) return false;
+        return true;
+    }
+};
+VoxelFrame& voxelFrame(const BYTE* src,int pitch,int w,int h,int dw,int dh) {
+    static std::array<VoxelFrame,128> frames;
+    // A few interior samples distribute poses; exact comparison handles collisions.
+    unsigned hash=unsigned(dw)*31u+dh;
+    for(int y=1;y<=3;++y) for(int x=1;x<=3;++x)
+        hash=hash*31u+src[(h*y/4)*pitch+w*x/4];
+    return frames[hash%frames.size()];
+}
 struct ScaledBlit {
     BSurface surface{1,1};
     std::vector<BYTE> pixels;
@@ -404,7 +428,7 @@ struct ScaledBlit {
     Point2D position{};
 
     bool prepare(Surface* original,RectangleStruct in,Point2D dest,RectangleStruct clip,int percent,
-                 const Point2D* screenPivot=nullptr) {
+                 const Point2D* screenPivot=nullptr,bool cacheVoxel=false) {
         if(!original || in.Width<=0 || in.Height<=0) return false;
         int bpp=original->GetBytesPerPixel();
         if(bpp!=1 && bpp!=2) return false;
@@ -426,17 +450,38 @@ struct ScaledBlit {
         }
         if(in.X<0 || in.Y<0 || in.X+in.Width>original->GetWidth() || in.Y+in.Height>original->GetHeight()) return false;
         int w=x1-x0,h=y1-y0;
-        pixels.resize(static_cast<size_t>(w)*h*bpp);
         auto row0=static_cast<const BYTE*>(original->Lock(in.X,in.Y));
         if(!row0) return false;
         int pitch=original->GetPitch();
+        const size_t size=static_cast<size_t>(w)*h*bpp;
+        // Keep clipped and unusually large frames on the regular scratch path.
+        // Each slot retains at most 64 KiB of source and 64 KiB of output.
+        VoxelFrame* frame=nullptr;
+        if(cacheVoxel && bpp==1 && w==right-left && h==bottom-top && size<=65536 &&
+           size_t(in.Width)*in.Height<=65536)
+            frame=&voxelFrame(row0,pitch,in.Width,in.Height,w,h);
+        auto& output=frame?frame->scaled:pixels;
+        auto finish=[&] {
+            original->Unlock();
+            surface.Width=w;surface.Height=h;surface.BytesPerPixel=bpp;
+            surface.Buffer=MemoryBuffer(output.data(),static_cast<int>(size));
+            source={0,0,w,h};destination={x0,y0,w,h};position={x0,y0};
+            return true;
+        };
+        if(frame) {
+            if(frame->matches(row0,pitch,in.Width,in.Height,w,h)) return finish();
+            frame->width=in.Width;frame->height=in.Height;frame->scaledWidth=w;frame->scaledHeight=h;
+            frame->original.resize(size_t(in.Width)*in.Height);
+            for(int y=0;y<in.Height;++y) memcpy(frame->original.data()+y*in.Width,row0+y*pitch,in.Width);
+        }
+        output.resize(size);
         columns.resize(w);
         for(int x=0;x<w;++x)
             columns[x]=bpp*static_cast<int>(static_cast<int64_t>(x0+x-left)*in.Width/(right-left));
         int previousY=-1;
         for(int y=0;y<h;++y) {
             int sy=static_cast<int>(static_cast<int64_t>(y0+y-top)*in.Height/(bottom-top));
-            auto out=pixels.data()+static_cast<size_t>(y)*w*bpp;
+            auto out=output.data()+static_cast<size_t>(y)*w*bpp;
             if(sy==previousY) {memcpy(out,out-w*bpp,static_cast<size_t>(w)*bpp);continue;}
             previousY=sy;
             auto row=row0+sy*pitch;
@@ -445,11 +490,7 @@ struct ScaledBlit {
                 if(bpp==2) out[x*2+1]=row[columns[x]+1];
             }
         }
-        original->Unlock();
-        surface.Width=w; surface.Height=h; surface.BytesPerPixel=bpp;
-        surface.Buffer=MemoryBuffer(pixels.data(),static_cast<int>(pixels.size()));
-        source={0,0,w,h};destination={x0,y0,w,h};position={x0,y0};
-        return true;
+        return finish();
     }
 };
 ScaledBlit& scaledBlit() {static ScaledBlit blit;return blit;}
@@ -471,7 +512,7 @@ DEFINE_HOOK(0x4373B0, SF_UnitScaleBlit, 7) {
     auto caller=R->Stack<DWORD>(0);
     if(caller!=0x73B37C && caller!=0x73B3EA && caller!=0x73B44B) return 0;
     const auto unit=R->ESI<TechnoClass*>();
-    if(const int offset=HighPlatforms::deckDepthOffset(unit)) R->Stack(0x18,R->Stack<int>(0x18)-offset);
+    if(const int offset=HighPlatforms::deckDepthOffset(unit)+UnitMount::depthOffset(unit)) R->Stack(0x18,R->Stack<int>(0x18)-offset);
     int scale=VisualScale::percent(unit->UniqueID);
     // All three blits have ten stack arguments. Beyond them and DrawObject's
     // saved registers/locals is its caller: DrawAsVXL or the SHP compositor.
@@ -508,8 +549,16 @@ DEFINE_HOOK(0x706BD0, SF_ScaleShadowKey, 5) {
 // At this point DrawVoxel has finished reading its voxel-model scratch slot.
 // Keep the scale there until the final blit overwrites the local bullet pointer with screen X.
 DEFINE_HOOK(0x46B18E, SF_ProjectileVoxelScale, 9) {
-    auto bullet=R->Stack<ObjectClass*>(0x10);
-    R->Stack<int>(0x18,VisualScale::projectileRaster(bullet->UniqueID));
+    auto bullet=R->Stack<BulletClass*>(0x10);
+    int scale=VisualScale::projectileRaster(bullet->UniqueID);
+    if(scale!=100) {
+        auto [entry,added]=VisualScale::fastVoxelTypes.try_emplace(bullet->Type,false);
+        if(added && CCINIClass::INI_Rules)
+            entry->second=CCINIClass::INI_Rules->ReadBool(bullet->Type->ID,"Voxel.FastScale",false);
+        // Negative values mark this draw-local scratch slot as cacheable.
+        if(entry->second) scale=-std::max(1,((scale+5)/10)*10);
+    }
+    R->Stack<int>(0x18,scale);
     return 0;
 }
 DEFINE_HOOK(0x4AF2A0, SF_ScaleIndexedVoxel, 7) {
@@ -535,10 +584,12 @@ DEFINE_HOOK(0x4AF2A0, SF_ScaleIndexedVoxel, 7) {
             pivot=&buildingOrigin;
         }
     }
+    const bool cacheVoxel=scale<0;
+    if(cacheVoxel) scale=-scale;
     if(scale!=100) {
         auto& blit=scaledBlit();
         if(blit.prepare(R->Stack<Surface*>(4),*R->Stack<RectangleStruct*>(8),
-            *R->Stack<Point2D*>(12),*R->Stack<RectangleStruct*>(16),scale,pivot)) {
+            *R->Stack<Point2D*>(12),*R->Stack<RectangleStruct*>(16),scale,pivot,cacheVoxel)) {
             R->Stack(4,&blit.surface);R->Stack(8,&blit.source);R->Stack(12,&blit.position);
         }
     }
@@ -556,7 +607,8 @@ DEFINE_HOOK(0x468275, SF_ProjectileSpriteScale, 6) {
 DEFINE_HOOK(0x705E00, SF_SpriteDrawScale, 7) {
     auto unit=R->ECX<TechnoClass*>();
     int scale=VisualScale::percent(unit->UniqueID);
-    bool cleanBody=ForceMove::screenLift(unit)>0 && unit->WhatAmI()==AbstractType::Infantry;
+    bool cleanBody=unit->WhatAmI()==AbstractType::Infantry &&
+        (ForceMove::screenLift(unit)>0 || UnitMount::drawsAboveParent(unit));
     if(scale!=100 || cleanBody) {
         auto shape=VisualScale::framePair(R->Stack<SHPStruct*>(4),R->Stack<int>(8),scale,cleanBody);
         if(shape) {R->Stack(4,shape);R->Stack<int>(8,0);}

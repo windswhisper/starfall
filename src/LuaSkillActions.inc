@@ -405,7 +405,7 @@ bool action(lua_State* L,ScriptFields& fields,const string& label,const ActionPo
         if(target && *target!=f.event.victim) luaL_error(L,"damage interception only affects this victim");
         if(*f.damage>0) {
             auto holder=a.amountFormula.expression.usesDestinationDistance()?live(L,f.event.holder):nullptr;
-            auto amount=pendingDamageAmount(a,f.event,*f.damage,f.stacks,holder);
+            auto amount=pendingDamageAmount(a,f.event,*f.damage,f.stacks,holder,f.skill.id);
             if(!amount) return false;
             *f.damage=*amount;f.event.damage=*amount;changed=true;
         }
@@ -692,6 +692,7 @@ int invoke(lua_State* L) {
 }
 }
 const Skill* scriptSkill(const string& id) {
+    if(id.starts_with("@training:")) return Training::resultsFor(id);
     if(id.starts_with("@research:")) {
         auto it=researchActionSteps.find(id.substr(10));
         return it==researchActionSteps.end()?nullptr:&it->second;

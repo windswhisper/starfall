@@ -5,6 +5,16 @@
 struct IStorage;
 class TechnoClass;
 
+class BuildingClass;
+class FootClass;
+class CellClass;
+namespace TrainingOrders {
+bool entryCell(const FootClass*,const CellClass*);
+bool any();
+bool enabled(BuildingClass* host);
+bool allowed(FootClass* unit,BuildingClass* host);
+}
+
 namespace ActSp {
 namespace AirShrapnel { extern bool enabled; }
 void reset();

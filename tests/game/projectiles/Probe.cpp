@@ -1,6 +1,9 @@
 #include "../../../src/Starfall.cpp"
 
 namespace {
+bool samplingVoxel=false;
+const BYTE* scaledPixels=nullptr;
+int rasterWidth=0;
 int explosionWidth(AnimClass* anim) {
     auto surface=DSurface::Temp;
     Point2D pos{220,200};
@@ -20,6 +23,15 @@ int explosionWidth(AnimClass* anim) {
 }
 }
 // Runs after the production frame hook in the isolated test DLL.
+DEFINE_HOOK(0x4AF2A7,SF_TestIndexedVoxelSurface,6) {
+    if(samplingVoxel && R->Stack<DWORD>(0x20)==0x46B24D) {
+        auto src=R->Stack<Surface*>(0x24);
+        rasterWidth=src->GetWidth();
+        scaledPixels=static_cast<const BYTE*>(src->Lock(0,0));
+        src->Unlock();
+    }
+    return 0;
+}
 DEFINE_HOOK(0x55B4EB, SF_IntegrationTestFrame, 5) {
     static const bool enabled=GetFileAttributesA("Starfall.test")!=INVALID_FILE_ATTRIBUTES;
     if(!enabled) return 0;
@@ -82,6 +94,42 @@ DEFINE_HOOK(0x55B4EB, SF_IntegrationTestFrame, 5) {
                 RectangleStruct bounds=DSurface::ViewBounds;
                 log<<"draw "<<t->ID<<" voxel "<<t->Voxel<<"\n"<<std::flush;
                 b->DrawIt(&pos,&bounds);
+                if(t->Voxel) {
+                    CCINIClass::INI_Rules->WriteString(t->ID,"Voxel.FastScale","yes");
+                    VisualScale::clearSprites();
+                    auto sample=[&](int percent) {
+                        VisualScale::projectiles[b->UniqueID]=percent;
+                        scaledPixels=nullptr;samplingVoxel=true;
+                        b->DrawIt(&pos,&bounds);
+                        samplingVoxel=false;
+                        return std::pair{scaledPixels,rasterWidth};
+                    };
+                    const auto first=sample(148),large=sample(300);
+                    b->Velocity={2,1.01,0};
+                    const auto nearby=sample(152);
+                    if(first.first && first==nearby && large.second>first.second &&
+                       large.first!=first.first && VisualScale::projectiles.at(b->UniqueID)==152)
+                        log<<"PASS bucketed VXL raster reused across scale and heading\n";
+                    VisualScale::projectiles[b->UniqueID]=300;
+                    auto bench=[&](const char* mode) {
+                        CCINIClass::INI_Rules->WriteString(t->ID,"Voxel.FastScale",mode);
+                        VisualScale::clearSprites();
+                        b->DrawIt(&pos,&bounds);
+                        LARGE_INTEGER begin,end,freq;
+                        QueryPerformanceFrequency(&freq);
+                        QueryPerformanceCounter(&begin);
+                        for(int i=0;i<512;++i) b->DrawIt(&pos,&bounds);
+                        QueryPerformanceCounter(&end);
+                        return (end.QuadPart-begin.QuadPart)*1.e6/freq.QuadPart/512;
+                    };
+                    double exact[5],fast[5];
+                    for(int i=0;i<5;++i) {
+                        if(i%2) {fast[i]=bench("yes");exact[i]=bench("no");}
+                        else {exact[i]=bench("no");fast[i]=bench("yes");}
+                    }
+                    std::sort(exact,exact+5);std::sort(fast,fast+5);
+                    log<<"voxel 300% repeated pose us/draw exact "<<exact[2]<<" fast "<<fast[2]<<"\n";
+                }
                 if(t->Voxel) vxl=true;else shp=true;
             }
             grantToUnit(control,PassiveGrant{{"probemodelchange","probeshotchange"},-1});

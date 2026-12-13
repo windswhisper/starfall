@@ -124,8 +124,10 @@ MapRules collectMapRules(CCINIClass* ini,const char* registry) {
         for(auto node=section->Entries.GenericList::First();node && node->IsValid();node=node->Next()) {
             auto entry=static_cast<INIClass::INIEntry*>(node);
             if(!entry->Key || !entry->Value) continue;
-            if(concrete || !_stricmp(entry->Key,"RockerPitch") || !_strnicmp(entry->Key,"Logistics.",10) || !_stricmp(entry->Key,"PipScale") ||
-               (!registered.empty() && (!_stricmp(entry->Key,"Action") || !_strnicmp(entry->Key,"Action.",7)))) {
+            const bool status=id=="audiovisual" && (!_strnicmp(entry->Key,"StatusBar.",10) ||
+                !_strnicmp(entry->Key,"StatusNumber.",13) || !_strnicmp(entry->Key,"BuffIcons.",10));
+            if(concrete || status || !_strnicmp(entry->Key,"Training.",9) || !_stricmp(entry->Key,"RockerPitch") || !_strnicmp(entry->Key,"Logistics.",10) || !_stricmp(entry->Key,"PipScale") ||
+               (!_stricmp(entry->Key,"Action") || !_strnicmp(entry->Key,"Action.",7))) {
                 if(!*entry->Key || strlen(entry->Key)>2047 || strlen(entry->Value)>32767) continue;
                 string value=entry->Value;
                 copy.entries.emplace_back(entry->Key,trim(value.substr(0,value.find(';'))));
@@ -498,6 +500,9 @@ bool validatePassiveRuleCase(const string& section) {
     static const auto names=[] {
         const char* fields[]={
             "Trigger","Action","Actions","RandomActions","RandomActions.Count","RandomActions.Weights","Interval","Chance","Cooldown","MaxTriggers","RemoveOnMaxTriggers","Signal",
+            "StatusBar.Value","StatusBar.Max","StatusBar.Frame","StatusBar.Texture","StatusBar.Color","StatusBar.Offset","StatusBar.Priority","StatusBar.Display","StatusBar.Audience",
+            "StatusNumber.Value","StatusNumber.Frame","StatusNumber.Color","StatusNumber.FontSize","StatusNumber.Offset","StatusNumber.TextOffset","StatusNumber.Priority","StatusNumber.Display","StatusNumber.Audience",
+            "Buff.Icon","Buff.Name","Buff.Description","Buff.ShowStacks","Buff.ShowDuration","Buff.Priority","Buff.Display","Buff.Audience",
             "Anim","Anim.Always","Anim.WhileReady","GainAnim","TriggerAnim","TriggerAnim.Target","TriggerSound","TriggerSound.Audience","TriggerEVA","TriggerEVA.Audience","Tint.Color","Tint.Strength","Stack.Max","Image","Lifetime","PickupAnim","PickupSound","PickupSound.Audience",
             "Filter.TargetHouse","Filter.TargetKind","Filter.TargetTypes","Filter.EntryKind","Filter.SenderHouse","Filter.SenderKind",
             "Condition.Count","Condition.Formula","Condition.OwnerPower","Condition.SelfPowered","Condition.SelfMoving","Condition.SelfCloak",
@@ -511,7 +516,7 @@ bool validatePassiveRuleCase(const string& section) {
             "Modifier.ProjectileShield.Radius","Modifier.ProjectileShield.HeightOffset","Modifier.ProjectileShield.DamageMultiplier","Modifier.ProjectileShield.BlockInviso",
             "MultiShot","MultiShot.PreferSameLayer","Modifier.MultiShot","Modifier.MultiShot.PreferSameLayer",
             "Modifier.RandomShot.Damage","Modifier.RandomShot.ProjectileScale","Modifier.RandomShot.Rearm",
-            "Active.Name","Active.Description","Active.Icon","Active.CastMode","Active.InterruptOrders","Active.UseDeploy","Active.Target","Active.Range","Active.Radius","Active.Distance","Active.Shape","Active.Houses",
+            "Active.Name","Active.Description","Active.Icon","Active.Slot","Active.CastMode","Active.InterruptOrders","Active.UseDeploy","Active.Target","Active.Range","Active.Radius","Active.Distance","Active.Shape","Active.Houses",
             "Active.InfantrySequence","Active.VehicleAnim","Active.BuildingAnim","Action.Frames",
             "Active.Indicator.Texture","Active.Indicator.Opacity","Active.Indicator.Arrow.Texture","Active.Indicator.Arrow.Width","Active.Indicator.Arrow.Head","Active.Indicator.Arrow.Tail",
             "Action.Order","Action.Item","Action.Counter","Action.Variable","Action.Amount","Action.MaxHealthPercent","Action.Target","Action.Weapon","Action.SuperWeapon","Action.Anim","Action.Sound","Action.Sound.Audience","Action.EVA","Action.EVA.Audience","Action.Text","Action.Text.Allies","Action.Text.Enemies","Action.ShakeX","Action.ShakeY","Action.ShakeLocal",
@@ -521,7 +526,7 @@ bool validatePassiveRuleCase(const string& section) {
             "Action.Jump.Height","Action.Jump.Duration","Action.Jump.Range","Action.Jump.TakeoffAnim","Action.Jump.TakeoffSound","Action.Jump.LandAnim","Action.Jump.LandSound","Action.Jump.TakeoffSound.Audience","Action.Jump.LandSound.Audience",
             "Action.ForceMove.Mode","Action.ForceMove.Center","Action.ForceMove.Offset","Action.ForceMove.Distance","Action.ForceMove.Height","Action.ForceMove.AirborneHeight","Action.ForceMove.Duration",
             "Action.ForceMove.Tilt","Action.ForceMove.Easing","Action.ForceMove.IgnoreCollision","Action.ForceMove.BlowWeight","Action.ForceMove.AffectsIronCurtain",
-            "Action.Node","Action.Slot","Action.Child","Action.Count","Action.JoinDeathTeam","Action.Inside","Action.Anchor","Action.FLH","Action.TransportFire","Action.ShareExperience","Action.ExcludeParentPassives","Action.Destination","Action.SearchRadius","Action.Instant",
+            "Action.Node","Action.Slot","Action.Child","Action.Count","Action.JoinDeathTeam","Action.Inside","Action.Anchor","Action.FLH","Action.TransportFire","Action.ShareExperience","Action.FollowMouseAim","Action.ExcludeParentPassives","Action.Destination","Action.SearchRadius","Action.Instant",
             "Action.Script","Action.Function","Action.Levels","Action.Signal","Action.Signal.Target","Action.Signal.Range","Action.Signal.Houses","Action.Signal.IncludeSelf","Action.Signal.Value"
         };
         std::map<string,const char*> index;
@@ -596,11 +601,11 @@ bool actionField(const string& key) {
         "action.fireweapon.triggerdamagepassives","action.eject.range","action.eject.openheight","action.eject.horizontalspeed","action.eject.interval",
         "action.jump.height","action.jump.duration","action.jump.range","action.jump.takeoffanim","action.jump.takeoffsound","action.jump.landanim","action.jump.landsound","action.jump.takeoffsound.audience","action.jump.landsound.audience",
         "action.forcemove.mode","action.forcemove.center","action.forcemove.offset","action.forcemove.distance","action.forcemove.height","action.forcemove.airborneheight","action.forcemove.duration","action.forcemove.tilt","action.forcemove.easing","action.forcemove.ignorecollision","action.forcemove.blowweight","action.forcemove.affectsironcurtain",
-        "action.node","action.slot","action.child","action.count","action.joindeathteam","action.inside","action.anchor","action.flh","action.transportfire","action.shareexperience","action.excludeparentpassives","action.destination","action.searchradius","action.instant","action.script","action.function","action.levels","action.signal","action.signal.target","action.signal.range","action.signal.houses","action.signal.includeself","action.signal.value"};
+        "action.node","action.slot","action.child","action.count","action.joindeathteam","action.inside","action.anchor","action.flh","action.transportfire","action.shareexperience","action.followmouseaim","action.excludeparentpassives","action.destination","action.searchradius","action.instant","action.script","action.function","action.levels","action.signal","action.signal.target","action.signal.range","action.signal.houses","action.signal.includeself","action.signal.value"};
     return fields.contains(key);
 }
 bool activeField(const string& key) {
-    static const std::set<string> keys={"active.name","active.description","active.icon","active.castmode","active.interruptorders","active.usedeploy","active.target",
+    static const std::set<string> keys={"active.name","active.description","active.icon","active.slot","active.castmode","active.interruptorders","active.usedeploy","active.target",
         "active.range","active.radius","active.distance","active.shape","active.houses","active.infantrysequence","active.vehicleanim","active.buildinganim",
         "active.indicator.texture","active.indicator.opacity","active.indicator.arrow.texture",
         "active.indicator.arrow.width","active.indicator.arrow.head","active.indicator.arrow.tail"};
@@ -639,6 +644,7 @@ bool parseState(Skill& s,const std::set<string>& keys) {
        !condition("Condition.SelfCloak",12,2,{"uncloaked","cloaking","cloaked","uncloaking"})) return false;
     bool modifier=false;
     for(const auto& key:keys) {
+        if(s.status && (key.starts_with("statusbar.") || key.starts_with("statusnumber.") || key.starts_with("buff."))) continue;
         if(key=="tint.color" || key=="tint.strength" || key=="anim" || key=="anim.always" || key=="anim.whileready" || key=="gainanim" || key=="triggeranim" || key=="triggeranim.target" || key=="triggersound" || key=="triggersound.audience" || key=="triggereva" || key=="triggereva.audience" || key=="stack.max") continue;
         if(key.starts_with("script.param.") && key.size()>13 && !continuous) continue;
         if(s.trigger=="oncast" && activeField(key)) continue;
@@ -909,7 +915,7 @@ bool parseState(Skill& s,const std::set<string>& keys) {
         for(auto& k:query.kinds) if(!includes({"all","infantry","vehicle","aircraft","building"},k)) return invalidField(s.id,"Condition.Nearby.Kinds");
         for(const auto& type:query.types) if(type!="*" && !Research::isTargetCategory(type) && !TechnoTypeClass::Find(type.c_str())) return invalidField(s.id,"Condition.Nearby.Types="+type);
     }
-    if(continuous && !modifier && !s.triggerAnim && !s.hasTriggerAudio() && !s.anim && !s.tint) return invalidField(s.id,"Modifier.*, Anim, Tint.Color, TriggerAnim or TriggerSound required");
+    if(continuous && !modifier && !s.status && !s.triggerAnim && !s.hasTriggerAudio() && !s.anim && !s.tint) return invalidField(s.id,"Modifier.*, Anim, Tint.Color, TriggerAnim or TriggerSound required");
     if(keys.contains("modifier.timestasis.immune") && !s.timeStasis)
         return invalidField(s.id,"Modifier.TimeStasis.Immune requires Modifier.TimeStasis=yes");
     if(keys.contains("modifier.transportpassives.stack") && s.transportPassives.empty()) return invalidField(s.id,"Modifier.TransportPassives.Stack requires Modifier.TransportPassives");
@@ -1042,7 +1048,7 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         if(key=="action.joindeathteam" && (a.action!="spawnunit" || skill.trigger!="ondeath"))
             return invalid("Action.JoinDeathTeam requires SpawnUnit and OnDeath");
         if(key=="action.slot" && a.action!="attachunit" && a.action!="removeattachedunit" && a.action!="detachunit") return invalid("Action.Slot requires AttachUnit, RemoveAttachedUnit or DetachUnit");
-        if(includes({"action.child","action.node","action.anchor","action.flh","action.transportfire","action.shareexperience","action.excludeparentpassives"},key) && a.action!="attachunit") return invalid(key+" requires AttachUnit");
+        if(includes({"action.child","action.node","action.anchor","action.flh","action.transportfire","action.shareexperience","action.followmouseaim","action.excludeparentpassives"},key) && a.action!="attachunit") return invalid(key+" requires AttachUnit");
         if(key=="action.pickuptypes") hasPickupTypes=true;
         if(key=="action.range") hasPickupRange=true;
         if(key.starts_with("action.") && !actionField(key)) return invalid("unknown field "+key);
@@ -1448,6 +1454,9 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
         const auto share=field("Action.ShareExperience","no");
         if(share!="yes" && share!="no") return invalid("Action.ShareExperience requires yes/no");
         a.shareExperience=share=="yes";
+        const auto follow=field("Action.FollowMouseAim","no");
+        if(follow!="yes" && follow!="no") return invalid("Action.FollowMouseAim requires yes/no");
+        a.followMouseAim=follow=="yes";
         a.excludeParentPassives=split(field("Action.ExcludeParentPassives"));
     } else if(a.action=="removeattachedunit" || a.action=="detachunit") {
         a.mountSlot=field("Action.Slot");
@@ -1532,15 +1541,7 @@ bool readAction(Skill& skill,const string& section,const ScriptFields* fields) {
     skill.actions.push_back(std::move(a));
     return true;
 }
-bool readActions(Skill& skill,const std::set<string>& keys) {
-    bool random=keys.contains("randomactions");
-    if(!random && (keys.contains("randomactions.weights") || keys.contains("randomactions.count"))) return invalidField(skill.id,"RandomActions parameters require RandomActions");
-    if(random && (keys.contains("actions") || beforeHealthLoss(skill.trigger) || skill.trigger=="oncast")) return invalidField(skill.id,"RandomActions incompatible with this action or trigger");
-    if(!random && !keys.contains("actions")) return readAction(skill,skill.id);
-    for(const auto& key:keys)
-        if(key=="action" || key.starts_with("action.")) return invalidField(skill.id,"Actions + "+key);
-    const auto key=random?"RandomActions":"Actions";
-    const string list=strictCase?readRaw(skill.id,key):read(skill.id,key);
+bool readActionList(Skill& skill,const string& list,const char* key,bool random) {
     if(list.size()>=2047) return invalidField(skill.id,"Actions (list too long)");
     size_t start=0;
     for(;;) {
@@ -1569,6 +1570,18 @@ bool readActions(Skill& skill,const std::set<string>& keys) {
         if(end==string::npos) break;
         start=end+1;
     }
+    return true;
+}
+bool readActions(Skill& skill,const std::set<string>& keys) {
+    bool random=keys.contains("randomactions");
+    if(!random && (keys.contains("randomactions.weights") || keys.contains("randomactions.count"))) return invalidField(skill.id,"RandomActions parameters require RandomActions");
+    if(random && (keys.contains("actions") || beforeHealthLoss(skill.trigger) || skill.trigger=="oncast")) return invalidField(skill.id,"RandomActions incompatible with this action or trigger");
+    if(!random && !keys.contains("actions")) return readAction(skill,skill.id);
+    for(const auto& key:keys)
+        if(key=="action" || key.starts_with("action.")) return invalidField(skill.id,"Actions + "+key);
+    const auto key=random?"RandomActions":"Actions";
+    const string list=strictCase?readRaw(skill.id,key):read(skill.id,key);
+    if(!readActionList(skill,list,key,random)) return false;
     if(random) {
         auto raw=read(skill.id,"RandomActions.Weights");
         auto weights=raw.empty()?vector<string>(skill.actions.size(),"1"):split(raw);

@@ -75,5 +75,6 @@ DEFINE_HOOK(0x6FBFA3,SF_StasisSelect,6) {
     return Stasis::immune(R->ESI<TechnoClass*>())?0x6FC029:0;
 }
 DEFINE_HOOK(0x700731,SF_StasisTarget,6) {
-    return Stasis::immune(R->ECX<TechnoClass*>())?0x700C26:0;
+    auto unit=R->ECX<TechnoClass*>();
+    return UnitMount::mounted(unit) || Stasis::immune(unit)?0x700C26:0;
 }
