@@ -305,7 +305,8 @@ std::optional<double> stateFormulaValue(const ConfigFormula& formula,TechnoClass
         auto sample=nearbySamples.find({unit->UniqueID,skillId});
         if(sample!=nearbySamples.end() && sample->second.count>=0) live.nearbyCount=sample->second.count;
     }
-    auto result=formula.expression.evaluate(hp.current,hp.maximum,0,distance,heldUnitStacks(unit,skillId,displayOnly?GrantRead::Snapshot:GrantRead::Sync),
+    const int stacks=skillId.empty()?0:heldUnitStacks(unit,skillId,displayOnly?GrantRead::Snapshot:GrantRead::Sync);
+    auto result=formula.expression.evaluate(hp.current,hp.maximum,0,distance,stacks,
         values,&missing,type->Cost,type->Ammo<0?-1:unit->Ammo,unit->Passengers.NumPassengers,std::nullopt,std::nullopt,live,unit->Owner?unit->Owner->ArrayIndex:-1,Research::counter,moveDistance(formula,unit),unit->UniqueID,target?target->UniqueID:0,Logistics::cargoCount,readRemovable,StatusHUD::context(unit,skillId));
     if(!result && !missing) formula.report();
     return result;
@@ -594,6 +595,8 @@ void tickStates() {
                     if(!cooling) animFrame.attach(unit,s);
                 }
                 if(s.trigger!="whilestate" || !active) continue;
+                if(onMap && !inherited && !s.motionTrails.empty())
+                    ArtSp::MotionTrails::maintain(unit,s.motionTrails);
                 if(onMap && !inherited && !s.tooltipText.empty()) activeTooltips[unit->UniqueID].push_back(&s);
                 if(!inherited && onMap && (s.triggerAnim || s.hasTriggerAudio())) {
                     TimerKey key{unit->UniqueID,id};
@@ -689,7 +692,10 @@ void tickStates() {
         if(unit->WhatAmI()==AbstractType::Building)
             updateBuildingPower(static_cast<BuildingClass*>(unit),nextStasis.contains(unit->UniqueID)?0.0:powerFactor);
         auto scaleId=unit->UniqueID;
-        VisualScale::setStateFactor(unit,scaleFactor);
+        // The engine keeps drawing the original object after lethal damage.
+        // Leave its last visual factor intact while other modifiers expire.
+        if(!unit->IsCrashing && !unit->IsSinking)
+            VisualScale::setStateFactor(unit,scaleFactor);
         if(projectileFactor!=1.0) projectileState[scaleId]=projectileFactor;
         else projectileState.erase(scaleId);
         if(rangeFactor!=1.0) rangeState[scaleId]=rangeFactor;
@@ -708,6 +714,7 @@ void tickStates() {
         if(desired==identity && record.percent==defaultStatPercent) applied.erase(unit->UniqueID);
     }
     StatusHUD::finish();
+    ArtSp::MotionTrails::finishPassives();
     std::erase_if(activeTooltips,[](const auto& entry){return entry.second.empty();});
     animFrame.finish();
     mirageUnits.swap(nextMirage);

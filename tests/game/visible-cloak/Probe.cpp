@@ -47,7 +47,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestVisibleCloak,5) {
         check(unit->Unlimbo(cell->GetCoords(),DirType::North),"placed unit");
         cell->Unshroud();cell->CleanFog(); unit->CloakState=CloakState::Cloaked;
         check(unit->VisualCharacter(false,nullptr)==VisualType::Hidden,"native undetected");
-        TypeRecipes::bindCloakRules();
+        TypeRecipes::bindGlobalRules();
         const bool selectable=unit->CanBeSelectedNow();
         const int configured=ink(unit);
         check(id[0]=='E'?configured>0:configured==0,"map global and type override");

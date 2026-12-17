@@ -142,8 +142,10 @@
 ### 视觉效果
 
 - 武器与单位表现
+  - [PNG 与 WebP 贴图](artsp/extended-sprites.md)
   - [载具炮塔模型](artsp/turret-models.md)
   - [武器曳光](artsp/tracers.md)
+  - [移动拖尾](artsp/motion-trails.md)
   - [持续光束](artsp/beams.md)
   - [单位头顶注释](artsp/labels.md)
   - [单位状态显示](artsp/status.md)

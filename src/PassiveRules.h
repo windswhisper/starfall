@@ -32,7 +32,7 @@ bool validatePassiveRuleCase(const string& section);
 bool registerPassiveCase(const string& spelling);
 const string& passiveSectionName(const string& normalizedId);
 bool validatePassiveReferenceCase(const string& section,const char* key,const string& list);
-vector<string> readBoundPassiveIds(const string& section);
+vector<string> readBoundPassiveIds(const string& section,const char* key="Starfall.Passives");
 bool invalidField(const string& id,const string& field);
 bool mountOffset(const string& text,CoordStruct& result);
 bool actionField(const string& key);
@@ -51,6 +51,7 @@ inline AbstractType registrationKind(std::string_view name) {
 inline bool stopsSequenceOnFailure(std::string_view name) {
     return registrationKind(name)!=AbstractType::None || name=="consumecargo" || name=="generatecargo" || name=="consumepassenger" || name=="consumetarget" || name=="removeattachedunit" || name=="detachunit";
 }
+bool compileUnitText(const string& section,const char* field,const string& text,vector<TooltipSegment>& parts);
 bool parseState(Skill& skill,const std::set<string>& keys);
 bool readAction(Skill& skill,const string& section,const ScriptFields* fields=nullptr);
 bool readActionList(Skill& skill,const string& list,const char* key,bool random=false);

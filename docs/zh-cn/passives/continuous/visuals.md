@@ -2,7 +2,7 @@
 
 [返回目录](../../index.md)
 
-被动可在获得、触发或持续生效时显示动画，在触发时播放音效，也可以为持有者染色。
+被动可在获得、触发或持续生效时显示动画，在触发时播放音效，也可以为持有者染色或添加[移动拖尾](../../artsp/motion-trails.md)。
 
 ```ini
 [被动 ID]
@@ -49,6 +49,16 @@ TriggerEVA=(EVA 语音 ID)
 TriggerEVA.Audience=(听众)
 ; Self 仅自己，Allies 自己和盟友，All 所有玩家。
 ; 默认值：沿用资源段的 Audience；资源段未设置时为 All。
+
+Modifier.MotionTrail0.Type=(拖尾样式 ID)
+; 仅用于 Trigger=WhileState。引用 artmd.ini 中的样式，为步兵、载具或飞行器自身添加拖尾。
+; 每个被动从 0 连续编号到 7。可与自带拖尾并存，叠层不重复绘制。状态失效后余迹淡出。
+
+Modifier.MotionTrail0.FLH=(前后,左右,高度)
+; 默认 0,0,0，单位为 leptons，各分量范围为 -4096–4096。
+
+Modifier.MotionTrail0.IsOnTurret=(布尔值)
+; yes 跟随炮塔，no 跟随车身。默认 no，无炮塔时跟随车身。
 
 Tint.Color=(红,绿,蓝)
 ; 染色目标颜色，各分量为 0–255 的整数。

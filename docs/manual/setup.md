@@ -245,7 +245,7 @@ Implementation index:
 | [ActionSequence.cpp](../../src/ActionSequence.cpp) | Superweapon/map scripts, casts, map overlay, sequence persistence. |
 | [ForceMove.cpp](../../src/ForceMove.cpp) | Forced displacement, eligibility, collision, and landing. |
 | [BuildingSpawn.h](../../src/BuildingSpawn.h), [BuildingSpawn.cpp](../../src/BuildingSpawn.cpp) | Complete building-foundation checks and deterministic nearby placement for SpawnBuilding. |
-| [BuildingTransform.h](../../src/BuildingTransform.h), [BuildingTransform.cpp](../../src/BuildingTransform.cpp) | Same-foundation validation, guarded native replacement and identity handoff for building Transform. |
+| [BuildingTransform.h](../../src/BuildingTransform.h), [BuildingTransform.cpp](../../src/BuildingTransform.cpp) | Same-foundation validation, in-place building conversion and fallback replacement with identity handoff. |
 | [VisualScale.cpp](../../src/VisualScale.cpp) | Native SHP, voxel, projectile, and attached-animation scaling. |
 | [ResourceCache.h](../../src/ResourceCache.h), [ResearchAudio.h](../../src/ResearchAudio.h), [ResearchText.h](../../src/ResearchText.h) | Bounded presentation caches and audio/text helpers. |
 | [module-sources.cmd](../../tools/module-sources.cmd) | Shared separately compiled module list. |

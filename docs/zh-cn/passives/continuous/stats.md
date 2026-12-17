@@ -33,7 +33,9 @@ Modifier.PowerMultiplier=(数字或公式)
 ; 默认值：1；范围：0–100。
 
 Modifier.VisualScale=(小数倍率或公式)
-; 单位或建筑绘制体型，不改变建筑占地。
+; 单位或建筑的模型和普通武器的炮口偏移（FLH）一起缩放，不改变射程和建筑占地。
+; 使用 FireOrigin=Target 或脚本指定发射坐标时，保留指定的起点。
+; 坠毁或沉没期间，单位及其附着动画保留开始时的实际体型，读档后仍生效。
 ; 范围：0.01–2.00。例如 $(2 - Self.Health / Self.MaxHealth)，半血时为 1.5 倍。
 
 Modifier.ProjectileScale=(小数倍率或公式)

@@ -1,3 +1,15 @@
+bool formatUnitText(std::wstring& line,TechnoClass* unit,const vector<TooltipSegment>& parts,
+                    UnitHealth::Values hp,const string& skillId,int decimals) {
+    line.clear();
+    for(const auto& part:parts) {
+        line+=part.literal;
+        if(part.number.expression.empty()) continue;
+        auto value=stateFormulaValue(part.number,unit,unit->Target,hp,skillId,true);
+        if(!value || !ConfigText::appendTooltipNumber(line,*value,decimals)) return false;
+    }
+    return !line.empty();
+}
+
 const wchar_t* unitHoverText(TechnoClass* unit,const wchar_t* nativeName) {
     if(!unit || !nativeName || !*nativeName || activeTooltips.empty()) return nativeName;
     auto it=activeTooltips.find(unit->UniqueID);
@@ -14,12 +26,7 @@ const wchar_t* unitHoverText(TechnoClass* unit,const wchar_t* nativeName) {
     for(auto skill:it->second) {
         if(text.size()+1>=limit) break;
         std::wstring line;
-        for(const auto& part:skill->tooltipText) {
-            line+=part.literal;
-            if(part.number.expression.empty()) continue;
-            auto value=stateFormulaValue(part.number,unit,unit->Target,hp,skill->id,true);
-            if(!value || !ConfigText::appendTooltipNumber(line,*value,skill->tooltipDecimals)) {line.clear();break;}
-        }
+        if(!formatUnitText(line,unit,skill->tooltipText,hp,skill->id,skill->tooltipDecimals)) continue;
         auto count=std::min(line.size(),limit-text.size()-1);
         if(count && line[count-1]>=0xD800 && line[count-1]<=0xDBFF) --count;
         if(count) {text+=L'\n';text.append(line,0,count);}

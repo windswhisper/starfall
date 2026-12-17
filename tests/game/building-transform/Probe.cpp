@@ -17,6 +17,40 @@ int state(DWORD id,const char* key) {
     auto it=scriptTimers.state.find({id,"transformscript",key});
     return it==scriptTimers.state.end()?-1:static_cast<int>(it->second.integer);
 }
+void occupied(HouseClass* house) {
+    auto bunker=BuildingTypeClass::Find("NABNKR"),expanded=BuildingTypeClass::Find("SFBUNK8");
+    auto reactor=BuildingTypeClass::Find("YAPOWR"),larger=BuildingTypeClass::Find("SFREACT");
+    auto soldier=TechnoTypeClass::Find("E2");
+    check(expanded && larger && soldier,"occupied types");
+    auto b=place(bunker,house,{63,73});
+    auto r=place(reactor,house,{73,91});
+    const auto id=b->UniqueID,rid=r->UniqueID;
+    auto occupant=spawnInside(soldier,house,b);
+    auto passenger=spawnInside(soldier,house,r);
+    check(occupant && passenger,"original passengers entered");
+    const auto count=BuildingClass::Array.Count;
+    check(transformUnit(b,expanded) && findBuilding(id)==b && b->Occupants.Count==1 && b->Occupants[0]==occupant &&
+          house->CountOwnedNow(bunker)==0 && house->CountOwnedNow(expanded)==1,"garrison retained in place");
+    check(transformUnit(r,larger) && findBuilding(rid)==r && passenger->Transporter==r && passenger->Absorbed &&
+          r->Passengers.FirstPassenger==passenger && BuildingClass::Array.Count==count,"absorbed passenger retained in place");
+    for(int i=1;i<6;++i) check(spawnInside(soldier,house,b)!=nullptr,"expanded slot");
+    check(!transformUnit(b,bunker) && b->Type==expanded && b->Occupants.Count==6,"smaller garrison rejected");
+    for(int i=1;i<4;++i) check(spawnInside(soldier,house,r)!=nullptr,"expanded reactor slot");
+    check(!transformUnit(r,reactor) && r->Type==larger && r->Passengers.NumPassengers==4,"smaller reactor rejected");
+    std::ofstream("building-occupied.ids")<<id<<' '<<rid<<' '<<occupant->UniqueID<<' '<<passenger->UniqueID;
+}
+void verifyOccupied(HouseClass* house) {
+    DWORD id=0,rid=0,oid=0,pid=0;
+    std::ifstream("building-occupied.ids")>>id>>rid>>oid>>pid;
+    auto b=findBuilding(id),r=findBuilding(rid);
+    check(b && b->Type==BuildingTypeClass::Find("SFBUNK8") && b->Occupants.Count==6 &&
+        b->Occupants[0]->UniqueID==oid && house->CountOwnedNow(b->Type)==1,"expanded garrison survives save");
+    bool found=false;
+    if(r) for(auto p=r->Passengers.FirstPassenger;p;p=static_cast<FootClass*>(p->NextObject))
+        if(p->UniqueID==pid && p->Transporter==r && p->Absorbed) found=true;
+    check(found && r->Type==BuildingTypeClass::Find("SFREACT") && r->Passengers.NumPassengers==4 &&
+          house->CountOwnedNow(r->Type)==1,"expanded reactor survives save");
+}
 void identities() {
     std::set<DWORD> ids;
     bool unique=true;
@@ -77,8 +111,10 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingTransform,5) {
         const int countTo=house->CountOwnedNow(to);
         TargetClass nativeHandle(unit);
         check(nativeHandle.As_Building()==unit,"native handle fixture");
+        auto retired=unit;
         capture("onfire",unit,nullptr,unit,unit,0);dispatch();
         unit=findBuilding(id);
+        check(unit && unit!=retired,"factory conversion uses rebuild fallback");
         check(unit && unit->Type==to && unit->Owner==house && unit->GetMapCoords()==at && state(id,"count")==2,"Lua identity and immediate continuation");
         check(nativeHandle.As_Building()==unit && TargetClass(unit).As_Building()==unit,"native handle follows replacement");
         const auto after=UnitHealth::read(unit);
@@ -107,10 +143,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingTransform,5) {
         // has drained, as the normal save UI does. Callbacks are still pending.
         check(BuildingClass::Array.Count==2 && house->CountOwnedNow(from)==0 && house->CountOwnedNow(to)==2,
               "retired buildings cleaned before save");
+        occupied(house);
         const char* file=GetModuleHandleA("CnCNet-Spawner.dll")?"BuildingTransform.sav":"Saved Games\\BuildingTransform.sav";
         check(ScenarioClass::SaveGame(file,L"Building Transform"),"saved conversion with queued scripts");
     }
     if(frame==65 || frame==125) {
+        verifyOccupied(house);
         DWORD id,second;std::ifstream("building-transform.ids")>>id>>second;
         auto unit=findBuilding(id);
         check(unit && unit->Type==from && unit->Owner==house && unit->GetMapCoords()==CellStruct{50,65} &&
@@ -136,8 +174,60 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingTransform,5) {
                   "purchased building conversion research");
             check(findBuilding(second)->Type==from && findBuilding(otherId)->Type==from &&
                   outsider->Type==to && !Research::canApply(house->ArrayIndex,0),"converted both owned targets only");
-            identities();TerminateProcess(GetCurrentProcess(),0);
+            auto flashes=[](TechnoClass* owner) {
+                int count=0;
+                for(auto a:AnimClass::Array) if(a && a->Type==AnimTypeClass::Find("EXPLOSML") &&
+                    a->OwnerObject==owner && a->Owner==owner->Owner && a->IsInert && a->RemainingIterations==1) ++count;
+                return count;
+            };
+            check(flashes(findBuilding(second))==1 && flashes(findBuilding(otherId))==1 &&
+                  !flashes(outsider) && !flashes(unit),"conversion animation on both replacements only");
+            identities();
         }
     }
+    static BuildingClass* shelter=nullptr;
+    static TechnoClass* tank=nullptr;
+    static int converted=0,shot=0;
+    static DWORD dummyID=0,bunkerID=0;
+    static int dummyHP=0;
+    if(frame==125) {
+        auto dummy=spawnUnit(UnitTypeClass::Find("MTNK"),HouseClass::FindByPlayerAt(HouseClass::PlayerAtB),
+            MapClass::Instance.GetCellAt(CellStruct{63,77})->GetCoords());
+        check(dummy!=nullptr,"garrison target");
+        dummyID=dummy->UniqueID;dummyHP=dummy->Health;
+        dummy->Deactivate();
+        std::ifstream("building-occupied.ids")>>bunkerID;
+        auto b=findBuilding(bunkerID);
+        b->SetTarget(dummy);b->QueueMission(Mission::Attack,true);
+        shelter=place(BuildingTypeClass::Find("NATBNK"),house,{73,73});
+        tank=spawnUnit(UnitTypeClass::Find("MTNK"),house,MapClass::Instance.GetCellAt(CellStruct{73,80})->GetCoords());
+        check(tank!=nullptr,"tank fixture");
+        tank->SetDestination(shelter,true);
+        tank->SendCommand(RadioCommand::RequestLink,shelter);
+        tank->QueueMission(Mission::Enter,true);
+    }
+    if(shelter && !converted && shelter->TankBunkerState==TankBunkerState::Bunkered) {
+        auto larger=BuildingTypeClass::Find("SFTANKBNK");
+        check(larger && transformUnit(shelter,larger) && shelter->Type==larger,"occupied tank bunker converted");
+        converted=frame;
+    }
+    if(dummyID && !shot) {
+        bool damaged=true;
+        for(auto u:UnitClass::Array) if(u && u->UniqueID==dummyID) damaged=u->Health<dummyHP;
+        if(damaged) {
+            check(true,"expanded bunker can engage");
+            shot=frame;
+            findBuilding(bunkerID)->Sell(-1);
+        }
+    }
+    if(frame>440 && !shot) check(false,"expanded bunker can engage");
+    if(converted && frame>=converted+30 && shot && frame>shot+100) {
+        check(house->CountOwnedNow(BuildingTypeClass::Find("SFBUNK8"))==0 &&
+              house->CountOwnedNow(BuildingTypeClass::Find("NABNKR"))==0,"sold building clears ownership");
+        check(shelter->BunkerLinkedItem==tank && tank->BunkerLinkedItem==shelter &&
+            shelter->TankBunkerState==TankBunkerState::Bunkered,"tank remains linked");
+        TerminateProcess(GetCurrentProcess(),0);
+    }
+    if(frame>540) check(false,"tank entered bunker");
     return 0;
 }

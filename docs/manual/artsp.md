@@ -2,6 +2,34 @@
 
 [Manual home](../manual.md)
 
+## Extended sprites
+
+Set `SHP.ExtendedFormats=yes` under `[AudioVisual]` in rulesmd.ini to enable high-color images for non-tiled AnimTypes, infantry, SHP vehicles, building bodies, buildups and bibs. The default is off. Lookup tries WebP, PNG, then native SHP. For each format, unit bodies try the resolved SHP basename before the art section name. A loose file takes priority over the same filename in a mounted MIX. Invalid images fall back to the next candidate.
+
+Use a .png filename for APNG or a .webp filename for animated WebP. Starfall detects animation data and composes each frame automatically. Static PNG and WebP files each supply one frame. Playback follows the game clock and loop settings, ignoring embedded delays and loop counts. Keep native start, end and loop indices within range. Use identical assets for every player because frame counts can affect animation events.
+
+Preserve the original frame count, sequence order, damage frames and shadows when replacing an existing unit SHP. For example, GI.png needs all 744 frames. Custom infantry can use a complete animated file without a placeholder SHP. GGPOWR.png takes priority over GAPOWR.png when the game resolves GGPOWR.SHP.
+
+Building construction, sale and ground images use the filenames in `Buildup` and `BibShape`. Preserve the original frame count including shadows. A new component without an SHP needs paired body and shadow frames. The bib does not change the foundation.
+
+```ini
+[GAPOWR]
+Buildup=GAPOWRMK
+
+[GAWEAP]
+BibShape=GAWEAPBB
+```
+
+With the native art setting `Remapable=yes` and no mask, pure reds matching the vanilla unit palette indices 16–31 select player colors. Use G=B=0 and R=`252,236,220,208,192,176,164,148,132,120,104,88,76,60,44,32` from light to dark. Matching uses exact decoded RGB before 16-bit conversion and retains source alpha. Use PNG or lossless WebP. RGB `255,0,0` remains red.
+
+An explicit grayscale mask takes priority over red detection for the entire image. For example, `GI.png` uses `GI.remap.webp` or `GI.remap.png` in that order. Match frame dimensions, order and count. Black and transparent pixels preserve the original RGB. Nonzero grays select the current drawing palette's 16 player shades from dark to light. Mask alpha controls blend strength. An invalid mask leaves the base image intact. The native shadow pass ignores masks.
+
+Scene sprites use the game's light levels, owner colors, status tints and cloak visibility. Visible SHP projectiles keep their direction frames, shadows and scale. Inviso and voxel projectiles are skipped. Terrain objects, overlays and smudges can replace an existing SHP. Preserve the original frame count. Additional building layers include `DeployingAnim`, `RoofDeployingAnim`, `UnderDoorAnim`, `UnderRoofDoorAnim`, `DoorAnim` and `Rubble`.
+
+Supported interface sprites include `Cameo`, `AltCameo`, superweapon sidebar icons, the `mouse` sprite and Starfall command bar icons. Keep the original canvas dimensions and frame count. New command icons require at least three frames in normal, pressed and disabled order.
+
+A file may contain up to 4096 frames, with canvas dimensions up to 4096 pixels and file size up to 32 MiB. Decoded sprites and masks share a 96 MiB budget. Scaled frames have a separate 12 MiB cache. The renderer uses the game's 16-bit surface. Voxel models, tiled animations and other interface SHPs are outside this feature.
+
 ## Unit status indicators
 
 Configure each indicator on a passive. A passive containing only these fields needs no trigger. Indicators read existing state without changing it. The default progress bar matches the native health bar. Infantry use 8 pips (18×4), vehicles and aircraft use 17 (36×4), and buildings use a diagonal row along the roof. Buildings show the number just outside the lower-left end of the health bar and place the first buff icon just above and to the left of that end. Additional icons follow the bar up and to the right. One bar and one number win independently by highest priority. The next eligible indicator returns when its predecessor expires.
@@ -78,8 +106,10 @@ Set `TipsLabel` on an infantry, vehicle, aircraft or building type in `rulesmd.i
 
 ```ini
 [MTNK]
-TipsLabel=灰熊坦克
+TipsLabel=Grizzly $(Self.Health)/$(Self.MaxHealth)
 ```
+
+Embed one or more `$(...)` expressions in the text. Each visible unit supplies its own `Self` and current attack target (`Target`). A missing required target hides the line. Numbers show up to two decimal places. Use `$(Self.Passive.Boost.Stack)` to read a named passive. Type labels have no current passive for `This.*`.
 
 ## Continuous beams
 
@@ -109,73 +139,117 @@ The weapon must have `IsLaser=yes`, `IsElectricBolt=yes`, or `IsRadBeam=yes`. Wh
 
 The first actual shot at the firer's locked unit or building establishes the beam. The muzzle and aim point follow their units between shots. Losing detection of the target, leaving range, switching targets, deactivation or stopping ends the connection. A new target requires a new shot. Each successful `MultiShot` branch also holds a beam on its own target during reload. Losing one secondary target breaks only that beam. Its replacement connects on the next actual volley. Ground fire keeps its normal shot visuals. The weapon continues to spend ammunition and deal damage on its usual firing schedule. After loading a save, the next shot establishes the visual lock again.
 
+## Motion trails
+
+Define styles and permanent slots in artmd.ini. A [WhileState passive](passives.md) can add temporary slots with Modifier.MotionTrail0.Type, Modifier.MotionTrail0.FLH and Modifier.MotionTrail0.IsOnTurret. Trails follow actual movement and fade after the source stops or disappears. They are purely visual and can coexist with weapon tracers and Phobos laser trails.
+
+```ini
+[BlueWake]
+Color=155,235,255
+Gradient=yes
+TailColor=28,90,235
+Width=3
+Length=384
+FadeDuration=18
+
+[GoldStreak]
+Color=255,205,96
+Width=2
+Length=256
+FadeDuration=6
+
+[MTNK]
+MotionTrail0.Type=BlueWake
+MotionTrail0.FLH=-96,48,32
+MotionTrail0.IsOnTurret=no
+MotionTrail1.Type=BlueWake
+MotionTrail1.FLH=-96,-48,32
+
+[120MM]
+MotionTrail=GoldStreak
+```
+
+Units and projectiles follow their actual movement. A [weapon tracer](#weapon-tracers) can use the same style with a separate `Tracer.Speed`. Projectile image sections accept one style through `MotionTrail`. Inviso projectiles are skipped.
+
+Infantry, vehicles and aircraft use consecutive slots 0–7 in the image section. The first missing Type ends the list. FLH defaults to 0,0,0, with each component in −4096 to 4096 leptons. IsOnTurret defaults to no and falls back to body facing without a turret.
+
+| Style key | Default | Meaning |
+|---|---|---|
+| Color | 255,205,96 | RGB head color |
+| IsHouseColor | no | Use the owner's color, or the firing house for projectiles |
+| Gradient | no | Blend toward TailColor and fade along the path |
+| TailColor | 210,92,28 | RGB tail color when Gradient is enabled |
+| Width | 2 for lines, image height capped at 64 for textures | 1–8 pixels for lines, 1–64 for textures |
+| Texture | empty | Image name with an optional extension. An explicit extension selects only that format. Leave empty for a line. |
+| Texture.Mode | Stretch | Stretch maps the full image once along the current path. Tile repeats from the head at the image aspect ratio. |
+| Texture.Blend | Alpha | Alpha uses normal transparency. Additive adds light to the background, with black contributing no light. |
+| Texture.FrameDelay | 1 | Game frames per animation frame, 1–120. Multi-frame textures loop. |
+| Length | 256 | Maximum path length, 1–4096 leptons |
+| JetLength | 0 | Idle exhaust length in leptons, 0–Length. Permanent and passive unit slots only. The jet points back from the body or turret mount. Movement extends the trail up to Length, and stopping retracts it to JetLength within FadeDuration frames. |
+| FadeDuration | 12 | Segment lifetime, 1–120 frames |
+| SegmentLength | 32 | Merge short, nearly straight segments up to this length, 1–4096 leptons |
+| IgnoreVertical | no | Break the trail on purely vertical movement |
+| BreakDistance | 1024 | Restart after a larger single-frame move, 1–8192 leptons |
+
+The left edge of the image is the tail and the right edge is the head. Texture colors are multiplied by the tint. Both Color and TailColor default to white for textures. Omit the extension to search WebP, PNG (including APNG), then SHP. Each format checks loose files before mounted MIX archives. SHP uses anim.pal with index 0 transparent. Textures work independently of SHP.ExtendedFormats.
+
+The decoded texture cache holds up to 32 MiB. Styles share a single copy of each file. If a texture cannot load, the game logs the error and skips that style.
+
+```ini
+; Copy examples/ArtSp/sfglow.png into the game directory.
+[HTNK]
+MotionTrail0.Type=GlowWake
+MotionTrail0.FLH=-96,0,32
+
+[GlowWake]
+Texture=sfglow
+Texture.Mode=Stretch
+Texture.Blend=Additive
+Width=12
+Length=512
+JetLength=192
+FadeDuration=16
+```
+
+Cloaking, transport and fog interrupt the trail. Loading a save starts a fresh trail at the object's current position.
+
 ## Weapon tracers
 
-To draw a tracer for each shrapnel fragment, set `Tracer` on the child weapon named by `ShrapnelWeapon`. Each fragment starts at the impact point and aims at its own target. `Tracer.Every` counts launched fragments. This also works with native ground shrapnel when air targeting is disabled.
-
-ArtSp is included in `Starfall.dll`. A tracer draws a short, moving streak between the muzzle and the point aimed at when a weapon fires. Set the weapon and firing interval in `rulesmd.ini`. Define the visual style in `artmd.ini`. Several weapons can reference the same section directly.
-
-For a golden tracer on the first, fourth and seventh M60 rounds, add this to `rulesmd.ini`.
-
-```ini
-[M60]
-Tracer=RifleGold
-Tracer.Every=3
-```
-
-Add the matching section to `artmd.ini`.
-
-```ini
-[RifleGold]
-Gradient=no
-Color=255,205,96
-TailColor=210,92,28
-Length=96
-Width=2
-Speed=192
-```
-
-### Weapon settings in rulesmd.ini
+A tracer travels in a straight line from the firing position to the original aim point. In `rulesmd.ini`, reference a [motion trail](#motion-trails) defined in `artmd.ini`. Multiple weapons can share a style and use different speeds and firing intervals.
 
 ```ini
 [WeaponID]
-Tracer=(art section ID)
-; Names the tracer style. Omit to disable the effect.
+Tracer=(motion trail style ID)
+; Omit to disable weapon tracers.
+
+Tracer.Speed=(positive integer, leptons per frame)
+; Visual speed. One cell is 256 leptons.
+; Default 192, range 1..2147483647.
 
 Tracer.Every=(positive integer)
-; Distance in shots between visible tracers.
-; Default: 1; range: 1..2147483647
+; Number of shots between visible tracers.
+; Default 1, range 1..2147483647.
 ```
 
-Each unit counts its shots separately for each weapon. Each round in a native burst counts once. When a shot produces extra targets through `MultiShot`, all successfully launched extra rounds share the original shot's tracer decision.
-
-### Style settings in artmd.ini
+This example draws a gold tracer every third shot, starting with the first. The tracer travels 20 leptons per frame.
 
 ```ini
-[StyleID]
-Gradient=(yes or no)
-; Set yes to blend from TailColor to Color and fade the tail into the background.
-; Default: no, use the opaque Color value for the entire streak.
+; rulesmd.ini
+[M60]
+Tracer=GoldTrail
+Tracer.Speed=20
+Tracer.Every=3
 
-Color=(red,green,blue)
-; Solid line color, or head color with Gradient=yes.
-; Default: 255,205,96; each channel: 0..255.
-
-TailColor=(red,green,blue)
-; Tail color with Gradient=yes.
-; Default: 210,92,28; each channel: 0..255. Validated when Gradient=yes.
-
-Length=(integer, leptons)
-; Maximum visible length. One cell is 256 leptons.
-; Default: 96; range: 1..4096.
-
-Width=(integer, pixels)
-; Line width.
-; Default: 2; range: 1..8.
-
-Speed=(positive integer, leptons per game frame)
-; Visual travel speed.
-; Default: 192; range: 1..2147483647.
+; artmd.ini
+[GoldTrail]
+Color=255,205,96
+Length=256
+Width=3
+FadeDuration=6
 ```
+
+Each unit counts shots separately for each weapon. Each round in a native burst counts once. Extra targets from `MultiShot` share the original shot's tracer decision. For `ShrapnelWeapon`, set `Tracer` on the child weapon. Each launched fragment counts separately and draws from the impact point toward its own target.
+
+Tracers work with `Inviso=yes`. A visible projectile can also draw its own trail independently of the tracer.
 
 The endpoint stays fixed if the target moves. For an instant `Inviso` projectile with `FlakScatter`, the endpoint uses the projectile's scattered location. The streak ends at its recorded point even when the weapon uses a curved or tracking projectile. Damage and impact timing follow the weapon. Only currently visible cells show the effect. Up to 512 streaks can be active at once. Loading a save clears existing streaks and restarts the visual shot counters. A missing style or an invalid setting is reported with its weapon and style ID in `Starfall.log`. The weapon continues to fire.

@@ -13,13 +13,16 @@
 #include <string_view>
 #include <vector>
 
+class AnimTypeClass;
+
 namespace Research {
 inline bool isTargetCategory(std::string_view value) {
     return value=="@infantry" || value=="@vehicle" || value=="@groundvehicle" || value=="@aircraft" || value=="@building";
 }
+template<auto matchType=TechnoIdentity::matches>
 inline bool matchesTarget(const std::vector<std::string>& targets,std::string_view type,std::string_view kind,bool groundVehicle=false) {
     for(const auto& target:targets) {
-        if(target=="*" || TechnoIdentity::matches(type,target)) return true;
+        if(target=="*" || matchType(type,target)) return true;
         if(target=="@groundvehicle" && kind=="vehicle" && groundVehicle) return true;
         if(isTargetCategory(target) && std::string_view(target).substr(1)==kind) return true;
     }
@@ -63,6 +66,7 @@ struct EffectSpec {
     std::vector<std::string> actions;
     int maxTargets=0;
     bool excludeSpawned=true;
+    AnimTypeClass* convertAnim=nullptr;
 };
 struct StageEffect : EffectSpec {std::string id;};
 struct Stage {
@@ -106,6 +110,7 @@ struct Option {
     std::map<std::string,int> initialCounters;
     bool excludeSpawned=true;
     bool naval=false;
+    AnimTypeClass* convertAnim=nullptr;
 };
 struct BondTier {
     std::string id;

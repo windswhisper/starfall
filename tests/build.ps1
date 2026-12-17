@@ -45,6 +45,9 @@ try {
         if($LASTEXITCODE) {throw "Compile failed: $key ($LASTEXITCODE)"}
         Save-BuildCache $stamp $fingerprint $Outputs
     }
+    $webp=@(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'references/libwebp') -Recurse -File | ForEach-Object FullName) + @((Join-Path $script:RepoRoot 'tools/build-webp.cmd'))
+    Build-Part webp '' $webp @((Join-Path $shared 'webp/webp.lib'))
+    $lua+=$webp
     Build-Part lua '' $lua @((Join-Path $shared 'lua/lua.lib'))
     $packSources=@('tools/build-resources.cmd','tools/pack-resources.cpp','src/BuiltinAssets.h','references/lua/LICENSE.txt') | ForEach-Object { Join-Path $script:RepoRoot $_ }
     $buttonArt=@('AreaAttack.shp','AutoBoard.shp') | ForEach-Object { Join-Path $script:RepoRoot "examples/ActSp/$_" }

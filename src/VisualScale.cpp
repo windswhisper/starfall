@@ -1,4 +1,5 @@
 #include "VisualScale.h"
+#include "../modules/ArtSp/ExtendedSprites.h"
 #include "ForceMove.h"
 #include "UnitMount.h"
 #include "../modules/ActSp/HighPlatforms.h"
@@ -31,11 +32,15 @@ static int rasterPercent(double value) {
     const double subpixelLimit=200.0*(512+std::max(view.Width,view.Height));
     return static_cast<int>(std::lround(std::clamp(value,1.0,subpixelLimit)));
 }
-int percent(DWORD id) {
+static double effectivePercent(DWORD id) {
     auto fixed=base.find(id);
     auto factor=state.find(id);
     if(fixed==base.end() && factor==state.end()) return 100;
-    return rasterPercent(std::max(static_cast<double>(minimum),(fixed==base.end()?100:fixed->second)*(factor==state.end()?1.0:factor->second)));
+    return std::max(static_cast<double>(minimum),(fixed==base.end()?100:fixed->second)*(factor==state.end()?1.0:factor->second));
+}
+int percent(DWORD id) {
+    const auto value=effectivePercent(id);
+    return value==100?100:rasterPercent(value);
 }
 void setStateFactor(TechnoClass* unit,double factor) {
     auto entry=state.find(unit->UniqueID);
@@ -108,6 +113,11 @@ static int animationPercent(ObjectClass* object) {
         if(anim->IsBuildingAnim) {
             if(anim->OwnerObject) return percent(anim->OwnerObject->UniqueID);
             if(auto building=buildingAnimationOwner(anim)) return percent(building->UniqueID);
+        }
+        // Only follow explicitly attached effects, never nearby explosions.
+        if(auto owner=anim->OwnerObject;owner && (owner->AbstractFlags&AbstractFlags::Techno)!=AbstractFlags::None) {
+            auto unit=static_cast<TechnoClass*>(owner);
+            if(unit->IsCrashing || unit->IsSinking) return percent(unit->UniqueID);
         }
     } else if(object->WhatAmI()==AbstractType::Building) return percent(id);
     return 100;
@@ -236,7 +246,11 @@ bool appendFrame(SHPStruct* source,SHPFile* file,int index,int scale,int slot,in
 // The native SHP drawer requests the shadow at frame + Frames/2. Supply a
 // two-frame shape, keeping palette indices and the center of the original canvas.
 SHPStruct* framePair(SHPStruct* source,int index,int scale,bool cleanBody=false) {
+    if(ArtSp::ExtendedSprites::active) source=ArtSp::ExtendedSprites::replacement(source);
     if(!source || index<0 || index>=source->Frames) return nullptr;
+    // Indexed SHP scaling would discard RGB and treat the alpha mask as palette indices.
+    if(ArtSp::ExtendedSprites::active && ArtSp::ExtendedSprites::owns(source))
+        return ArtSp::ExtendedSprites::scaled(source,index,scale,true);
     if(cacheBytes>8*1024*1024 && cacheFrame!=Unsorted::CurrentFrame) clearSprites();
     cacheFrame=Unsorted::CurrentFrame;
     auto canvas=[&](int original,int screen){return std::clamp(scaled(original,scale),1,std::min(32000,2*(screen+512)));};
@@ -259,6 +273,38 @@ SHPStruct* framePair(SHPStruct* source,int index,int scale,bool cleanBody=false)
 }
 }
 void clearSprites() { sprites.clear();cacheBytes=0;placementScales.clear();buildingAnimSlots.clear();fastVoxelTypes.clear(); }
+}
+
+// Both native and Phobos GetFLH finish here, after turret rotation, burst
+// mirroring and weapon selection. Transport ports delegated to the carrier
+// reach this point only on the carrier. Explicit shot origins are set later.
+DEFINE_HOOK(0x6F3D50, SF_ScaleWeaponFLH, 10) {
+    if(VisualScale::base.empty() && VisualScale::state.empty()) return 0;
+    auto firer=R->EBX<TechnoClass*>();
+    // Simulation coordinates must not depend on the local viewport's raster cap.
+    const auto scale=std::round(VisualScale::effectivePercent(firer->UniqueID));
+    if(scale==100) return 0;
+    auto& muzzle=*R->EAX<CoordStruct*>();
+    auto pivot=firer->GetRenderCoords();
+    // BuildingClass::GetFLH adds the voxel turret mount after this call.
+    // Include it in the relative offset without adding the native translation twice.
+    if(R->Stack<DWORD>(0xD8)==0x453A04) {
+        auto type=static_cast<BuildingClass*>(firer)->Type;
+        if(type->TurretAnimIsVoxel) {
+            auto offset=TacticalClass::Instance->ApplyMatrix_Pixel(type->GetBuildingAnim(BuildingAnimSlot::Turret).Position);
+            pivot.X-=offset.X;
+            pivot.Y-=offset.Y;
+        }
+    }
+    auto axis=[scale](int value,int center) {
+        return center+std::round((double(value)-center)*scale/100.0);
+    };
+    const auto x=axis(muzzle.X,pivot.X),y=axis(muzzle.Y,pivot.Y),z=axis(muzzle.Z,pivot.Z);
+    // Retain the original FLH if extreme magnification would leave the map grid.
+    constexpr int extent=512*256;
+    if(x>=0 && x<extent && y>=0 && y<extent && z>=INT_MIN && z<=INT_MAX)
+        muzzle={int(x),int(y),int(z)};
+    return 0;
 }
 
 // Phobos draws its placement ghost directly through CC_Draw_Shape, before the
@@ -324,6 +370,13 @@ DEFINE_HOOK(0x4AED70,SF_PlacementShapeScale,6) {
             R->Stack(4,shape);R->Stack<int>(8,0);
         }
     }
+    if(ArtSp::ExtendedSprites::active) {
+        auto source=R->Stack<SHPStruct*>(4);
+        auto image=ArtSp::ExtendedSprites::replacement(source);
+        if(image!=source) R->Stack(4,image);
+        if(auto palette=ArtSp::ExtendedSprites::select(image,R->Stack<int>(8),R->EDX<ConvertClass*>(),R->Stack<unsigned>(0x14),R->Stack<int>(0x28)))
+            R->EDX(palette);
+    }
     return 0;
 }
 
@@ -333,6 +386,13 @@ DEFINE_HOOK(0x423358, SF_ExplosionSpriteScale, 6) {
     if(VisualScale::explosions.empty() && VisualScale::attachedAnims.empty() && VisualScale::state.empty() && VisualScale::base.empty()) return 0;
     const int scale=VisualScale::animationPercent(R->ESI<ObjectClass*>());
     if(scale==100) return 0;
+    if(ArtSp::ExtendedSprites::active && ArtSp::ExtendedSprites::owns(R->Stack<SHPStruct*>(0x28))) {
+        if(auto hd=ArtSp::ExtendedSprites::scaled(R->Stack<SHPStruct*>(0x28),R->Stack<int>(0x2C),scale)) {
+            R->Stack(0x28,hd);
+            R->Stack<int>(0x2C,0);
+        }
+        return 0;
+    }
     auto shape=VisualScale::framePair(R->Stack<SHPStruct*>(0x28),R->Stack<int>(0x2C),
         scale);
     if(shape) {

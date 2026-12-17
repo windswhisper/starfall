@@ -529,7 +529,7 @@ static bool applyEffect(HouseClass* h,const Research::EffectSpec& o,int source,b
     vector<TechnoClass*> targets;
     for(auto unit:TechnoClass::Array) if(matchesConversion(unit,h,from,to)) targets.push_back(unit);
     int changed=0;
-    for(auto unit:targets) if(matchesConversion(unit,h,from,to) && Runtime::transformUnit(unit,to)) ++changed;
+    for(auto unit:targets) if(matchesConversion(unit,h,from,to) && Runtime::transformUnit(unit,to,o.convertAnim)) ++changed;
     return changed>0;
 }
 bool applyResearchEffect(HouseClass* house,const EffectSpec& effect,int source) {
@@ -642,7 +642,7 @@ CostAdjustment costAdjustment(const HouseClass* house,TechnoTypeClass* type) {
     auto& sum=it->second;
     if(!added) return sum;
     const auto id=lower(type->ID);
-    auto targetsType=[&](const auto& types) {return std::any_of(types.begin(),types.end(),[&](const auto& target){return TechnoIdentity::matches(id,target);});};
+    auto targetsType=[&](const auto& types) {return std::any_of(types.begin(),types.end(),[&](const auto& target){return TechnoIdentity::matchesResearch(id,target);});};
     const auto category=sidebarCategory(type);
     auto collect=[&](const auto& e,int copies) {
         using Research::Effect;

@@ -58,7 +58,8 @@ int index(const TechnoTypeClass* t) {
 void clear() {
     inheritedTurretRates.clear();
     rotations.clear();bases.clear();parents.clear();ancestry.clear();
-    TechnoIdentity::ancestors.clear();aliases.clear();rotatingTurrets.clear();resetPreview();
+    TechnoIdentity::ancestors.clear();TechnoIdentity::registeredResearchAs.clear();
+    aliases.clear();rotatingTurrets.clear();resetPreview();
 }
 void enableTurretRotation(BuildingTypeClass* type) {rotatingTurrets.insert(type);}
 BuildingTypeClass* rotationParent(BuildingTypeClass* type) {
@@ -86,27 +87,36 @@ void restoreTurretRates() {
     for(auto building:BuildingClass::Array)
         if(ActSp::TurretArc::placementTurns.contains(building->UniqueID)) applyTurretRate(building);
 }
+static void indexParent(const TechnoTypeClass* type,const TechnoTypeClass* parent) {
+    std::set<const TechnoTypeClass*> seen{type};
+    std::vector<const TechnoTypeClass*> chain;
+    while(parent && seen.insert(parent).second) {
+        chain.push_back(parent);
+        auto it=parents.find(parent);parent=it==parents.end()?nullptr:it->second;
+    }
+    if(parent) {ConfigText::configLog(std::string("[")+type->ID+"] cyclic TechnoType.CountsAs");return;}
+    auto& names=TechnoIdentity::ancestors[ConfigText::lower(type->ID)];
+    for(auto t:chain) {
+        names.push_back(ConfigText::lower(t->ID));
+        aliases.push_back({type->WhatAmI(),index(type),index(t)});
+    }
+    ancestry.emplace(type,std::move(chain));
+}
+void addRegisteredParent(TechnoTypeClass* type,TechnoTypeClass* parent) {
+    // A new recipe can only refer to already registered types. Existing
+    // chains, building orientations and the current placement stay intact.
+    if(!parents.emplace(type,parent).second) return;
+    const bool first=aliases.empty();
+    indexParent(type,parent);
+    if(first && !aliases.empty()) Research::Detail::installBuildLimitChecks();
+}
 void finalize(bool (*hasExplicitROT)(BuildingTypeClass*)) {
     for(auto [variant,base]:bases) {
         if(rotatingTurrets.contains(base) && base->ROT>0 && variant->Turret && !variant->ROT && !hasExplicitROT(variant))
             inheritedTurretRates.emplace(variant,base->ROT);
     }
     restoreTurretRates();
-    for(auto [type,parent]:parents) {
-        std::set<const TechnoTypeClass*> seen{type};
-        std::vector<const TechnoTypeClass*> chain;
-        while(parent && seen.insert(parent).second) {
-            chain.push_back(parent);
-            auto it=parents.find(parent);parent=it==parents.end()?nullptr:it->second;
-        }
-        if(parent) {ConfigText::configLog(std::string("[")+type->ID+"] cyclic TechnoType.CountsAs");continue;}
-        ancestry.emplace(type,chain);
-        auto& names=TechnoIdentity::ancestors[ConfigText::lower(type->ID)];
-        for(auto t:chain) {
-            names.push_back(ConfigText::lower(t->ID));
-            aliases.push_back({type->WhatAmI(),index(type),index(t)});
-        }
-    }
+    for(auto [type,parent]:parents) indexParent(type,parent);
     if(!aliases.empty()) Research::Detail::installBuildLimitChecks();
 }
 bool matches(const TechnoTypeClass* actual,const TechnoTypeClass* required) {

@@ -30,6 +30,7 @@ void unlock(HouseClass* owner,const char* id,Research::Rarity rarity) {
         if(Research::options[i].id==id) index=i;
     check(index>=0 && Research::options[index].rarity==rarity && Research::available(index),"research available with expected rarity");
     Research::unlocked[owner->ArrayIndex].insert(id);Research::clearOfferCache();
+    Research::Detail::changedPassiveHouses.insert(owner->ArrayIndex);flushResearchGrants();
     discoverAuras=true;
 }
 bool boosted(TechnoClass* unit) {
@@ -181,6 +182,25 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexGameplay,5) {
             if(empty) {offset={short(x-40),short(y-60)};clear=true;}
         }
         check(clear,"clear fixture area");
+        auto conscript=place("E2",owner,{42,70});
+        conscript->Veterancy.SetElite();
+        int expectedMax=UnitHealth::read(conscript).maximum;
+        unlock(owner,"sf_hx_levelup",Research::Rarity::Common);settle();
+        check(conscript->Veterancy.IsRookie() && UnitHealth::read(conscript).maximum==expectedMax &&
+            conscript->FirepowerMultiplier==1.0,"existing elite retrains without retroactive rewards");
+        observeTransitions();dispatch();
+        for(int level=1;level<=12;++level) {
+            const bool elite=level%2==0;
+            conscript->Veterancy.Veterancy=elite?2.0f:1.0f;
+            observeTransitions();dispatch();
+            expectedMax+=(expectedMax*20+50)/100;
+            check(UnitHealth::read(conscript).maximum==expectedMax &&
+                std::abs(conscript->FirepowerMultiplier-(1+level*0.2))<0.0001 &&
+                VisualScale::percent(conscript->UniqueID)==std::min(100+20*level,300),"repeat promotion awards all stats within caps");
+            check(elite?conscript->Veterancy.IsRookie():conscript->Veterancy.IsVeteran(),"elite returns to training");
+            observeTransitions();dispatch();
+            check(UnitHealth::read(conscript).maximum==expectedMax,"no bonus on reset or idle");
+        }
         const auto ownerAllies=owner->Allies,foeAllies=foe->Allies;
         owner->Allies.Add(foe);foe->Allies.Add(owner);
         auto coil=place("TESLA",owner,{55,65});
@@ -222,22 +242,6 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexGameplay,5) {
         // Remove the infantry candidate so the pair of nearby tanks is unambiguous.
         foot->Limbo();clusterShot(gi,victim,other);
         unlock(owner,"sf_hx_prismconversion",Research::Rarity::Epic);
-        auto conscript=place("E2",owner,{42,70});
-        unlock(owner,"sf_hx_levelup",Research::Rarity::Common);
-        conscript->Veterancy.Veterancy=0;previousState.erase(conscript->UniqueID);observeTransitions();dispatch();
-        const auto initialMax=UnitHealth::read(conscript).maximum;
-        const auto firstMax=initialMax+(initialMax*50+50)/100;
-        const auto secondMax=firstMax+(firstMax*50+50)/100;
-        conscript->Veterancy.Veterancy=1;observeTransitions();dispatch();
-        check(UnitHealth::read(conscript).maximum==firstMax && std::abs(conscript->FirepowerMultiplier-1.2)<0.0001 &&
-            VisualScale::percent(conscript->UniqueID)==150,"level up veteran grants health damage and size");
-        conscript->Veterancy.Veterancy=2;observeTransitions();dispatch();
-        check(UnitHealth::read(conscript).maximum==secondMax && std::abs(conscript->FirepowerMultiplier-1.4)<0.0001 &&
-            VisualScale::percent(conscript->UniqueID)==200,"level up elite accumulates permanent bonuses");
-        observeTransitions();dispatch();
-        Research::unlocked[owner->ArrayIndex].erase("sf_hx_levelup");settle();
-        check(UnitHealth::read(conscript).maximum==secondMax && std::abs(conscript->FirepowerMultiplier-1.4)<0.0001 &&
-            VisualScale::percent(conscript->UniqueID)==200,"level up does not repeat and bonuses remain permanent");
         for(auto unit:TechnoClass::Array) unit->Deactivate();
     }
     if(frame==45) {

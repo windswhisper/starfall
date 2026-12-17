@@ -10,6 +10,7 @@ class CounterClass;
 namespace PlacementRotations {
 void clear();
 void addParent(TechnoTypeClass* type,TechnoTypeClass* parent);
+void addRegisteredParent(TechnoTypeClass* type,TechnoTypeClass* parent);
 BuildingTypeClass* rotationParent(BuildingTypeClass* type);
 void enableTurretRotation(BuildingTypeClass* type);
 void drawTurretDirection();

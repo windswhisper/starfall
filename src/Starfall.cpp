@@ -31,12 +31,14 @@
 #include "../modules/ActSp/ActSp.h"
 #include "ActionSequence.h"
 #include "../modules/ArtSp/Tracers.h"
+#include "../modules/ArtSp/MotionTrails.h"
 #include "../modules/ArtSp/TipsLabel.h"
 #include "../modules/ArtSp/StatusUI.h"
 #include "TimeStasis.h"
 #include "../modules/Logistics/Logistics.h"
 #include "../modules/Logistics/HarvestArt.h"
 #include "../modules/ArtSp/VisibleCloak.h"
+#include "../modules/ArtSp/ExtendedSprites.h"
 #include "../modules/ArtSp/ContinuousBeam.h"
 #include "../modules/ArtSp/TurretModels.h"
 #include "../modules/ActSp/TurretArc.h"
@@ -240,7 +242,19 @@ std::map<string,std::unique_ptr<SHPReference>> pickupImages;
 std::map<string, Skill> skills;
 std::map<string, Skill> weaponScripts;
 std::map<WeaponTypeClass*,const Skill*> weaponFireScripts;
-std::map<string, vector<string>> bindings;
+int passiveRank(TechnoClass* unit) {
+    return unit->Veterancy.IsElite()?2:unit->Veterancy.IsVeteran()?1:0;
+}
+struct NativePassives {
+    // Each nonempty rank list starts with all IDs from the preceding rank.
+    vector<string> normal,veteran,elite;
+    bool rankPromotion=false;
+    const vector<string>& forRank(int rank) const {
+        if(rank>=2 && !elite.empty()) return elite;
+        return rank>=1 && !veteran.empty()?veteran:normal;
+    }
+};
+std::map<string,NativePassives> bindings,mountedBindings;
 std::map<string,string> mapPassiveBindings;
 // Native map overrides are discarded from INI_Rules after loading the scenario.
 std::map<string,bool> mapPassengersBySize;
@@ -605,29 +619,49 @@ const char* kind(TechnoClass* t) {
 }
 #include "runtime/UnitMount.inc"
 
-const vector<string>& boundSkills(const char* typeID) {
-    if (!ready) readSkills();
-    auto [it, fresh] = bindings.try_emplace(typeID);
-    if(fresh) {
-        it->second=readBoundPassiveIds(typeID);
+const NativePassives& nativePassives(const char* typeID,bool mounted=false) {
+    if(!ready) readSkills();
+    auto [it,fresh]=(mounted?mountedBindings:bindings).try_emplace(typeID);
+    auto& result=it->second;
+    if(!fresh) return result;
+    auto& normal=result.normal;
+    normal=readBoundPassiveIds(typeID);
+    if(!mounted) {
         const auto type=lower(typeID);
         if(auto map=mapPassiveBindings.find(type);map!=mapPassiveBindings.end() &&
            validatePassiveReferenceCase(typeID,"Starfall.Passives",map->second))
-            for(const auto& id:split(map->second)) if(!includes(it->second,id)) it->second.push_back(id);
+            for(const auto& id:split(map->second)) if(!includes(normal,id)) normal.push_back(id);
         if(auto found=scriptBindings.find(type);found!=scriptBindings.end())
-            for(const auto& id:found->second) if(skills.contains(id) && !includes(it->second,id)) it->second.push_back(id);
-        for(const auto& id:it->second) if(!skills.contains(id))
-            configLog("["+string(typeID)+"] Starfall.Passives="+id+" - 引用的被动未注册或已停用");
+            for(const auto& id:found->second) if(skills.contains(id) && !includes(normal,id)) normal.push_back(id);
     }
-    return it->second;
+    for(const auto& id:normal) if(!skills.contains(id))
+        configLog("["+string(typeID)+"] Starfall.Passives="+id+" - 引用的被动未注册或已停用");
+    auto appendRank=[&](const char* key,const vector<string>& inherited,vector<string>& list) {
+        for(const auto& id:readBoundPassiveIds(typeID,key)) {
+            auto skill=skills.find(id);
+            if(skill==skills.end()) {
+                configLog("["+string(typeID)+"] "+key+"="+id+" - 引用的被动未注册或已停用");
+                continue;
+            }
+            if(includes(list.empty()?inherited:list,id)) continue;
+            if(list.empty()) list=inherited;
+            list.push_back(id);
+            const auto& trigger=skill->second.trigger;
+            result.rankPromotion|=trigger=="onpromote" || trigger=="onpromoteveteran" || trigger=="onpromoteelite";
+        }
+    };
+    appendRank("Starfall.VeteranPassives",normal,result.veteran);
+    appendRank("Starfall.ElitePassives",result.forRank(1),result.elite);
+    return result;
 }
-std::map<string,vector<string>> mountedBindings;
+const vector<string>& boundSkills(const char* typeID,int rank=0) {
+    return nativePassives(typeID).forRank(rank);
+}
+const NativePassives& nativePassives(TechnoClass* unit) {
+    return nativePassives(unit->GetTechnoType()->ID,UnitMount::mounted(unit));
+}
 const vector<string>& unitSkills(TechnoClass* unit) {
-    const auto type=unit->GetTechnoType()->ID;
-    if(!UnitMount::mounted(unit)) return boundSkills(type);
-    auto [it,added]=mountedBindings.try_emplace(type);
-    if(added) it->second=readBoundPassiveIds(type);
-    return it->second;
+    return nativePassives(unit).forRank(passiveRank(unit));
 }
 #include "runtime/ResearchPassives.inc"
 int researchLayers(TechnoClass* unit,const string& id,GrantRead mode=GrantRead::Sync) {
@@ -974,6 +1008,47 @@ bool expiryScheduled=false;
 unsigned nextExpiry=0;
 #include "runtime/PassiveGrants.inc"
 
+// Rank gates the list at lookup time. Only affected units need a rank
+// observer for acquisition events and progress cleanup on demotion.
+struct RankWatch { TechnoClass* unit; int rank; };
+std::map<DWORD,RankWatch> rankWatches;
+std::map<DWORD,TechnoClass*> pendingRankBindings;
+bool seedRankBindings=true;
+void refreshRankBinding(TechnoClass* unit) {
+    if(!seedRankBindings && !skills.empty()) pendingRankBindings[unit->UniqueID]=unit;
+}
+void tickRankBindings() {
+    if(skills.empty()) return;
+    auto track=[](TechnoClass* unit) {
+        if(!alive(unit) || !unit->GetTechnoType()) return;
+        const auto uid=unit->UniqueID;
+        const auto& list=nativePassives(unit);
+        if(list.veteran.empty() && list.elite.empty()) {rankWatches.erase(uid);return;}
+        const int rank=passiveRank(unit);
+        if(rankWatches.try_emplace(uid,unit,rank).second && rank>0)
+            queueGainCheck(uid);
+    };
+    if(seedRankBindings) {
+        for(auto unit:TechnoClass::Array) track(unit);
+        seedRankBindings=false;
+    } else for(auto [id,unit]:pendingRankBindings) track(unit);
+    pendingRankBindings.clear();
+    for(auto& [id,watch]:rankWatches) {
+        auto unit=watch.unit;
+        if(!alive(unit)) continue;
+        const int rank=passiveRank(unit);
+        if(rank==watch.rank) continue;
+        const auto& list=nativePassives(unit);
+        const auto& before=list.forRank(watch.rank);
+        const auto& after=list.forRank(rank);
+        watch.rank=rank;
+        if(before.size()==after.size()) continue;
+        for(size_t i=after.size();i<before.size();++i)
+            clearGrantProgress(unit,before[i]);
+        queueGainCheck(id);
+    }
+}
+
 void tickIntervals() {
     if(!anyIntervals && periodic.empty()) return;
     const unsigned frame=Unsorted::CurrentFrame;
@@ -1007,9 +1082,12 @@ void observeTransitions() {
     vector<string> ids;
     for(auto* u:TechnoClass::Array) {
         if(!alive(u)) continue;
-        ids=unitSkills(u);
+        const auto& native=nativePassives(u);
+        const int rank=passiveRank(u);
+        ids=native.forRank(rank);
         extraSkills(u,&ids);
-        bool promo=false,deploy=false;
+        // Observe the lower rank even if the listener unlocks on promotion.
+        bool promo=native.rankPromotion,deploy=false;
         for(const auto& id:ids) {
             const auto it=skills.find(id);
             if(it==skills.end()) continue;
@@ -1022,7 +1100,6 @@ void observeTransitions() {
         }
         if(!promo && !deploy) { previousState.erase(u->UniqueID); continue; }
         bool deployed=deploy && deploymentOf(u)==DeployPosture::Deployed;
-        int rank=u->Veterancy.IsElite()?2:u->Veterancy.IsVeteran()?1:0;
         Transition now{rank,deployed};
         auto [it,fresh]=previousState.try_emplace(u->UniqueID,now);
         if(!fresh) {
@@ -1312,10 +1389,12 @@ void reset() {
     pickupTypes.clear();
     groundPickups.clear();
     SonicRipple::clear();
+    ArtSp::MotionTrails::clear();
     ArtSp::Tracers::clearTrails();
     ArtSp::Tracers::clearRules();
     ArtSp::TipsLabel::clear();
     Logistics::reset();
+    ArtSp::ExtendedSprites::reset();
     ArtSp::VisibleCloak::reset();
     ArtSp::ContinuousBeam::reset();
     ActSp::RockerPitch::reset();
@@ -1452,12 +1531,27 @@ void reset() {
     delayedResults.clear();
     InfantryCastArt::playing.clear();
     bindings.clear();
+    rankWatches.clear();pendingRankBindings.clear();seedRankBindings=true;
     weaponFireScripts.clear();
     weaponScripts.clear();
     skills.clear();
     ready=false;
 }
 } // namespace
+
+bool ArtSp::TipsLabel::format(std::wstring& text,TechnoClass* unit,const std::vector<PassiveRules::TooltipSegment>& parts) {
+    return formatUnitText(text,unit,parts,UnitHealth::snapshot(unit),{},-1);
+}
+
+ArtSp::ExtendedSprites::BodyTint ArtSp::ExtendedSprites::resolveTint(ConvertClass* palette) {
+    // A derived body palette already includes the passive tint. Recover the
+    // original for lighting and apply the same blend once to true-color art.
+    if(!passiveTints.empty()) for(const auto& [key,entry]:bodyPalettes) {
+        if(entry.drawer.get()==palette)
+            return {std::get<0>(key),static_cast<WORD>(std::get<1>(key)),std::get<2>(key)};
+    }
+    return {palette,0,0};
+}
 
 bool ArtSp::ContinuousBeam::eligibleExtra(TechnoClass* firer,WeaponTypeClass* weapon,TechnoClass* target) {
     return firer->Owner && weapon->Warhead && SplitFire::Filter(firer->Owner,weapon,weapon->Warhead).accepts(target);
@@ -1601,7 +1695,15 @@ bool Research::Detail::Runtime::conversionSupportsTypes(const TechnoTypeClass* f
     return publicPhobosConverter() || nativeConversionTypesSafe(from,to);
 }
 bool Research::Detail::Runtime::canTransformUnit(TechnoClass* unit,TechnoTypeClass* to) { return ::canTransformUnit(unit,to); }
-bool Research::Detail::Runtime::transformUnit(TechnoClass* unit,TechnoTypeClass* to) { return ::transformUnit(unit,to); }
+bool Research::Detail::Runtime::transformUnit(TechnoClass* unit,TechnoTypeClass* to,AnimTypeClass* convertAnim) {
+    if(!convertAnim) return ::transformUnit(unit,to);
+    // The building fallback transfers the original ID to a replacement object.
+    TargetClass handle(unit);
+    if(!::transformUnit(unit,to)) return false;
+    if(auto result=handle.As_Techno();alive(result) && result->GetTechnoType()==to)
+        playSkillAnim(convertAnim,result,result->Location,result->Owner);
+    return true;
+}
 
 bool TrainingOrders::entryCell(const FootClass* u,const CellClass* c) {return Training::entryCell(u,c);}
 namespace UnitMount {
@@ -1806,7 +1908,8 @@ DEFINE_HOOK(0x68AD2F, SF_MapPassiveBindings, 5) {
     mapRules=std::move(rules);
     ActionSequence::mapFields.clear();ActionSequence::collect(ini,ActionSequence::mapFields);
     if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();Training::read();}
-    mapPassiveBindings.clear();mapPassengersBySize.clear();bindings.clear();
+    mapPassiveBindings.clear();mapPassengersBySize.clear();bindings.clear();mountedBindings.clear();
+    rankWatches.clear();pendingRankBindings.clear();seedRankBindings=true;
     ProjectileScript::mapSpeeds.clear();ProjectileScript::weaponSpeeds.clear();
     if(ini) for(auto section=ini->Sections.First();section && section->IsValid();section=section->Next()) {
         if(!section->Name || strlen(section->Name)>127) continue;
@@ -1834,6 +1937,8 @@ DEFINE_HOOK(0x6F3259,SF_NearbyUnitCreated,7) {
     auto unit=R->ESI<TechnoClass*>();
     if(!Research::unlocked.empty()) pendingResearchUnits.insert(unit->UniqueID);
     queueGainCheck(unit->UniqueID);
+    refreshRankBinding(unit);
+    ArtSp::MotionTrails::refresh(unit);
     ArtSp::TipsLabel::refresh(unit);
     LuaNearby::moved(unit);
     Piercing::targetMoved(unit->UniqueID);
@@ -1844,6 +1949,8 @@ DEFINE_HOOK(0x502A95,SF_TipsLabelRegisterGain,6) {
     auto unit=R->ESI<TechnoClass*>();
     if(!Research::unlocked.empty()) pendingResearchUnits.insert(unit->UniqueID);
     queueGainCheck(unit->UniqueID);
+    refreshRankBinding(unit);
+    ArtSp::MotionTrails::refresh(unit);
     ArtSp::TipsLabel::refresh(unit);
     if(DirectControl::hasLocks) DirectControl::selectionDirty=true;
     return 0;
@@ -1871,16 +1978,19 @@ DEFINE_HOOK(0x47EA90,SF_NearbyCellRemoval,8) {
 // finished removing the child's footprint, including destruction outside Starfall.
 DEFINE_HOOK(0x5F6625,SF_MountUninit,7) {
     auto object=R->ESI<ObjectClass*>();
+    ArtSp::MotionTrails::forget(object);
     if(!UnitMount::links.empty() && (object->AbstractFlags & AbstractFlags::Techno)!=AbstractFlags::None)
         Mount::forget(object->UniqueID);
     return 0;
 }
 DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
+    ArtSp::MotionTrails::forget(R->ECX<TechnoClass*>());
     ArtSp::TipsLabel::forget(R->ECX<TechnoClass*>());
     ArtSp::ContinuousBeam::forget(R->ECX<TechnoClass*>());
     splitTargets.erase(R->ECX<TechnoClass*>()->UniqueID);
     ProjectileShield::forget(R->ECX<TechnoClass*>());
     auto id=R->ECX<TechnoClass*>()->UniqueID;
+    rankWatches.erase(id);pendingRankBindings.erase(id);
     StatusHUD::rows.erase(id);
     unitResearchPassives.erase(id);
     pendingResearchUnits.erase(id);
@@ -2107,6 +2217,7 @@ DEFINE_HOOK(0x6D4684,SF_DrawRewardText,6) {
     PlacementExclusion::draw();
     PlacementRotations::drawTurretDirection();
     ArtSp::ContinuousBeam::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
+    ArtSp::MotionTrails::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
     ArtSp::Tracers::draw(DSurface::Temp,{0,0,DSurface::ViewBounds.Width,DSurface::ViewBounds.Height},Unsorted::CurrentFrame);
     StatusHUD::draw();
     ArtSp::TipsLabel::draw(StatusHUD::rows.empty()?nullptr:StatusHUD::lift);
@@ -2119,6 +2230,7 @@ DEFINE_HOOK(0x6D4684,SF_DrawRewardText,6) {
 // Only refresh transforms here; orders, firing and transport transitions run once in SF_Frame.
 DEFINE_HOOK(0x55DE9A,SF_MountFinalPose,5) {
     Mount::finishFrame();
+    ArtSp::MotionTrails::tick(Unsorted::CurrentFrame);
     return 0;
 }
 
@@ -2154,6 +2266,7 @@ DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
             Research::Detail::checkBonds(house);Research::Detail::checkStages(house);
         }
     }
+    tickRankBindings();
     refreshSpawnGrants();
     expireWarheadGrants();
     refreshAuras();

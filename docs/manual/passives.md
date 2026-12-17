@@ -54,6 +54,13 @@ While a unit is held by a temporal beam, its `OnInterval` timer pauses and its `
 Starfall.Passives=(comma-separated passive IDs)
 ; Binds registered passives to this unit type.
 
+Starfall.VeteranPassives=(comma-separated passive IDs)
+; Grants additional passives at Veteran and Elite, including units that start at either rank.
+
+Starfall.ElitePassives=(comma-separated passive IDs)
+; Grants additional passives on promotion to Elite or when a unit starts at Elite.
+; Each ID applies once across all three lists. Demotion preserves passives still granted by rank or another source.
+
 [PassiveID]
 Trigger=(trigger ID)
 ; Selects the event or continuous state.
@@ -436,6 +443,17 @@ Modifier.FirepowerMultiplier=(number or formula)
 ; Firepower.
 ; Accepted value: Number or formula, 0 < value <= 100
 
+Modifier.MotionTrail0.Type=(motion trail style ID)
+; WhileState only. Adds a trail to the infantry, vehicle or aircraft holding the passive.
+; Use consecutive slots 0..7 per passive. Styles come from artmd.ini. Existing trails remain active.
+; Stacks share one set of slots. The remaining trail fades when the state ends.
+
+Modifier.MotionTrail0.FLH=(forward,lateral,height)
+; Defaults to 0,0,0. Each component accepts -4096..4096 leptons.
+
+Modifier.MotionTrail0.IsOnTurret=(yes or no)
+; Follow the turret if present. Defaults to no for body facing.
+
 Modifier.TooltipText=(text with optional formulas)
 ; Append one line below the native name when the mouse hovers over this unit and the passive is active. Each formula reads this unit's state. If a value is unavailable, omit that passive's line.
 ; Accepted value: Text with optional inline $(...) formulas
@@ -466,6 +484,7 @@ Modifier.PowerMultiplier=(number or formula)
 ; Accepted value: Number or formula, 0 <= value <= 100
 
 Modifier.VisualScale=(number or formula)
+; During a crash or sinking, the unit and its attached animations retain the last combined scale, including across saves.
 ; Unit/building drawing scale, not footprint. Building body, voxel turret and native owned animations follow the same scale. Set voxel turret offsets (TurretAnimX, TurretAnimY) in ordinary-size pixels. The renderer scales the mounting point and barrel with the body. Configure the foundation and fire offsets separately in art.
 ; Accepted value: 0.01..2.00, e.g. $(2 - Self.Health / Self.MaxHealth)
 
@@ -874,7 +893,7 @@ Action=ChangeFireRate
 
 Action=ChangeScale
 ; Action.Percent accepts signed nonzero integer percentage points or an event formula. $(This.Stack * 1.5%) adds 1.5 points per stack, retaining fractions across triggers and saves.
-; Permanently change mobile-unit drawing size.
+; Permanently change mobile-unit drawing size. This combines with the active scale factor during a crash or sinking.
 
 Action=ChangeProjectileScale
 ; Action.Percent accepts signed nonzero integer percentage points or an event formula. $(This.Stack * 1.5%) adds 1.5 points per stack, retaining fractions across triggers and saves.
@@ -1299,9 +1318,11 @@ Action.Target=Self
 Action.UnitType=NAHAND
 ```
 
-Lua uses the same result, e.g. `ctx:action("Transform", {Target=building, UnitType="NAHAND"})`. A rejected conversion returns `false` and preserves the original building. The engine replaces its native object at the same site, handing the original public ID to the new object. Starfall rebinds its live-object references before retiring the previous object. Lua unit handles, `ctx.state`, queued callbacks and their data, granted passives, stacks, cooldowns, timers and controlled Lua animations therefore continue using the same identity. Temporary grants keep their original expiry frame; conversion does not renew their duration. Owner, veterancy, proportional health, extra maximum-health points and native iron-curtain time are retained. Native building placement updates the owner's building counts, power and production availability for the new type. The private save format is unchanged.
+Lua uses the same result, e.g. `ctx:action("Transform", {Target=building, UnitType="NAHAND"})`. A rejected conversion returns `false` and preserves the original building. Compatible buildings change type on the original object. Other eligible empty buildings use the existing replacement path with ID handoff. Lua unit handles, `ctx.state`, queued callbacks and their data, granted passives, stacks, cooldowns, timers and controlled Lua animations therefore continue using the same identity. Temporary grants keep their original expiry frame; conversion does not renew their duration. Owner, veterancy, proportional health, extra maximum-health points and native iron-curtain time are retained. Conversion updates the owner's building counts, power and production availability for the new type. The private save format is unchanged.
 
-Construction/selling, active production, passengers, garrison occupants, upgrades, docking/radio links, mind-control/spawn/slave/temporal controllers, C4, attached map-trigger tags and other linked native states can prevent conversion. Third-party extension-owned per-object effects are outside this preservation contract. Building conversion uses native creation/placement rather than the FootClass-only Phobos conversion API.
+In-place conversion preserves garrison occupants, absorbed passengers and fully docked tank bunker units. Both types must support the same role and the destination must accommodate every occupant. Passenger count or size follows the destination's `Passengers.BySize` setting. Failure leaves occupants inside. In-place conversion supports the original engine and the verified Phobos B48 build. Other Phobos builds use the empty-building fallback only.
+
+Construction, selling, active production, installed upgrades, docking in progress, mind control, spawn/slave/temporal controllers, C4 and attached map-trigger tags can prevent conversion. Third-party per-object effects are outside the preservation contract.
 
 ### Land before vehicle transformation
 

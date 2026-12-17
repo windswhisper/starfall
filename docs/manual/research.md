@@ -398,6 +398,9 @@ FromType=(infantry type ID)
 ToType=(infantry type ID)
 ; Destination infantry type.
 ; Required
+
+ConvertAnim=(animation ID)
+; Optional. Plays once on each successfully converted infantry unit.
 ```
 
 #### ConvertVehicle
@@ -416,17 +419,22 @@ FromType=(vehicle type ID)
 ToType=(vehicle type ID)
 ; Destination vehicle type.
 ; Required
+
+ConvertAnim=(animation ID)
+; Optional. Plays once on each successfully converted vehicle.
 ```
 
 #### ConvertBuilding
 
-Converts eligible buildings owned by the acquiring player at the time of acquisition. The source and destination must have matching foundations and bibs. A project with this single effect requires an eligible building. Construction, selling, active production, occupants and installed upgrades can prevent conversion.
+Converts eligible buildings owned by the acquiring player at the time of acquisition. The source and destination must have matching foundations and bibs. A project with this single effect requires an eligible building. Compatible buildings retain their occupants during [in-place conversion](passives.md#building-transformation). Insufficient capacity, incompatible occupants, construction, selling, active production and installed upgrades prevent conversion. Only empty buildings can use the replacement fallback.
 
 ```ini
 [RetrofitBarracks]
 Effect=ConvertBuilding
 FromType=NAHAND
 ToType=GAPOWR
+ConvertAnim=PIFF
+; Optional. Plays once on each converted building, including replacement buildings.
 ```
 
 #### Research targeting for variants

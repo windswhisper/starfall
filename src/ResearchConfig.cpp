@@ -4,6 +4,7 @@
 #include "ConfigText.h"
 #include "UISkin.h"
 #include <CCINIClass.h>
+#include <AnimTypeClass.h>
 #include <TechnoTypeClass.h>
 #include <fstream>
 
@@ -399,6 +400,13 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     };
     auto readEffectFields=[&](auto& effect,const string& section) {
         if(effect.effect==E::Passive) effect.excludeSpawned=readSwitch(section,"ExcludeSpawned",true);
+        if(effect.effect==E::ConvertInfantry || effect.effect==E::ConvertVehicle || effect.effect==E::ConvertBuilding) {
+            const auto id=trim(field(section,"ConvertAnim"));
+            if(!id.empty()) {
+                effect.convertAnim=AnimTypeClass::Find(id.c_str());
+                if(!effect.convertAnim) warn(section,"ConvertAnim","动画 ID 未注册，跳过特效，保留转换");
+            }
+        }
         if(effect.effect==E::BuildLimit) {
             auto raw=field(section,"BuildLimitModifier");
             auto change=readCostChange(raw,"");
@@ -522,7 +530,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         auto listValue=field(id,"Effects");
         const bool hasList=hasField(id,"Effects");
         static const std::set<string> projectKeys={"stages","counters","name","summary","detail","detail.decimals","targetlabel","icon","countries","naval","unlockwithtech","prerequisites","excludes","replaces","grantonly","rarity","effects","effect",
-            "repeatable","actions","maxtargets","buildlimitmodifier","costmodifier","category","credits","technology","superweapon","fromtype","totype","passive","targettypes","excludespawned","reward.rarity","reward.count","reward.researchoptions"};
+            "repeatable","actions","maxtargets","buildlimitmodifier","costmodifier","category","credits","technology","superweapon","fromtype","totype","convertanim","passive","targettypes","excludespawned","reward.rarity","reward.count","reward.researchoptions"};
         const auto stageIds=split(field(id,"Stages"));
         o.stagesOnly=!stageIds.empty() && !hasList && field(id,"Effect").empty() && o.passives.empty();
         if((hasList || o.stagesOnly) && !Runtime::hasPassive(id) && !TechnoTypeClass::Find(id.c_str())) warnUnknown(id,projectKeys);

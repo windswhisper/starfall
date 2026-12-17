@@ -126,7 +126,8 @@ MapRules collectMapRules(CCINIClass* ini,const char* registry) {
             if(!entry->Key || !entry->Value) continue;
             const bool status=id=="audiovisual" && (!_strnicmp(entry->Key,"StatusBar.",10) ||
                 !_strnicmp(entry->Key,"StatusNumber.",13) || !_strnicmp(entry->Key,"BuffIcons.",10));
-            if(concrete || status || !_strnicmp(entry->Key,"Training.",9) || !_stricmp(entry->Key,"RockerPitch") || !_strnicmp(entry->Key,"Logistics.",10) || !_stricmp(entry->Key,"PipScale") ||
+            if(concrete || status || !_stricmp(entry->Key,"Starfall.VeteranPassives") || !_stricmp(entry->Key,"Starfall.ElitePassives") ||
+               !_strnicmp(entry->Key,"Training.",9) || !_stricmp(entry->Key,"RockerPitch") || !_strnicmp(entry->Key,"Logistics.",10) || !_stricmp(entry->Key,"PipScale") ||
                (!_stricmp(entry->Key,"Action") || !_strnicmp(entry->Key,"Action.",7))) {
                 if(!*entry->Key || strlen(entry->Key)>2047 || strlen(entry->Value)>32767) continue;
                 string value=entry->Value;
@@ -494,6 +495,16 @@ bool validateRuleKeyCase(const string& section,const char* key) {
     });
 }
 
+static constexpr std::string_view trailPrefix="modifier.motiontrail";
+static string trailFieldName(const string& key) {
+    if(!key.starts_with(trailPrefix) || key.size()<=trailPrefix.size()+2) return {};
+    const auto index=key[trailPrefix.size()];
+    if(index<'0' || index>'7') return {};
+    for(auto suffix:{".Type",".FLH",".IsOnTurret"})
+        if(!_stricmp(key.c_str()+trailPrefix.size()+1,suffix))
+            return string("Modifier.MotionTrail")+index+suffix;
+    return {};
+}
 bool validatePassiveRuleCase(const string& section) {
     if(!strictCase || parsingScript) return true;
     // Runtime parsers use normalized keys. Keep the documented spelling here for author diagnostics.
@@ -535,6 +546,7 @@ bool validatePassiveRuleCase(const string& section) {
     }();
     return validateAuthoredKeys(section,[&](const string& key){
         auto normalized=lower(key);
+        if(normalized.starts_with(trailPrefix)) return trailFieldName(normalized);
         if(normalized.starts_with("script.param.")) return string("Script.Param.")+key.substr(13);
         auto found=names.find(normalized);
         return found==names.end()?string{}:string(found->second);
@@ -572,8 +584,7 @@ bool validatePassiveReferenceCase(const string& section,const char* key,const st
     return true;
 }
 
-vector<string> readBoundPassiveIds(const string& section) {
-    constexpr const char* key="Starfall.Passives";
+vector<string> readBoundPassiveIds(const string& section,const char* key) {
     const auto list=readRaw(section,key);
     if(list.empty() || !validateRuleSectionCase(section,key,section) || !validateRuleKeyCase(section,key)) return {};
     return validatePassiveReferenceCase(section,key,list)?split(list):vector<string>{};
@@ -611,16 +622,15 @@ bool activeField(const string& key) {
         "active.indicator.arrow.width","active.indicator.arrow.head","active.indicator.arrow.tail"};
     return keys.contains(key);
 }
-static bool readTooltipText(Skill& skill) {
-    const auto text=readLiteral(skill.id,"Modifier.TooltipText");
+bool compileUnitText(const string& section,const char* field,const string& text,vector<TooltipSegment>& parts) {
     if(text.empty()) return false;
     for(size_t pos=0;pos<text.size();) {
         const auto start=text.find("$(",pos);
-        auto& part=skill.tooltipText.emplace_back();
+        auto& part=parts.emplace_back();
         part.literal=ConfigText::displayText(text.substr(pos,start-pos));
         if(start==string::npos) break;
         const auto end=ConfigText::formulaEnd(text,start);
-        if(end==string::npos || !part.number.compile(skill.id,"Modifier.TooltipText",lower(text.substr(start,end-start))) ||
+        if(end==string::npos || !part.number.compile(section,field,lower(text.substr(start,end-start))) ||
            part.number.expression.usesDamage() || part.number.expression.usesSignal()) return false;
         pos=end;
     }
@@ -643,6 +653,7 @@ bool parseState(Skill& s,const std::set<string>& keys) {
        !condition("Condition.SelfMoving",16,4,{"no","yes"}) ||
        !condition("Condition.SelfCloak",12,2,{"uncloaked","cloaking","cloaked","uncloaking"})) return false;
     bool modifier=false;
+    int trailCount=0;
     for(const auto& key:keys) {
         if(s.status && (key.starts_with("statusbar.") || key.starts_with("statusnumber.") || key.starts_with("buff."))) continue;
         if(key=="tint.color" || key=="tint.strength" || key=="anim" || key=="anim.always" || key=="anim.whileready" || key=="gainanim" || key=="triggeranim" || key=="triggeranim.target" || key=="triggersound" || key=="triggersound.audience" || key=="triggereva" || key=="triggereva.audience" || key=="stack.max") continue;
@@ -668,8 +679,13 @@ bool parseState(Skill& s,const std::set<string>& keys) {
             s.deployPosture=value=="yes"?DeployPosture::Deployed:DeployPosture::Undeployed;
         } else if(key=="condition.statedurationseconds") {
             if(!stateConditions || !parseStateDelay(read(s.id,key.c_str()),s.stateDelayFrames)) return invalidField(s.id,key);
+        } else if(key.starts_with(trailPrefix)) {
+            if(!continuous || trailFieldName(key).empty()) return invalidField(s.id,key);
+            trailCount=std::max(trailCount,key[trailPrefix.size()]-'0'+1);
+            modifier=true;
         } else if(key=="modifier.tooltiptext") {
-            if(!continuous || !readTooltipText(s)) return invalidField(s.id,"Modifier.TooltipText");
+            if(!continuous || !compileUnitText(s.id,"Modifier.TooltipText",readLiteral(s.id,"Modifier.TooltipText"),s.tooltipText))
+                return invalidField(s.id,"Modifier.TooltipText");
             modifier=true;
         } else if(key=="modifier.tooltipdecimals") {
             s.tooltipDecimals=number(read(s.id,"Modifier.TooltipDecimals"));
@@ -863,6 +879,20 @@ bool parseState(Skill& s,const std::set<string>& keys) {
             if(!eventKeys.contains(key) && !actionField(key))
                 configLog("["+s.id+"] "+key+"="+read(s.id,key.c_str())+" - 事件被动不读取此字段，请核对拼写");
         }
+    }
+    for(int i=0;i<trailCount;++i) {
+        const string prefix="Modifier.MotionTrail"+std::to_string(i)+".";
+        const auto style=readRaw(s.id,(prefix+"Type").c_str());
+        if(style.empty() || style.find(',')!=string::npos) return invalidField(s.id,prefix+"Type");
+        ArtSp::MotionTrails::Slot slot;
+        if(!ArtSp::MotionTrails::parseOffset(readRaw(s.id,(prefix+"FLH").c_str()),slot.flh))
+            return invalidField(s.id,prefix+"FLH");
+        const auto turret=read(s.id,(prefix+"IsOnTurret").c_str(),"no");
+        if(turret!="yes" && turret!="no") return invalidField(s.id,prefix+"IsOnTurret");
+        slot.turret=turret=="yes";
+        // A missing local art file must never disable gameplay modifiers.
+        if(ArtSp::MotionTrails::resolveStyle(style,slot.style)) s.motionTrails.push_back(std::move(slot));
+        else configLog("["+s.id+"] "+prefix+"Type="+style+" - invalid artmd.ini trail, visual skipped");
     }
     if(s.aura.range) {
         auto& aura=s.aura;

@@ -100,6 +100,31 @@ void verifyVisualBindings(TechnoClass* firer,TechnoClass* aim,WeaponTypeClass* g
     firer->SetTarget(previous);
 }
 
+void verifyTypeIdentity(bool restored) {
+    auto base=UnitTypeClass::Find("HTNK");
+    auto model=UnitTypeClass::Find("MTNK");
+    auto before=RegisteredTypes::types.size();
+    auto derive=[](TechnoTypeClass* parent,RegisteredTypes::Fields fields) {
+        return TypeRecipes::registerType(parent->WhatAmI(),parent,std::move(fields));
+    };
+    auto research=derive(base,{{"Starfall.ResearchAs","MTNK"}});
+    verify(research && TechnoIdentity::matchesResearch(lower(research->ID),"mtnk") &&
+        !Research::matchesTarget({"mtnk"},lower(research->ID),"vehicle") &&
+        !PlacementRotations::matches(research,model),"ResearchAs is research-only");
+    auto general=derive(base,{{"TechnoType.CountsAs","MTNK"}});
+    verify(general && general!=research && PlacementRotations::matches(general,model) &&
+        Research::matchesTarget({"mtnk"},lower(general->ID),"vehicle") &&
+        TechnoIdentity::matchesResearch(lower(general->ID),"mtnk"),"CountsAs participates in normal and research filters");
+    auto child=derive(general,{{"TechnoType.CountsAs",general->ID},{"Starfall.ResearchAs","APOC"}});
+    verify(child && PlacementRotations::matches(child,model) && PlacementRotations::matches(child,general) &&
+        PlacementRotations::parentsOf(child).size()==2 && TechnoIdentity::matchesResearch(lower(child->ID),"apoc") &&
+        !TechnoIdentity::matches(lower(child->ID),"apoc") && TechnoIdentity::matches(lower(child->ID),"mtnk"),
+        "registered identity chain keeps separate research alias");
+    verify(derive(base,{{"TechnoType.CountsAs","MTNK"}})==general &&
+        PlacementRotations::parentsOf(general).size()==1 && RegisteredTypes::types.size()==before+(restored?0:3),
+        restored?"registered aliases restored before reuse":"registered aliases active immediately");
+}
+
 void verifyBatch(HouseClass* owner) {
     for(auto id:{"E1","ORCA","GAPOWR"}) {
         auto base=TechnoTypeClass::Find(id);
@@ -171,6 +196,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestRegisteredTypes,5) {
         flying->Detonate(victim->GetCoords());
         verify(victim->Health<before,"restored shell inflicted damage");
         verify(house->Available_Money()==money+7,"restored detonation callback ran once");
+        verifyTypeIdentity(true);
         verifyBatch(HouseClass::CurrentPlayer);
         auto root=InfantryTypeClass::Find("E1");
         verify(Research::Detail::productionType(house,root)==InfantryTypeClass::Find("FLAKT") &&
@@ -236,6 +262,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestRegisteredTypes,5) {
     verify(derived && RegisteredTypes::types.at(derived).base==second && derived->Cost==second->Strength &&
         TypeRecipes::iniField(derived,"CopyPart")=="CurrentModelPart","recipe uses current model rules and map INI");
     verify(batch!=specs.end() && caster && ActiveSkills::execute(owner->ArrayIndex,static_cast<int>(batch-specs.begin()),caster->UniqueID,caster->UniqueID,caster->GetMapCoords()),"register all categories");
+    verifyTypeIdentity(false);
     verifyBatch(owner);
     verify(grant("modelthird") && Research::Detail::productionType(owner,root)==InfantryTypeClass::Find("FLAKT"),
         "third upgrade wins despite earlier registration");

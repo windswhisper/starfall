@@ -190,6 +190,7 @@ public:
     struct Values { int current,maximum; std::optional<int> cost{},ammo{}; };
     // Live-only variables deliberately do not invent snapshots for queued events.
     struct LiveState { int rank; std::optional<int> powerOutput{},powerDrain{}; int gattlingStage=0,maxGattlingStage=0; std::optional<int> nearbyCount{}; };
+    bool usesCurrentPassive() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::CurrentStat || i.op==Op::Stack;}); }
     bool usesTriggerCount() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::CurrentStat && i.number==int(Stat::Triggers);}); }
     bool usesNearbyCount() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::NearbyCount;}); }
     bool usesLiveState() const { return std::any_of(code.begin(),code.end(),[](const auto& i){return i.op==Op::SelfRank || i.op==Op::GattlingStage || i.op==Op::MaxGattlingStage || i.op==Op::PowerOutput || i.op==Op::PowerDrain || i.op==Op::PowerSurplus;}); }

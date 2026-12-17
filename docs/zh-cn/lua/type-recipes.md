@@ -55,6 +55,17 @@
 | `AffectsAllies`、`Wall`、`Wood` | 布尔值。 |
 | `Verses` | 包含 11 个原版装甲倍率的数组；若需读取配置中的百分比列表，使用 `warheadIni`。 |
 
+## 临时类型的归属
+
+```lua
+local variant = ctx:registerType("MTNK", {
+    Passengers = 2,
+    ["Starfall.ResearchAs"] = "MTNK"
+})
+```
+
+这个车型能获得针对灰熊的科研效果。若要让普通类型筛选也视它为灰熊，可改用 `["TechnoType.CountsAs"] = "MTNK"`。两项的作用范围见[临时注册单位与建筑](../passives/actions/register-vehicle.md)。
+
 ## 注册约束
 
 - 武器和弹头的 `fields` 使用普通 INI 字段名，至少包含一项；值使用字符串、数字或布尔值。`Verses`、`AnimList` 等列表应填写逗号分隔的字符串。

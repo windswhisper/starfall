@@ -33,7 +33,7 @@ void readMap(CCINIClass* ini) {
         if(auto field=combat.find(key);field!=combat.end())
             mapOverrides["combatdamage"].insert(*field);
     auto visual=sectionFields(ini,"AudioVisual");
-    for(const char* key:{"Cloak.Visible","Cloak.Opacity"}) {
+    for(const char* key:{"Cloak.Visible","Cloak.Opacity","SHP.ExtendedFormats"}) {
         if(auto field=visual.find(key);field!=visual.end())
             mapOverrides["audiovisual"].insert(*field);
     }
@@ -80,6 +80,22 @@ std::optional<string> iniField(TechnoTypeClass* type,const char* key) {
     return configuredField(type,key);
 }
 
+void bindIdentity(TechnoTypeClass* type,bool incremental) {
+    if(auto raw=iniField(type,"TechnoType.CountsAs");raw && !raw->empty()) {
+        auto parent=TechnoTypeClass::Find(trim(*raw).c_str());
+        if(!parent || parent==type || parent->WhatAmI()!=type->WhatAmI())
+            configLog(string("[")+type->ID+"] invalid TechnoType.CountsAs="+*raw);
+        else if(incremental) PlacementRotations::addRegisteredParent(type,parent);
+        else PlacementRotations::addParent(type,parent);
+    }
+    if(!RegisteredTypes::contains(type)) return;
+    if(auto raw=iniField(type,"Starfall.ResearchAs");raw && !raw->empty()) {
+        auto parent=TechnoTypeClass::Find(trim(*raw).c_str());
+        if(parent && parent!=type) TechnoIdentity::registeredResearchAs[lower(type->ID)]=lower(parent->ID);
+        else configLog(string("[")+type->ID+"] invalid Starfall.ResearchAs="+*raw);
+    }
+}
+
 void bindPlacementRules() {
     PlacementRotations::clear();
     PlacementExclusion::clear();
@@ -87,13 +103,7 @@ void bindPlacementRules() {
         PlacementExclusion::configure(type,*range,iniField(type,"Placement.ExclusionTypes").value_or(""),
             iniField(type,"Placement.ExclusionHouses").value_or("All"),
             iniField(type,"Placement.ExclusionSHP").value_or(""));
-    for(auto type:TechnoTypeClass::Array) {
-        if(auto raw=iniField(type,"TechnoType.CountsAs")) {
-            auto parent=TechnoTypeClass::Find(trim(*raw).c_str());
-            if(parent && parent!=type && parent->WhatAmI()==type->WhatAmI()) PlacementRotations::addParent(type,parent);
-            else configLog(string("[")+type->ID+"] invalid TechnoType.CountsAs="+*raw);
-        }
-    }
+    for(auto type:TechnoTypeClass::Array) bindIdentity(type,false);
     for(auto type:BuildingTypeClass::Array) if(auto raw=iniField(type,"Placement.Rotations")) {
         vector<BuildingTypeClass*> variants;
         bool valid=BuildingSpawn::supported(type);
@@ -180,6 +190,7 @@ void bindGlobalRules() {
             if(auto it=section->second.find(key);it!=section->second.end()) return it->second;
         return PassiveRules::readRaw("AudioVisual",key);
     };
+    ArtSp::ExtendedSprites::configure(field("SHP.ExtendedFormats"));
     ArtSp::VisibleCloak::readGlobal(field("Cloak.Visible"),field("Cloak.Opacity"));
     for(auto type:InfantryTypeClass::Array) ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
     for(auto type:UnitTypeClass::Array) ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
@@ -325,6 +336,9 @@ Type* derive(Type* base,Fields overrides) {
         strcpy_s(type->UINameLabel,base->UINameLabel);type->UIName=base->UIName;
     }
     RegisteredTypes::types.emplace(type,RegisteredTypes::Design{base,std::move(overrides),std::move(inherited)});
+    bindIdentity(type,true);
+    ArtSp::ExtendedSprites::bindBody(type);
+    ArtSp::MotionTrails::bind(type);
     if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::InfantryType)
         ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
     if constexpr(Type::AbsID==AbstractType::UnitType) {bindTurretModel(type);bindFixedWing(type);}

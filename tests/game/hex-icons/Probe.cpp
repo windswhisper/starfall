@@ -106,14 +106,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexIcons,5) {
     Research::ensureReady();
     {
         const wchar_t* filename=L"图标验证.png";
-        HMODULE module=nullptr;
-        check(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            reinterpret_cast<LPCWSTR>(&loadPng),&module),"PNG module");
-        auto resource=FindResourceW(module,MAKEINTRESOURCEW(104),MAKEINTRESOURCEW(10));
-        check(resource!=nullptr,"PNG resource");
-        auto size=SizeofResource(module,resource);
-        auto bytes=LockResource(LoadResource(module,resource));
-        std::ofstream file(filename,std::ios::binary);file.write(static_cast<const char*>(bytes),size);file.close();
+        auto bytes=Resources::builtinBytes(104,128*1024*1024);
+        check(!bytes.empty(),"PNG resource");
+        std::ofstream file(filename,std::ios::binary);file.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());file.close();
         PngImage decoded;
         check(loadPng("图标验证.png",0,decoded) && !decoded.pixels.empty(),"UTF8 PNG file loaded");
         testFactionSkins();
@@ -225,13 +220,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexIcons,5) {
         DeleteFileA(file);
         check(imageFor(file,0,common,true)->pixels.empty(),"missing image cached");
         auto writeResource=[&](int id) {
-            HMODULE module=nullptr;
-            check(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                reinterpret_cast<LPCWSTR>(&loadPng),&module)!=0,"reload image module");
-            auto resource=FindResourceW(module,MAKEINTRESOURCEW(id),MAKEINTRESOURCEW(10));
-            auto bytes=LockResource(LoadResource(module,resource));auto size=SizeofResource(module,resource);
-            check(bytes && size,"reload image resource");
-            std::ofstream out(file,std::ios::binary);out.write(static_cast<const char*>(bytes),size);
+            auto bytes=Resources::builtinBytes(id,128*1024*1024);
+            check(!bytes.empty(),"reload image resource");
+            std::ofstream out(file,std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
         };
         writeResource(104);
         check(imageFor(file,0,common,true)->pixels.empty(),"missing image is not reopened every frame");

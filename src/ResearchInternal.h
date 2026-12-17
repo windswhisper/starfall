@@ -17,7 +17,7 @@ extern std::array<std::optional<std::array<int,3>>,rarityCount> rarityColors;
 using ResearchWarning=std::function<void(const std::string&,const char*,const std::string&)>;
 using EffectWarning=std::function<void(const char*,const std::string&)>;
 inline EffectSpec singleEffect(const Option& o) {
-    return {o.effect,o.passives,o.technologies,o.from,o.to,o.types,o.credits,o.cost,o.reward,o.superWeapon,o.limitDelta,o.actions,o.maxTargets,o.excludeSpawned};
+    return {o.effect,o.passives,o.technologies,o.from,o.to,o.types,o.credits,o.cost,o.reward,o.superWeapon,o.limitDelta,o.actions,o.maxTargets,o.excludeSpawned,o.convertAnim};
 }
 inline bool hasUnitActions(const Option& o) {
     return o.effectList?std::any_of(o.effects.begin(),o.effects.end(),[](const auto& e){return e.effect==Effect::ExecuteActions;}):
@@ -62,6 +62,6 @@ bool hasPassive(const std::string& id);
 bool eligibleHouse(HouseClass* house);
 bool conversionSupportsTypes(const TechnoTypeClass* from,const TechnoTypeClass* to);
 bool canTransformUnit(TechnoClass* unit,TechnoTypeClass* to);
-bool transformUnit(TechnoClass* unit,TechnoTypeClass* to);
+bool transformUnit(TechnoClass* unit,TechnoTypeClass* to,AnimTypeClass* convertAnim);
 }
 }

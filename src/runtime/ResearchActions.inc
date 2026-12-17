@@ -24,7 +24,7 @@ bool compileResearchAction(const string& section) {
 }
 static bool matchingRecipient(TechnoClass* unit,HouseClass* house,const vector<string>& types) {
     return alive(unit) && unit->Owner==house && unit->IsOnMap && !unit->InLimbo &&
-        matchesTarget(types,lower(unit->GetTechnoType()->ID),kind(unit),groundVehicle(unit));
+        matchesTarget<TechnoIdentity::matchesResearch>(types,lower(unit->GetTechnoType()->ID),kind(unit),groundVehicle(unit));
 }
 bool hasActionTargets(HouseClass* house,const vector<string>& types) {
     for(auto unit:TechnoClass::Array) if(matchingRecipient(unit,house,types)) return true;

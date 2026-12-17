@@ -137,6 +137,9 @@ FromType=(步兵类型 ID)
 ToType=(步兵类型 ID)
 ; 目标步兵类型。
 ; 必填。
+
+ConvertAnim=(动画 ID)
+; 每个成功转换的步兵在自身播放一次动画。默认不播放。
 ```
 
 Walk 步兵可与 Jumpjet 飞行兵或 Teleport 超时空步兵双向转换。科研只转换已在桥外可通行地面停稳的步兵，飞行中或传送显形中的单位会跳过。
@@ -155,6 +158,9 @@ FromType=(载具类型 ID)
 ToType=(载具类型 ID)
 ; 目标载具类型。
 ; 必填。
+
+ConvertAnim=(动画 ID)
+; 每个成功转换的载具在自身播放一次动画。默认不播放。
 ```
 
 Drive 和可降落的 Jumpjet 非海军载具可以相互转换，支持 Phobos B48。载具须静止在可通行的地面上，桥上无法转换。Drive 与 Hover、Hover 与 Ship 也可双向转换，要求目标型号可通行当前格，且两端均非水下型号。
@@ -175,9 +181,12 @@ FromType=(原建筑 ID)
 ToType=(目标建筑 ID)
 ; 指定转换后的建筑类型。
 ; 必填；两种建筑的实际占地和地基前沿须一致。
+
+ConvertAnim=(动画 ID)
+; 每座成功转换的建筑在自身播放一次动画。原地转换和重建均生效，默认不播放。
 ```
 
-转换保留建筑位置、生命比例和被动。建造或变卖中、有驻军、装有升级组件或正在生产等情况会跳过。侧栏型号可另配 `ReplaceProduction`。
+兼容建筑优先原地转换，保留位置、生命比例、被动及内部单位。容量不足、正在建造、变卖、生产或装有升级组件时跳过。仅空建筑可回退到重建方式。侧栏型号可另配 `ReplaceProduction`。
 
 ## 修改指定类型价格
 
@@ -281,6 +290,8 @@ Starfall.ResearchAs=(基础类型 ID)
 ; 使以基础类型为目标的 GrantPassive、ModifyTypeCost、ModifyBuildLimit 和 ExecuteActions 也作用于此变体。
 ; 只接受一个直接基础类型 ID。
 ```
+
+[临时注册](../passives/actions/register-vehicle.md)的类型也支持此字段。科研归属只影响上面四种科研结果。需要普通类型筛选也匹配原型时，使用 [TechnoType.CountsAs](../actsp/counts-as.md)。
 
 只针对变体的效果仍只影响变体。同一结果同时列出基础类型和变体时只应用一次，价格按各类型自身的基础价格计算。
 

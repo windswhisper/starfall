@@ -131,18 +131,45 @@ if ($Case -like 'hex-*') {
     foreach ($name in 'HexBrawl.lua','HexBrawl.rules.ini','HexBrawl.art.ini') {
         Copy-Item -LiteralPath (Join-Path $hexRoot $name) -Destination $run
     }
-    $effects = @{
-        'blind_effect.shp'='hxblind.shp'; 'pierce_effect.shp'='hxpierce.shp'; 'slow_effect.shp'='hxslow.shp'
-        'shield_effect.shp'='hxshield.shp'; 'shield_block_effect.shp'='hxshblk.shp'; 'deathwill_effect.shp'='hxlegacy.shp'
+    $jetTexture=Join-Path $hexRoot 'assets/vfx/hxjet.webp'
+    if(Test-Path -LiteralPath $jetTexture -PathType Leaf) { Copy-Item -LiteralPath $jetTexture -Destination $run }
+    # Earlier HexBrawl snapshots stored the same SHPs under descriptive names.
+    $legacyEffectNames = @{
+        'hxblind.shp'='blind_effect.shp'; 'hxpierce.shp'='pierce_effect.shp'; 'hxslow.shp'='slow_effect.shp'
+        'hxshield.shp'='shield_effect.shp'; 'hxshblk.shp'='shield_block_effect.shp'; 'hxlegacy.shp'='deathwill_effect.shp'
+        'hxreborn.shp'='rebirth_effect.shp'; 'hxgather.shp'='last_stand_gather_effect.shp'
+        'hxlast.shp'='last_stand_effect.shp'; 'hxerode.shp'='erosion_effect.shp'
+        'hxsplit.shp'='split_effect.shp'; 'hxrancor.shp'='rancor_effect.shp'
     }
-    foreach ($name in $effects.Keys) {
-        Copy-Item -LiteralPath (Join-Path $hexRoot "assets/vfx/$name") -Destination (Join-Path $run $effects[$name])
+    $optionalEffects = @('hxreborn.shp','hxgather.shp','hxlast.shp','hxerode.shp','hxsplit.shp','hxrancor.shp')
+    foreach ($name in $legacyEffectNames.Keys) {
+        $effect=Join-Path $hexRoot "assets/vfx/$name"
+        if (!(Test-Path -LiteralPath $effect -PathType Leaf)) {
+            $effect=Join-Path $hexRoot ("assets/vfx/"+$legacyEffectNames[$name])
+        }
+        if ($name -in $optionalEffects -and !(Test-Path -LiteralPath $effect -PathType Leaf)) { continue }
+        Copy-Item -LiteralPath $effect -Destination (Join-Path $run $name)
     }
     # Expedition's rulesmd.ini and artmd.ini load these includes from the game root.
     foreach ($kind in 'rules','art') {
         $include=Join-Path $run "${kind}_include.ini"
         [IO.File]::WriteAllText($include,"[#include]`r`n1=${kind}_triumph.ini`r`n2=HexBrawl.$kind.ini`r`n")
     }
+    if ($Case -eq 'hex-wall-fortification') {
+        Copy-Item -LiteralPath (Join-Path $fixture 'WallFortification.rules.ini') -Destination $run
+        [IO.File]::AppendAllText((Join-Path $run 'rules_include.ini'),"3=WallFortification.rules.ini`r`n")
+    }
+}
+if ($Case -in 'extended-sprites','motion-trails') {
+    Get-ChildItem -LiteralPath $fixture -File | Where-Object {
+        $_.Extension -in '.png','.webp','.mix' -or $_.Name -in 'Rules.ini','Art.ini'
+    } | Copy-Item -Destination $run
+    foreach($kind in 'rules','art') {
+        [IO.File]::WriteAllLines((Join-Path $run ($kind+'_include.ini')),@('[#include]',("1="+$kind+"_triumph.ini"),"2=$kind.ini"))
+    }
+}
+if ($Case -eq 'motion-trails') {
+    Copy-Item -LiteralPath (Join-Path $root 'examples/ArtSp/sfglow.png') -Destination $run
 }
 if ($Case -eq 'mix-assets') {
     Copy-Item -LiteralPath (Join-Path $fixture 'expandmd97.mix') -Destination $run
@@ -153,16 +180,17 @@ if ($Case -eq 'buff-icons') {
 } elseif ($Case -eq 'hex-icons') {
     Get-ChildItem -LiteralPath (Join-Path $hexRoot 'HexBrawlIconsPCX') -Filter '*.pcx' | Copy-Item -Destination $run
     Copy-Item -LiteralPath (Join-Path $fixture 'hx-test.pcx') -Destination (Join-Path $run 'hx-test.pcx')
-} elseif ($Case -in 'hex-gameplay','hex-fortress','hex-helicopter','hex-defense','hex-economy','hex-ordnance','hex-support','hex-tactics','hex-promotions','hex-combat-projects','hex-flying-grizzly','hex-test-lab') {
+} elseif ($Case -in 'hex-gameplay','hex-fortress','hex-helicopter','hex-defense','hex-economy','hex-ordnance','hex-support','hex-tactics','hex-promotions','hex-armor-camp','hex-targeted-upgrades','hex-combat-projects','hex-cabin-expansion','hex-wall-fortification','hex-gauss-rifle','hex-shrapnel','hex-flying-grizzly','hex-test-lab') {
     if($Case -eq 'hex-economy') {
         $path=Join-Path $run 'Starfall.ini'
         $text=[IO.File]::ReadAllText($path).Replace('[Starfall.PassiveTypes]',"[Starfall.PassiveTypes]`r`n9998=InvalidLiveEvent`r`n9999=InvalidLiveAction")
         $text += [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Starfall.ini'))
         [IO.File]::WriteAllText($path,$text)
     }
-    if($Case -eq 'hex-helicopter') {
+    if($Case -in 'hex-helicopter','hex-cabin-expansion') {
         $path=Join-Path $run 'Starfall.ini'
-        $text=[IO.File]::ReadAllText($path).Replace('[Starfall.PassiveTypes]',"[Starfall.PassiveTypes]`r`n9999=HelicopterTestShots")
+        $probe=if($Case -eq 'hex-helicopter'){'HelicopterTestShots'}else{'CabinTestShots'}
+        $text=[IO.File]::ReadAllText($path).Replace('[Starfall.PassiveTypes]',"[Starfall.PassiveTypes]`r`n9999=$probe")
         $text += [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Starfall.ini'))
         [IO.File]::WriteAllText($path,$text)
     }
@@ -243,6 +271,9 @@ if ($Case -eq 'direct-control') {
     Copy-Item -LiteralPath (Join-Path $fixture 'keyboardmd.ini') -Destination $run
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Rules.ini')))
 }
+if ($Case -eq 'hex-cabin-expansion') {
+    [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[SREF]`r`nImage=GTNK`r`n")
+}
 if ($Case -eq 'super-messages') {
     Copy-Item -LiteralPath (Join-Path $fixture 'Notify.lua') -Destination $run
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Rules.ini')))
@@ -287,7 +318,7 @@ if ($Case -eq 'weapon-script') {
 if ($Case -eq 'before-fire') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[120mm]`r`nBurst=3`r`n")
 }
-if ($Case -in 'spawn-passives','cloakable','visible-cloak','actsp','taunt-team','building-interactions','registered-type-actions','turret-arc','map-drop-pods','training-queue') {
+if ($Case -in 'spawn-passives','cloakable','visible-cloak','actsp','taunt-team','building-interactions','registered-type-actions','turret-arc','map-drop-pods','training-queue','building-transform') {
     if($Case -eq 'registered-type-actions') {Copy-Item -LiteralPath (Join-Path $fixture 'Equip.lua') -Destination $run}
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n"+[IO.File]::ReadAllText((Join-Path $fixture 'SpawnRules.ini')))
 }

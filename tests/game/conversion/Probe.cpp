@@ -57,7 +57,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestConversion,5) {
             check(guarded,"unsupported complex type skipped");
         }
         grantToUnit(unit,PassiveGrant{{"conversionmarker"},-1});
-        passiveStacks[unitId]["conversionmarker"]=2;
+        check(changeStacks(unitId,"conversionmarker",1,INT_MAX) &&
+              unitStacks(unit,"conversionmarker")==2,"two layers before conversion");
         check(transformUnit(unit,to),"conversion");
         check(unit->UniqueID==unitId && unit->Owner==oldOwner && unit->Type==to && unit->Veterancy.Veterancy==1.0f,"identity and ownership");
         check(house->CountOwnedNow(from)==beforeOld-1 && house->CountOwnedNow(to)==beforeNew+1,"house tracking");
@@ -89,8 +90,19 @@ DEFINE_HOOK(0x55B4EB,SF_TestConversion,5) {
         auto airAt=unit->GetCoords();airAt.Z+=512;
         check(aircraft && aircraft->Unlimbo(airAt,DirType::North),"aircraft fixture");
         check(transformUnit(aircraft,airTo) && aircraft->Type==airTo,"aircraft conversion");
+        std::vector<UnitClass*> converting;
+        for(auto u:UnitClass::Array) if(u->Owner==house && u->Type==from && canTransformUnit(u,to)) converting.push_back(u);
         Research::award(house->ArrayIndex,100);
         check(Research::purchase(house->ArrayIndex,0,house->Type->ID),"research conversion");
+        auto flashes=[](TechnoClass* owner) {
+            int count=0;
+            for(auto a:AnimClass::Array) if(a && a->Type==AnimTypeClass::Find("EXPLOSML") &&
+                a->OwnerObject==owner && a->Owner==owner->Owner && a->IsInert && a->RemainingIterations==1) ++count;
+            return count;
+        };
+        check(!converting.empty() && !flashes(unit) && !flashes(actionUnit) &&
+              std::all_of(converting.begin(),converting.end(),[&](auto u){return u->Type==to && flashes(u)==1;}),
+              "vehicle conversion animation once per changed unit");
         setupCarriers(house);
         std::ofstream("conversion.id")<<unitId;
     }

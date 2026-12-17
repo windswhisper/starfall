@@ -7,11 +7,11 @@ UnitClass* playerTank() {
         if(unit->Owner==HouseClass::CurrentPlayer && unit->Type==UnitTypeClass::Find("MTNK")) return unit;
     return nullptr;
 }
-bool hasTankLabel(CoordStruct coords,int bracketDelta) {
+bool hasTankLabel(CoordStruct coords,int bracketDelta,const wchar_t* text=L"灰熊坦克") {
     auto tactical=TacticalClass::Instance;
     auto surface=DSurface::Composite;
     GScreenClass::Instance.Render();
-    const auto& mask=ResearchText::maskFor(L"灰熊坦克",13);
+    const auto& mask=ResearchText::maskFor(text,13);
     auto point=tactical->CoordsToClient(coords).first;
     const int x=point.X-(mask.w+8)/2;
     const int y=point.Y-32+bracketDelta-mask.h-4;
@@ -74,10 +74,35 @@ DEFINE_HOOK(0x55B4EB,SF_TestRewardTextMap,5) {
             verify(cash==60 && rp==60 && labels.empty(),"silent phase");
         if(frame==295) {
             verify(cash==110 && rp==60 && labels.size()==1 && labels.back().text==L"+$50","cycle repeats");
+            // Floating cash is drawn after the label and can cover its pixels.
+            RewardText::labels.clear();
             auto cell=playerTank()->GetMapCoords();
             cell.X+=3;
             auto tank=static_cast<UnitClass*>(tankType->CreateObject(house));
             verify(tank && tank->Unlimbo(MapClass::Instance.GetCellAt(cell)->GetCoords(),DirType::North) && hasLabel(tank),"new tank label");
+            auto& raw=ActionSequence::mapFields["mtnk"]["tipslabel"];
+            const auto original=raw;
+            raw="生命 $(Self.Health)/$(max(1,Self.MaxHealth)) $(1/2)";
+            ArtSp::TipsLabel::readRules();
+            auto matches=[&](UnitClass* u) {
+                auto text=L"生命 "+std::to_wstring(u->Health)+L"/"+std::to_wstring(tankType->Strength)+L" 0.5";
+                return hasTankLabel(u->GetCoords(),tankType->PixelSelectionBracketDelta,text.c_str());
+            };
+            verify(matches(tank),"formula label with nested expression");
+            tank->Health-=17;
+            verify(matches(tank),"changed health updates label");
+            verify(matches(playerTank()),"formula labels update per unit");
+            raw="目标 $(Target.Health)";
+            tank->SetTarget(nullptr);
+            ArtSp::TipsLabel::readRules();
+            auto peer=playerTank();
+            tank->SetTarget(peer);
+            auto targetText=L"目标 "+std::to_wstring(peer->Health);
+            verify(hasTankLabel(tank->GetCoords(),tankType->PixelSelectionBracketDelta,targetText.c_str()),"target health label");
+            tank->SetTarget(nullptr);
+            verify(!hasTankLabel(tank->GetCoords(),tankType->PixelSelectionBracketDelta,targetText.c_str()),"missing target hides formula");
+            raw=original;
+            ArtSp::TipsLabel::readRules();
             verify(transformUnit(tank,UnitTypeClass::Find("HTNK")) && !hasLabel(tank),"conversion removes label");
             verify(transformUnit(tank,tankType) && hasLabel(tank),"conversion restores label");
             auto at=tank->GetCoords();

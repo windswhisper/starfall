@@ -70,6 +70,13 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCounter,5) {
             TechnoTypeClass::Find("E1")->GetActualCost(house)==(infantryCost+1)/2 &&
             Research::stageProgress.at({h,"campaign","logistics"}).contains("replaceifv"),
             "stage converts current infantry and vehicles and grants category discount and replacement");
+        auto flashes=[](TechnoClass* owner) {
+            int count=0;
+            for(auto a:AnimClass::Array) if(a && a->Type==AnimTypeClass::Find("EXPLOSML") &&
+                a->OwnerObject==owner && a->Owner==owner->Owner && a->IsInert && a->RemainingIterations==1) ++count;
+            return count;
+        };
+        check(flashes(soldier)==1 && flashes(truck)==1,"stage conversion animations on infantry and vehicle");
         check(place("TRUCKA",house)->GetTechnoType()==TechnoTypeClass::Find("TRUCKA"),"later trucks keep original type");
         killUnit(tanks[0],place("MTNK",house));
         killUnit(tanks[0],place("E2",foe));

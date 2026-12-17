@@ -10,7 +10,13 @@ void check(bool ok,const char* label) {
     if(!ok) TerminateProcess(GetCurrentProcess(),2);
 }
 TechnoClass* find(DWORD id) {for(auto u:TechnoClass::Array) if(u->UniqueID==id) return u;return nullptr;}
-int sentries(HouseClass* h) {int n=0;for(auto b:BuildingClass::Array) if(alive(b) && b->IsOnMap && b->Owner==h && b->Type==BuildingTypeClass::Find("NALASR")) ++n;return n;}
+int sentries(HouseClass* h,const char* id="NALASR") {
+    const auto type=BuildingTypeClass::Find(id);
+    int count=0;
+    for(auto b:BuildingClass::Array) if(alive(b) && b->IsOnMap && b->Owner==h && b->Type==type) ++count;
+    return count;
+}
+int totalSentries(HouseClass* h) {return sentries(h)+sentries(h,"SF_HX_GiantNALASR");}
 CellStruct empty(BuildingTypeClass* type,HouseClass* owner) {
     for(short y=40;y<95;y+=4) for(short x=40;x<95;x+=4) {
         CellStruct c{x,y};if(BuildingSpawn::available(type,owner,c)) return c;
@@ -32,7 +38,8 @@ void settle() {expireWarheadGrants();refreshAuras();dispatch();tickGains();tickS
 void unlock(HouseClass* owner,const char* id,Research::Rarity rarity) {
     int index=-1;for(int i=0;i<int(Research::options.size());++i) if(Research::options[i].id==id) index=i;
     check(index>=0 && Research::available(index) && Research::options[index].rarity==rarity,"new project parsed and valid");
-    Research::unlocked[owner->ArrayIndex].insert(id);Research::clearOfferCache();discoverAuras=true;
+    Research::Detail::recordAcquisition(owner->ArrayIndex,index);
+    Research::clearOfferCache();discoverAuras=true;
 }
 double rate(TechnoClass* u) {return unitFactor(u->UniqueID,fireRateBase,fireRateState);}
 void powerThresholds(HouseClass* owner,HouseClass* foe) {
@@ -74,29 +81,39 @@ void crates(HouseClass* owner,HouseClass* foe) {
     killWith(magnet,place("MTNK",neutral));check(randomRewardCrates()==before,"neutral kill gives no crate");
     killWith(place("MTNK",owner),place("MTNK",foe));check(randomRewardCrates()==before,"other killer gives no crate");
 }
-void buildAI(HouseClass* owner,const char* id,bool success=true) {
+void buildAI(HouseClass* owner,const char* id,bool giantGift=false) {
     auto yard=static_cast<BuildingClass*>(find(yardId));auto type=BuildingTypeClass::Find(id);
     auto b=static_cast<BuildingClass*>(type->CreateObject(owner));
-    auto at=success?empty(type,owner):yard->GetMapCoords();int before=sentries(owner);
+    auto at=empty(type,owner);
+    const char* gift=giantGift?"SF_HX_GiantNALASR":"NALASR";
+    int before=sentries(owner,gift),total=totalSentries(owner);
     const bool human=owner->IsHumanPlayer;owner->IsHumanPlayer=false;
     const auto result=yard->KickOutUnit(b,at);owner->IsHumanPlayer=human;settle();
-    std::ofstream("hex-economy.log",std::ios::app)<<"build "<<id<<" result "<<int(result)<<" gifts "<<sentries(owner)-before<<'\n';
-    if(success) check(result==KickOutResult::Succeeded && sentries(owner)==before+1,"native factory placement gifts exactly one sentry");
-    else {check(result!=KickOutResult::Succeeded && sentries(owner)==before,"failed placement gives no sentry");b->UnInit();}
+    std::ofstream("hex-economy.log",std::ios::app)<<"build "<<id<<" result "<<int(result)<<" gifts "<<totalSentries(owner)-total<<'\n';
+    check(result==KickOutResult::Succeeded && sentries(owner,gift)==before+1 && totalSentries(owner)==total+1,
+        "native factory placement gifts exactly one sentry");
 }
-void buildHuman(HouseClass* owner,const char* id="NAFLAK") {
+void buildHuman(HouseClass* owner,const char* id="NAFLAK",bool giantGift=false) {
     auto type=BuildingTypeClass::Find(id);auto yard=static_cast<BuildingClass*>(find(yardId));
     auto factory=static_cast<FactoryClass*>(YRMemory::AllocateChecked(sizeof(FactoryClass)));
     reinterpret_cast<void(__thiscall*)(FactoryClass*)>(0x4C98B0)(factory);factory->Owner=owner;
     auto b=static_cast<BuildingClass*>(type->CreateObject(owner));factory->SetObject(b);
     owner->SetPrimaryFactory(factory,AbstractType::BuildingType,false,BuildCat::Combat);
     yard->Factory=factory;
-    auto at=empty(type,owner);int before=sentries(owner);
+    auto at=empty(type,owner);
+    int before=sentries(owner),beforeGiant=sentries(owner,"SF_HX_GiantNALASR");
     auto blocked=yard->GetMapCoords();
     reinterpret_cast<bool(__thiscall*)(HouseClass*,AbstractType,int,bool,const CellStruct*)>(0x4FB0E0)(owner,AbstractType::BuildingType,type->ArrayIndex,false,&blocked);
-    settle();check(!b->IsOnMap && b->InLimbo && sentries(owner)==before,"failed placement gives no sentry");
+    settle();check(!b->IsOnMap && b->InLimbo && totalSentries(owner)==before+beforeGiant,"failed placement gives no sentry");
     reinterpret_cast<bool(__thiscall*)(HouseClass*,AbstractType,int,bool,const CellStruct*)>(0x4FB0E0)(owner,AbstractType::BuildingType,type->ArrayIndex,false,&at);
-    settle();check(b->IsOnMap && !b->InLimbo && sentries(owner)==before+1,"human factory placement gifts exactly one sentry");
+    const bool ordinarySentry=type==BuildingTypeClass::Find("NALASR");
+    const bool giantSentry=type==BuildingTypeClass::Find("SF_HX_GiantNALASR");
+    settle();check(b->IsOnMap && !b->InLimbo &&
+        sentries(owner)==before+int(!giantGift)+int(ordinarySentry) &&
+        sentries(owner,"SF_HX_GiantNALASR")==beforeGiant+int(giantGift)+int(giantSentry),
+        giantSentry?"building a giant sentry gifts exactly one other giant sentry":giantGift?
+        "upgraded research gifts exactly one giant sentry":ordinarySentry?
+        "building a sentry gifts exactly one other sentry":"human factory placement gifts exactly one sentry");
     yard->Factory=nullptr;owner->SetPrimaryFactory(nullptr,AbstractType::BuildingType,false,BuildCat::Combat);
     // UnitFromFactory normally releases its completed factory through AbandonProduction.
     bool retained=false;for(auto liveFactory:FactoryClass::Array) if(liveFactory==factory) retained=true;
@@ -136,9 +153,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexEconomy,5) {
     auto owner=HouseClass::FindByPlayerAt(HouseClass::PlayerAtA),foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
     if(load) {
         if(f<160) return 0;readIds();settle();owner->UpdatePower();
-        check(sentries(owner)==giftCount,"load does not repeat construction gifts");
+        check(totalSentries(owner)==giftCount,"load does not repeat construction gifts");
         check(InfantryTypeClass::Find("E1")->GetActualCost(owner)==basePrice*2 && powerContribution(static_cast<BuildingClass*>(find(plantId)),basePower,0)==(basePower*3+1)/2 && owner->PowerOutput>=(basePower*3+1)/2,"power and price research survive load");
-        prism(true);powerThresholds(owner,foe);buildAI(owner,"NAFLAK");
+        prism(true);powerThresholds(owner,foe);buildAI(owner,"NAFLAK",true);
         check(true,"all five projects persist through save");TerminateProcess(GetCurrentProcess(),0);return 0;
     }
     if(f==30) {
@@ -150,22 +167,24 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexEconomy,5) {
         auto preplaced=place("TESLA",owner);yardId=place("NACNST",owner)->UniqueID;
         giId=place("E1",owner)->UniqueID;basePrice=InfantryTypeClass::Find("E1")->GetActualCost(owner);
         int otherPrice=InfantryTypeClass::Find("E1")->GetActualCost(foe),before=sentries(owner);
+        unlock(owner,"sf_hx_buyonegetone",Research::Rarity::Common);settle();
+        check(totalSentries(owner)==before,"existing buildings give no research gift");
+        auto site=empty(BuildingTypeClass::Find("TESLA"),owner);
+        check(BuildingSpawn::create(BuildingTypeClass::Find("TESLA"),owner,MapClass::Instance.GetCellAt(site)->GetCoords(),0),"skill generated tower fixture");
+        check(preplaced->SetOwningHouse(foe,false) && preplaced->SetOwningHouse(owner,false),"capture fixture");settle();
+        check(totalSentries(owner)==before,"spawn and capture give no construction gifts");
+        buildAI(owner,"TESLA");buildAI(owner,"NAFLAK");buildHuman(owner);buildHuman(owner,"NALASR");
+        unlock(owner,"sf_hx_superdefense",Research::Rarity::Epic);settle();
+        buildHuman(owner,"SF_HX_GiantNALASR",true);buildHuman(owner,"SF_HX_GiantNAFLAK",true);
         owner->UpdatePower();foe->UpdatePower();const int gridBefore=owner->PowerOutput,otherGrid=foe->PowerOutput;
-        unlock(owner,"sf_hx_buyonegetone",Research::Rarity::Common);unlock(owner,"sf_hx_powerturbine",Research::Rarity::Common);
+        unlock(owner,"sf_hx_powerturbine",Research::Rarity::Common);
         unlock(owner,"sf_hx_trashtotreasure",Research::Rarity::Rare);unlock(owner,"sf_hx_powersurplus",Research::Rarity::Common);unlock(owner,"sf_hx_prismgi",Research::Rarity::Epic);
         settle();owner->UpdatePower();
         check(owner->PowerOutput==gridBefore+(basePower+1)/2 && soviet->GetPowerOutput()==sovietPower && other->GetPowerOutput()==otherPower && foe->PowerOutput==otherGrid,"allied plant output increased only for researcher");
-        check(sentries(owner)==before,"existing buildings give no research gift");
         check(InfantryTypeClass::Find("E1")->GetActualCost(owner)==basePrice*2 && InfantryTypeClass::Find("E1")->GetActualCost(foe)==otherPrice,"GI price doubled only for researcher");
         check(find(giId)->GetWeapon(0)->WeaponType==InfantryTypeClass::Find("E1")->GetWeapon(0,false).WeaponType,"undeployed GI keeps original weapon");
         powerThresholds(owner,foe);crates(owner,foe);
-        before=sentries(owner);auto site=empty(BuildingTypeClass::Find("TESLA"),owner);
-        check(BuildingSpawn::create(BuildingTypeClass::Find("TESLA"),owner,MapClass::Instance.GetCellAt(site)->GetCoords(),0),"skill generated tower fixture");
-        check(preplaced->SetOwningHouse(foe,false) && preplaced->SetOwningHouse(owner,false),"capture fixture");settle();
-        check(sentries(owner)==before,"spawn and capture give no construction gifts");
-        buildAI(owner,"TESLA");buildAI(owner,"NAFLAK");buildHuman(owner);
-        unlock(owner,"sf_hx_superdefense",Research::Rarity::Epic);settle();
-        buildAI(owner,"SF_HX_GiantTESLA");buildHuman(owner,"SF_HX_GiantNAFLAK");
+        buildAI(owner,"SF_HX_GiantTESLA",true);
         for(auto u:TechnoClass::Array) if(u->UniqueID!=giId && u->UniqueID!=plantId && u->UniqueID!=yardId && alive(u)) {u->Deactivate();u->QueueMission(Mission::Sleep,false);u->NextMission();}
         deploy(find(giId));
     }
@@ -175,7 +194,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexEconomy,5) {
         check(!u->IsDeployed() && u->GetWeapon(0)->WeaponType==u->Type->GetWeapon(0,true).WeaponType && u->GetWeapon(1)->WeaponType==u->Type->GetWeapon(1,true).WeaponType,"undeployment restores both native slots");deploy(u);
     }
     if(f==150) {
-        prism(true);giftCount=sentries(owner);writeIds();
+        prism(true);giftCount=totalSentries(owner);writeIds();
         check(ScenarioClass::SaveGame("Saved Games\\HexEconomy.sav",L"Hex Economy"),"saved");TerminateProcess(GetCurrentProcess(),0);
     }
     return 0;

@@ -1,0 +1,1 @@
+Decoder and demuxer sources from [libwebp v1.6.0](https://github.com/webmproject/libwebp/tree/4fa21912338357f89e4fd51cf2368325b59e9bd9). Starfall builds the x86 decoder and animation demuxer only. Retain COPYING and PATENTS with binary distributions.

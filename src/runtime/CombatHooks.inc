@@ -35,6 +35,7 @@ DEFINE_HOOK(0x4235D3,SF_PassiveTintBuildingAnim,6) {
 #include "../OrdnanceHooks.inc"
 DEFINE_HOOK(0x466507,SF_ProjectileLaunchScale,6) {
     auto bullet=R->ECX<BulletClass*>();
+    ArtSp::MotionTrails::launch(bullet);
     if(auto owner=bullet->Owner) {
         if(owner->Owner && ((ActSp::Decoys::enabled() && bullet->IsHoming()) || ActionSequence::warheadScripts.contains(bullet->WH) || ProjectileShield::configured || Piercing::enabled(bullet->Type) ||
            (bullet->Type->Inviso?EntityWalls::hasInvisoBlockers():EntityWalls::hasProjectileBlockers())))
@@ -83,6 +84,7 @@ DEFINE_HOOK(0x4690BC,SF_ImpactEnter,5) {
 }
 DEFINE_HOOK(0x469211,SF_BulletGrantPassives,6) {
     auto bullet=R->ESI<BulletClass*>();
+    if(auto at=R->Base<CoordStruct*>(8)) ArtSp::MotionTrails::impact(bullet,*at);
     bool scripted=ActionSequence::warheadScripts.contains(bullet->WH);
     bool grants=grantRules.contains(bullet->WH);
     if(!scripted && !grants) return 0;
@@ -177,7 +179,7 @@ DEFINE_HOOK(0x46A290,SF_ImpactLeave,5) {
     finishWarheadScript(frame);
     return 0;
 }
-DEFINE_HOOK(0x4665E9,SF_BulletDestroyed,10) {auto id=R->ESI<BulletClass*>()->UniqueID;ActSp::Decoys::forgetBullet(R->ESI<BulletClass*>());Piercing::forget(id);ProjectileScript::forget(id);VisualScale::projectiles.erase(id);passiveBullets.erase(id);passiveBulletOwners.erase(id);return 0;}
+DEFINE_HOOK(0x4665E9,SF_BulletDestroyed,10) {ArtSp::MotionTrails::forget(R->ESI<BulletClass*>());auto id=R->ESI<BulletClass*>()->UniqueID;ActSp::Decoys::forgetBullet(R->ESI<BulletClass*>());Piercing::forget(id);ProjectileScript::forget(id);VisualScale::projectiles.erase(id);passiveBullets.erase(id);passiveBulletOwners.erase(id);return 0;}
 void queueDeath(TechnoClass* victim,TechnoClass* killer) {
     vector<string> deathSkills;
     if(victim && interested(victim,"ondeath",&deathSkills) && reportedDeaths.insert(victim->UniqueID).second) {
@@ -629,7 +631,7 @@ DEFINE_HOOK(0x4409E9,SF_BuildingUpgradeInstalled,6) {
     auto host=R->EDI<BuildingClass*>();
     if(!upgrade || !upgrade->Type || !alive(host)) return 0;
     vector<string> ids;
-    auto held=boundSkills(upgrade->Type->ID);
+    auto held=boundSkills(upgrade->Type->ID,passiveRank(upgrade));
     refreshLinkedPassives(upgrade);
     if(auto links=linkedGrants.find(upgrade->UniqueID);links!=linkedGrants.end())
         for(const auto& id:links->second) if(!includes(held,id)) held.push_back(id);

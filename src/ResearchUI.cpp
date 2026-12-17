@@ -1,3 +1,4 @@
+#include "../modules/ArtSp/ExtendedSprites.h"
 #include "../modules/ActSp/PlacementRotations.h"
 #include "ResearchInternal.h"
 #include "ResearchLab.h"
@@ -237,9 +238,12 @@ bool decodePngMemory(const void* source,size_t bytes,PngImage& out) {
     { Gdiplus::Bitmap image(stream,FALSE); ok=decodePng(&image,out); }
     stream->Release();return ok;
 }
-bool loadPng(const std::string& name,int resource,PngImage& out) {
+bool startPngDecoder() {
     static ULONG_PTR gdiplusToken=[] { ULONG_PTR token=0; Gdiplus::GdiplusStartupInput input; Gdiplus::GdiplusStartup(&token,&input,nullptr); return token; }();
-    if(!gdiplusToken) return false;
+    return gdiplusToken!=0;
+}
+bool loadPng(const std::string& name,int resource,PngImage& out) {
+    if(!startPngDecoder()) return false;
     const auto path=ResearchAudio::widePath(name);
     if(!path.empty()) {
         Gdiplus::Bitmap image(path.c_str(),FALSE);
@@ -1566,3 +1570,10 @@ void Research::Detail::notifyFreeResearch(int house) {
 }
 
 #include "../modules/ArtSp/StatusDraw.inc"
+
+bool ArtSp::ExtendedSprites::png(const std::vector<unsigned char>& bytes,int& w,int& h,std::vector<unsigned char>& bgra) {
+    PngImage decoded;
+    if(!startPngDecoder() || !decodePngMemory(bytes.data(),bytes.size(),decoded)) return false;
+    w=decoded.width;h=decoded.height;bgra=std::move(decoded.pixels);
+    return true;
+}

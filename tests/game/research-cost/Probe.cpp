@@ -170,6 +170,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchCost,5) {
             check(types[i]->GetActualCost(house)==expected,"stacked price and category");
             check(types[i]->GetActualCost(other)==opponent[i],"other player unchanged");
         }
+        for(int flags:{1,2,3}) {
+            RegisteredTypes::Fields fields;
+            if(flags&1) fields["Starfall.ResearchAs"]="MTNK";
+            if(flags&2) fields["TechnoType.CountsAs"]="MTNK";
+            auto copy=TypeRecipes::registerType(types[0]->WhatAmI(),types[0],std::move(fields));
+            check(copy && copy->GetActualCost(house)==types[0]->GetActualCost(house) &&
+                copy->GetActualCost(other)==opponent[0],"dynamic research discount applies once and only to its owner");
+        }
         for(auto owner:{house,other}) for(int i=0;i<2;++i) {
             auto tank=static_cast<TechnoClass*>(types[i]->CreateObject(owner));
             check(tank!=nullptr,"create passive recipient");

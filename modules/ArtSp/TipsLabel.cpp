@@ -8,15 +8,21 @@
 #include <HouseClass.h>
 #include <TacticalClass.h>
 #include <algorithm>
+#include <array>
 #include <unordered_map>
 #include <vector>
 
 namespace ArtSp::TipsLabel {
 namespace {
-struct Label {
+struct LabelImage {
     std::wstring text;
     std::unique_ptr<BSurface,GameDeleter> image;
 };
+struct Label : LabelImage {
+    std::vector<PassiveRules::TooltipSegment> parts;
+};
+// Share identical formatted lines without retaining every value seen during a match.
+std::array<LabelImage,256> dynamicImages;
 std::unordered_map<TechnoTypeClass*,Label> labels;
 struct LabeledUnit {
     TechnoClass* unit;
@@ -86,7 +92,7 @@ Point2D aboveBracket(TechnoClass* unit,TechnoTypeClass* type,Point2D point) {
     return point;
 }
 
-void paint(Label& label,Point2D anchor,DSurface* target,int width,int height) {
+void paint(LabelImage& label,Point2D anchor,DSurface* target,int width,int height) {
     if(!label.image) {
         const auto& mask=ResearchText::maskFor(label.text.c_str(),13);
         if(mask.alpha.empty()) return;
@@ -108,6 +114,7 @@ void clear() {
     candidates.clear();
     changes.clear();
     labels.clear();
+    for(auto& entry:dynamicImages) entry={};
     rebuild=false;
 }
 void refresh(TechnoClass* unit) {
@@ -123,8 +130,18 @@ void readRules() {
         if(auto section=ActionSequence::mapFields.find(ConfigText::lower(type->ID));section!=ActionSequence::mapFields.end()) {
             if(auto field=section->second.find("tipslabel");field!=section->second.end()) raw=field->second;
         }
-        auto text=ConfigText::displayText(raw);
-        if(!text.empty()) labels[type].text=std::move(text);
+        if(raw.empty()) continue;
+        if(raw.find("$(")==std::string::npos) {
+            labels[type].text=ConfigText::displayText(raw);
+            continue;
+        }
+        std::vector<PassiveRules::TooltipSegment> parts;
+        if(!PassiveRules::compileUnitText(type->ID,"TipsLabel",raw,parts) ||
+           std::any_of(parts.begin(),parts.end(),[](const auto& p){return p.number.expression.usesCurrentPassive();})) {
+            ConfigText::configLog(std::string("[")+type->ID+"] invalid or unsupported TipsLabel formula: "+raw);
+            continue;
+        }
+        labels[type].parts=std::move(parts);
     }
     rebuild=!labels.empty();
 }
@@ -146,13 +163,23 @@ void draw(int (*lift)(DWORD)) {
     if(candidates.empty()) return;
     const int width=std::min(surface->GetWidth(),DSurface::ViewBounds.Width);
     const int height=std::min(surface->GetHeight(),DSurface::ViewBounds.Height);
+    std::wstring text;
     for(auto [unit,type,label]:candidates) {
         if(!unit->IsAlive || unit->Health<=0 || !unit->IsOnMap || unit->InLimbo || unit->Transporter || unit->Absorbed || type->Invisible) continue;
         auto [point,nearView]=tactical->CoordsToClient(unit->GetCoords());
         if(nearView && visible(unit,viewer)) {
             auto anchor=aboveBracket(unit,type,point);
             if(lift) anchor.Y-=lift(unit->UniqueID);
-            paint(*label,anchor,surface,width,height);
+            if(label->parts.empty()) {
+                paint(*label,anchor,surface,width,height);
+            } else if(format(text,unit,label->parts)) {
+                auto& entry=dynamicImages[std::hash<std::wstring>{}(text)%dynamicImages.size()];
+                if(entry.text!=text) {
+                    entry.text=text;
+                    entry.image.reset();
+                }
+                paint(entry,anchor,surface,width,height);
+            }
         }
     }
 }

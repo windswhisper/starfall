@@ -1,6 +1,6 @@
 # Starfall Lab Manual
 
-English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.48. Configuration and Lua references describe the repository implementation.
+English reference for mod authors, AI assistants, and maintainers. The current source implements Starfall Lab 0.49. Configuration and Lua references describe the repository implementation.
 
 ## Find a task
 
@@ -13,6 +13,7 @@ English reference for mod authors, AI assistants, and maintainers. The current s
 | Create passive effects and triggers | [Passive example](manual/setup.md#registries-and-a-complete-passive-example), [passive guide](manual/passives.md) |
 | Configure research projects and rewards | [Research projects](manual/research.md#research-projects) |
 | Configure ActSp drones or garrisons | [Special behavior submodule](manual/actsp.md#special-behavior-submodule) |
+| Replace animation and unit sprites with PNG or WebP | [Extended sprites](manual/artsp.md#extended-sprites) |
 | Add a moving tracer to a weapon | [ArtSp weapon tracers](manual/artsp.md#weapon-tracers) |
 | Show a text label above a unit | [ArtSp unit labels](manual/artsp.md#unit-labels) |
 | Replace a vehicle turret or barrel model | [ArtSp vehicle turret models](manual/artsp.md#vehicle-turret-models) |

@@ -38,6 +38,18 @@ Action.Set.<规则键>=(字段值或来源引用)
 
 `Target` 指事件对方，不等同于结果的 `Action.Target`。回收后仍可从事件保存的类型读取数据。若引用的来源类型不存在，或 `Rule` 字段不受支持，本次注册失败并写入日志。缺失的 `INI` 键不会覆盖基类中对应的字段。
 
+## 临时类型的归属
+
+```ini
+[灰熊扩容]
+Action=RegisterVehicle
+Action.BaseType=MTNK
+Action.Set.Passengers=2
+Action.Set.Starfall.ResearchAs=MTNK
+```
+
+只需让灰熊的科研效果也作用于新车型时，使用 [Starfall.ResearchAs](../../research/effects.md)。要让普通类型筛选也匹配灰熊，可改用 `Action.Set.TechnoType.CountsAs=MTNK`。后一种写法已经包含科研匹配，同一个原型无需重复填写。两项都可在注册后立即使用，读档时自动恢复。
+
 ## 使用注册结果
 
 注册成功后，`$Registered.TypeID` 表示当前结果链最近一次成功注册的类型，可填入支持该引用的类型参数，包括生成单位或建筑、变形、授予生产许可、挂载或移除挂载单位，以及以该类型再次注册。再次注册时，新结果类别必须与引用的类型一致。需要按顺序执行时，使用[多结果](multiple.md)。

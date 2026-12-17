@@ -36,7 +36,10 @@ void testSplitBeams(UnitClass* firer,UnitClass* primary,UnitClass* first,UnitCla
             check(branches.size()==3,"each split round launches above its own target");
         }
         auto height=first->GetHeight();
-        first->SetHeight(height+128);
+        // The nearest target is one cell away. Separate its projected endpoint
+        // from the enlarged barrel so the remaining beams cannot light it.
+        const auto raised=height+384;
+        first->SetHeight(raised);
         redraw();
         check(lit(primary) && lit(first) && lit(second),"three persistent beam endpoints");
         if(FireOrigin::enabled(mount->WeaponType))
@@ -51,7 +54,7 @@ void testSplitBeams(UnitClass* firer,UnitClass* primary,UnitClass* first,UnitCla
         first->SetHeight(height);
         firer->RearmTimer.Stop();
         firer->Fire(primary,0);
-        first->SetHeight(height+128);
+        first->SetHeight(raised);
         redraw();
         check(lit(first),"next volley restores the split beam");
         first->SetHeight(height);

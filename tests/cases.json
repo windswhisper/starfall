@@ -76,6 +76,10 @@
     "hex": [
       "hex-test-lab",
       "hex-combat-projects",
+      "hex-cabin-expansion",
+      "hex-wall-fortification",
+      "hex-gauss-rifle",
+      "hex-shrapnel",
       "hex-flying-grizzly",
       "hex-economy",
       "hex-defense",
@@ -85,6 +89,8 @@
       "hex-icons",
       "hex-ordnance",
       "hex-promotions",
+      "hex-armor-camp",
+      "hex-targeted-upgrades",
       "hex-support",
       "hex-tactics"
     ],
@@ -193,6 +199,30 @@
     ]
   },
   "Cases": [
+    {
+      "Name":"elite-passives","Kind":"game","Map":"maps/Starfall_TestRange.map",
+      "Log":"elite-passives.log","Save":"ElitePassives.sav","Phases":["fresh","load"],"Standalone":false,
+      "Expected":{"fresh":["PASS rookie","PASS born elite includes veteran","PASS born veteran","PASS veteran only retained at elite","PASS veteran gain and rank trigger once","PASS elite list deduplicated","PASS promotion and gain once","PASS demotion keeps veteran and other grants","PASS second promotion","PASS saved"],
+                  "load":["PASS load without repeat","PASS veteran load without repeat","PASS demotion to rookie","PASS veteran re-granted after load","PASS direct elite promotion after load"]}
+    },
+    {
+      "Name":"terminal-scale","Kind":"game","Map":"maps/Starfall_TestRange.map",
+      "Log":"terminal-scale.log","Save":"TerminalScale.sav","Phases":["fresh","load"],"Standalone":false,
+      "Expected":{"fresh":["PASS live sizes","PASS native crash and sink","PASS crash scale","PASS sink scale","PASS saved"],
+                  "load":["PASS crash scale","PASS sink scale"]}
+    },
+    {
+      "Name":"motion-trails","Kind":"game","Map":"maps/Starfall_TestRange.map",
+      "Log":"trails.log","Save":"Trails.sav","Phases":["fresh","load"],"Standalone":false,
+      "Expected":{"fresh":["PASS dual emitters","PASS corner","PASS teleport gap","PASS hidden","PASS passive slots","PASS passive condition","PASS passive and art coexist","PASS passive fade and independent slots","PASS passive expires","PASS passive restart without bridge","PASS passive removal","PASS projectile","PASS lingering","PASS expires","PASS legacy key ignored","PASS list rejected","PASS weapon MotionTrail ignored","PASS direct textured tracer default speed","PASS invalid tracer speed rejected","PASS shared trail independent speeds","PASS art motion tracer and cadence","PASS motion tracer fades after arrival","PASS tracer references trail","PASS motion tracer house color","PASS texture cache and validation","PASS SHP trail","PASS extensionless sfglow","PASS animated WebP and APNG","PASS stretch across segments and transparency","PASS additive tile repeat","PASS texture fade","PASS texture corner","PASS textured tracer","PASS unit and projectile textures","PASS native movement","PASS saved"],
+                  "load":["PASS dual emitters","PASS corner","PASS teleport gap","PASS hidden","PASS passive slots","PASS passive condition","PASS passive and art coexist","PASS passive fade and independent slots","PASS passive expires","PASS passive restart without bridge","PASS passive removal","PASS projectile","PASS lingering","PASS expires","PASS legacy key ignored","PASS list rejected","PASS weapon MotionTrail ignored","PASS direct textured tracer default speed","PASS invalid tracer speed rejected","PASS shared trail independent speeds","PASS art motion tracer and cadence","PASS motion tracer fades after arrival","PASS tracer references trail","PASS motion tracer house color","PASS texture cache and validation","PASS SHP trail","PASS extensionless sfglow","PASS animated WebP and APNG","PASS stretch across segments and transparency","PASS additive tile repeat","PASS texture fade","PASS texture corner","PASS textured tracer","PASS unit and projectile textures","PASS native movement"]}
+    },
+    {
+      "Name":"extended-sprites","Kind":"game","Map":"maps/Starfall_TestRange.map",
+      "Log":"sprites.log","Save":"Sprites.sav","Phases":["fresh","load"],"Standalone":false,
+      "Expected":{"fresh":["PASS WebP priority","PASS APNG animation","PASS alpha","PASS static PNG never split","PASS APNG poster blend and disposal","PASS APNG palette transparency","PASS reject damaged APNG","PASS static WebP","PASS static PNG projectile","PASS scaled projectile native draw","PASS APNG terrain","PASS APNG overlay","PASS independent factory doors","PASS sidebar icons","PASS APNG command bar","PASS APNG cursor","PASS native cursor draw and bounds","PASS map light levels","PASS light table invalidation","PASS light and depth ring boundaries","PASS intensity and native tint","PASS full passive tint","PASS half passive tint","PASS iron curtain native tint","PASS hidden infantry","PASS visible cloak preserves picking","PASS restore auxiliary SHPs","PASS all 16 red shades follow owner","PASS near reds keep original RGB","PASS WebP red remap","PASS scaled red remap","PASS explicit mask overrides red","PASS oversized animation falls back to native SHP","PASS scaled WebP cache","PASS pinned scaled frame limit","PASS scaled LRU keeps active body and shadow","PASS scaled byte limit preserves current draws","PASS scaled cache reset","PASS disabled restores SHP","PASS reload resources","PASS disabled restores bodies","PASS APNG buildup","PASS independent APNG bib","PASS new bib without SHP","PASS disabled restores building art","PASS native owner remap","PASS capture updates only masked pixels","PASS scaled owner mask","PASS building WebP mask uses native shade","PASS bib native draw","PASS sale uses replacement buildup","PASS scaled body and shadow frames","PASS infantry native shadow","PASS infantry depth matches native","PASS building depth matches native","PASS vehicle depth","PASS infantry native draw","PASS scaled infantry native draw","PASS new infantry native draw","PASS vehicle native draw","PASS building native draw","PASS native WebP draw","PASS no SHP placeholder","PASS native animation plays and expires","PASS construction native draw","PASS saved"],
+                  "load":["PASS WebP priority","PASS APNG animation","PASS alpha","PASS static PNG never split","PASS APNG poster blend and disposal","PASS APNG palette transparency","PASS reject damaged APNG","PASS static WebP","PASS static PNG projectile","PASS scaled projectile native draw","PASS APNG terrain","PASS APNG overlay","PASS independent factory doors","PASS sidebar icons","PASS APNG command bar","PASS APNG cursor","PASS native cursor draw and bounds","PASS map light levels","PASS light table invalidation","PASS light and depth ring boundaries","PASS intensity and native tint","PASS full passive tint","PASS half passive tint","PASS iron curtain native tint","PASS hidden infantry","PASS visible cloak preserves picking","PASS restore auxiliary SHPs","PASS all 16 red shades follow owner","PASS near reds keep original RGB","PASS WebP red remap","PASS scaled red remap","PASS explicit mask overrides red","PASS oversized animation falls back to native SHP","PASS scaled WebP cache","PASS pinned scaled frame limit","PASS scaled LRU keeps active body and shadow","PASS scaled byte limit preserves current draws","PASS scaled cache reset","PASS disabled restores SHP","PASS reload resources","PASS disabled restores bodies","PASS APNG buildup","PASS independent APNG bib","PASS new bib without SHP","PASS disabled restores building art","PASS native owner remap","PASS capture updates only masked pixels","PASS scaled owner mask","PASS building WebP mask uses native shade","PASS bib native draw","PASS sale uses replacement buildup","PASS scaled body and shadow frames","PASS infantry native shadow","PASS infantry depth matches native","PASS building depth matches native","PASS vehicle depth","PASS infantry native draw","PASS scaled infantry native draw","PASS new infantry native draw","PASS vehicle native draw","PASS building native draw","PASS native WebP draw","PASS no SHP placeholder","PASS native animation plays and expires"]}
+    },
     {"Name":"hex-test-lab","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"hex-test-lab.log","Phases":["disabled","fresh"],"Standalone":false,"Expected":{"disabled":["PASS map opt-in alone enables F8","PASS both switches off disable lab","PASS global opt-in alone enables lab"],"fresh":["PASS F8 opened the lab and Chinese search found the card","PASS lab granted the named project","PASS lab placed an elite unit","PASS lab placed a ship in the pond","PASS reset removed the unit and project"]}},
     {"Name":"map-drop-pods","Kind":"game","Map":"maps/Starfall_TestRange.map","Save":"MapDropPods.sav","Log":"map-drop-pods.log","Phases":["fresh","load"],"Standalone":false,"Expected":{"fresh":["PASS five pods have distinct landing cells near the action waypoint","PASS regular reinforcement remains on the ground","PASS saved during descent","PASS all three infantry landed in the original team","PASS tank and fighter restored native locomotion","PASS action 7 launches a second wave at the team waypoint"],"load":["PASS all three infantry landed in the original team","PASS tank and fighter restored native locomotion","PASS action 7 launches a second wave at the team waypoint"]}},
     {"Name":"garrison-passives","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"garrison-passives.log","Phases":["fresh"],"Standalone":false,"Expected":{"fresh":["PASS native garrison shot uses occupant damage","PASS native garrison checks occupant range at the boundary","PASS native garrison returns to base damage after withdrawal"]}},
@@ -245,7 +275,7 @@
       "Save": "TipsLabel.sav",
       "Phases": ["fresh","load"],
       "Standalone": false,
-      "Expected": {"fresh": ["PASS configured Chinese label rendered above the tank", "PASS cash phase", "PASS research phase", "PASS silent phase", "PASS cycle repeats", "PASS new tank label", "PASS conversion removes label", "PASS conversion restores label", "PASS removed tank label disappears", "PASS saved label fixture"], "load": ["PASS restored tank label after load"]}
+      "Expected": {"fresh": ["PASS configured Chinese label rendered above the tank", "PASS cash phase", "PASS research phase", "PASS silent phase", "PASS cycle repeats", "PASS new tank label", "PASS formula label with nested expression", "PASS changed health updates label", "PASS formula labels update per unit", "PASS target health label", "PASS missing target hides formula", "PASS conversion removes label", "PASS conversion restores label", "PASS removed tank label disappears", "PASS saved label fixture"], "load": ["PASS restored tank label after load"]}
     },
     {
       "Name":"example-starters","Kind":"game","Map":"maps/Starfall_TestRange.map",
@@ -255,7 +285,7 @@
     {
       "Name":"weapon-script","Kind":"game","Map":"maps/Starfall_TestRange.map",
       "Save":"WeaponScript.sav","Log":"weapon-script.log","Phases":["fresh","load"],"Standalone":false,
-      "Expected":{"fresh":["PASS live target and snapshot","PASS one volley and full rearm","PASS per-shot origins and damage: explicit zero, INI formula and weapon default","PASS casterless Lua laser renders at its explicit origin","PASS ground and lost targets","PASS saved pending volley","PASS repeated attack orders","PASS direct-only warhead uses map parameters and suppresses synchronous self-recursion","PASS passive laser renders at the default muzzle","PASS passive electric bolt renders at the default muzzle","PASS passive machine gun draws its muzzle flash"],
+      "Expected":{"fresh":["PASS live target and snapshot","PASS one volley and full rearm","PASS per-shot origins and damage: explicit zero, INI formula and weapon default","PASS casterless Lua laser renders at its explicit origin","PASS ground and lost targets","PASS saved pending volley","PASS repeated attack orders","PASS direct-only warhead uses map parameters and suppresses synchronous self-recursion","PASS scaled muzzle after turret rotation","PASS passive laser renders at the default muzzle","PASS passive electric bolt renders at the default muzzle","PASS passive machine gun draws its muzzle flash"],
                   "load":["PASS restored callbacks and positions","PASS repeated attack orders"]}
     },
     {
@@ -319,14 +349,59 @@
           "PASS Trojan Spider spawns one Terror Drone for a destroyed ground vehicle",
           "PASS Intruder and Black Eagle shoot two additional enemies",
           "PASS Sea Scorpion rolls correlated damage, scale and rearm for this shot",
+          "PASS Kirov boost uses animated exhaust texture",
+          "PASS no exhaust before deploy",
           "PASS Kirov deploy grants speed and respects its cooldown",
+          "PASS Kirov boost draws a jet while hovering",
+          "PASS Kirov boost keeps its jet in flight",
+          "PASS Kirov jet fades after boost ends",
           "PASS Heavy Rocketeer uses a non-arcing invisible 105mm at both ranks",
           "PASS Heavy Rocketeer cannon hits without a traveling shell",
+          "PASS Heavy Rocketeer can target a Kirov in flight",
+          "PASS Heavy Rocketeer cannon damages an airborne unit without a traveling shell",
           "PASS Kirov speed expires after 120 frames",
+          "PASS Last Stand waits before its scheduled transformation",
+          "PASS Last Stand blocks another lethal hit during the delay",
           "PASS Yuri infantry converts with full health and buffs, and Brute cannot convert again",
           "PASS transformed Yuri Clone releases its controlled units"
         ]
       }
+    },
+    {
+      "Name": "hex-cabin-expansion",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "hex-cabin-expansion.log",
+      "Phases": ["fresh"],
+      "Standalone": false,
+      "Expected": {"fresh": ["PASS cabin refit is excluded from random crates", "PASS other HexBrawl variants are excluded from random crates", "PASS ten tank chassis keep the original gun and art", "PASS map overrides the chassis art before refitting", "PASS two tanks reuse one recipe", "PASS passenger rules retained", "PASS existing tank refits in place and keeps its other research", "PASS new tank refits and production keeps the base model", "PASS two soldiers enter and a third cannot board", "PASS both passengers fire from the tank", "PASS passenger gets kill experience in an elite cabin", "PASS existing refit converts to Flying Grizzly after unloading", "PASS Flying Grizzly stays airborne when cabin research is granted later"]}
+    },
+    {
+      "Name": "hex-wall-fortification",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "hex-wall-fortification.log",
+      "Phases": ["fresh"],
+      "Standalone": false,
+      "Expected": {"fresh": ["PASS owned walls gain 150 percent maximum health and keep prior damage", "PASS enemy wall keeps its original health", "PASS newly placed and automatically connected wall segments are fortified", "PASS each wall is fortified once"]}
+    },
+    {
+      "Name": "hex-gauss-rifle",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "hex-gauss-rifle.log",
+      "Phases": ["fresh"],
+      "Standalone": false,
+      "Expected": {"fresh": ["PASS non-British players need the sniper license for Gauss Rifle", "PASS Gauss rifles use the Tesla warhead and keep each sniper weapon cadence and range", "PASS Gauss rifle hits vehicles and buildings"]}
+    },
+    {
+      "Name": "hex-shrapnel",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "hex-shrapnel.log",
+      "Phases": ["fresh"],
+      "Standalone": false,
+      "Expected": {"fresh": ["PASS lethal hit applies two half-damage fragments from the impact", "PASS fragments hit the first two eligible ground enemies in query order without chaining", "PASS giant Gatling cannon selects only airborne targets"]}
     },
     {
       "Name": "hex-flying-grizzly",
@@ -355,6 +430,24 @@
       }
     },
     {
+      "Name": "hex-armor-camp",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "hex-armor-camp.log",
+      "Phases": ["fresh"],
+      "Standalone": false,
+      "Expected": {"fresh": ["PASS armor camp trains existing and new tanks", "PASS armor camp excludes all three construction vehicles", "PASS packing up the construction yard does not promote the new MCV"]}
+    },
+    {
+      "Name": "hex-targeted-upgrades",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "hex-targeted-upgrades.log",
+      "Phases": ["fresh"],
+      "Standalone": false,
+      "Expected": {"fresh": ["PASS repeated laser hits do not stack erosion pulses", "PASS erosion deals exactly 45 health on an unprotected target", "PASS native temporal erase pays the victim base cost", "PASS tank bunker grants 80 percent weapon range", "PASS occupied bunker waits for its garrison to leave", "PASS battle bunker upgrades to eight places and keeps its other research", "PASS expanded bunker accepts eight soldiers and rejects the ninth", "PASS leaving the tank bunker removes the range boost", "PASS ordinary damage does not tint Death Defier infantry", "PASS Death Defier turns invulnerable infantry bright red", "PASS Death Defier restores the original tint when invulnerability ends", "PASS Death Defier cannot trigger again after the red tint expires"]}
+    },
+    {
       "Name": "research-counter",
       "Kind": "game",
       "Map": "maps/Starfall_TestRange.map",
@@ -363,7 +456,7 @@
       "Phases": ["fresh", "load"],
       "Standalone": false,
       "Expected": {
-        "fresh": ["PASS player actions affect only acting house and its stage", "PASS global actions share live value and trigger both stages", "PASS stage converts current infantry and vehicles and grants category discount and replacement", "PASS later trucks keep original type", "PASS overlapping bonds grant distinct members and owner-only rewards", "PASS atomic replacement preserves one bond while dropping the other", "PASS stage-only grant checks initial formula", "PASS crossed stages grant cash price license and chained research in order", "PASS stage passive reaches reinforcements and free choice is issued", "PASS preview reads zero before acquisition", "PASS detail reads the displayed player", "PASS legacy placeholders and fixed precision coexist", "PASS bad detail formulas affect only their own text", "PASS counter references validated", "PASS unowned counter ignores writes", "PASS friendly kills excluded", "PASS first contributor below threshold", "PASS second contributor enables shared bonus", "PASS saved", "PASS signed formula withdraws bonus"],
+        "fresh": ["PASS player actions affect only acting house and its stage", "PASS global actions share live value and trigger both stages", "PASS stage converts current infantry and vehicles and grants category discount and replacement", "PASS stage conversion animations on infantry and vehicle", "PASS later trucks keep original type", "PASS overlapping bonds grant distinct members and owner-only rewards", "PASS atomic replacement preserves one bond while dropping the other", "PASS stage-only grant checks initial formula", "PASS crossed stages grant cash price license and chained research in order", "PASS stage passive reaches reinforcements and free choice is issued", "PASS preview reads zero before acquisition", "PASS detail reads the displayed player", "PASS legacy placeholders and fixed precision coexist", "PASS bad detail formulas affect only their own text", "PASS counter references validated", "PASS unowned counter ignores writes", "PASS friendly kills excluded", "PASS first contributor below threshold", "PASS second contributor enables shared bonus", "PASS saved", "PASS signed formula withdraws bonus"],
         "load": ["PASS separate player values survive reload", "PASS zero assignment uses event house without a unit", "PASS shared global survives reload", "PASS ownerless formulas and explicit zero work without overwriting on failure", "PASS restored bond reactivates without a second payout", "PASS loaded active bond loses its permanent grants below threshold", "PASS persistent stage grants survive save", "PASS threshold reentry does not duplicate credits or tickets", "PASS retirement removes entitlements and keeps issued rewards", "PASS tooltips refresh from restored and changed progress", "PASS progress preserved per project variable and player", "PASS signed formula withdraws bonus", "PASS positive overflow saturates", "PASS negative change clamps at zero"]
       }
     },
@@ -512,6 +605,11 @@
           "PASS foundation order is irrelevant",
           "PASS different footprint leaves original intact",
           "PASS placement failure restores original building and state",
+          "PASS factory conversion uses rebuild fallback",
+          "PASS garrison retained in place",
+          "PASS absorbed passenger retained in place",
+          "PASS smaller garrison rejected",
+          "PASS smaller reactor rejected",
           "PASS Lua identity and immediate continuation",
           "PASS native handle follows replacement",
           "PASS passive animation follows replacement",
@@ -522,15 +620,27 @@
           "PASS INI building conversion",
           "PASS saved conversion with queued scripts",
           "PASS retired buildings cleaned before save",
+          "PASS expanded garrison survives save",
+          "PASS expanded reactor survives save",
+          "PASS expanded bunker can engage",
+          "PASS sold building clears ownership",
+          "PASS tank remains linked",
           "PASS repeated conversion and callbacks survive save load",
-          "PASS temporary effects expire at original time"
+          "PASS temporary effects expire at original time",
+          "PASS conversion animation on both replacements only"
         ],
         "load": [
+          "PASS expanded garrison survives save",
+          "PASS expanded reactor survives save",
+          "PASS expanded bunker can engage",
+          "PASS sold building clears ownership",
+          "PASS tank remains linked",
           "PASS repeated conversion and callbacks survive save load",
           "PASS native target index survives cleanup and load",
           "PASS effects and cooldown persist across second conversion",
           "PASS converted buildings participate in power",
-          "PASS temporary effects expire at original time"
+          "PASS temporary effects expire at original time",
+          "PASS conversion animation on both replacements only"
         ]
       }
     },
@@ -915,7 +1025,7 @@
     {
       "Name": "registered-type-actions","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"registered-types.log","Save":"RegisteredTypes.sav",
       "Phases":["fresh","load"],"Standalone":false,
-      "Expected":{"fresh":["PASS multi-cast skill loaded","PASS caster transformed","PASS registered weighted spawn and mount removal","PASS save design batch"],"load":["PASS registered types restored"]}
+      "Expected":{"fresh":["PASS multi-cast skill loaded","PASS caster transformed","PASS registered weighted spawn and mount removal","PASS registered aliases active immediately","PASS save design batch"],"load":["PASS registered aliases restored before reuse","PASS registered types restored"]}
     },
     {
       "Name": "building-interactions",
@@ -1176,6 +1286,7 @@
           "PASS infantry conversion",
           "PASS aircraft conversion",
           "PASS research conversion",
+          "PASS vehicle conversion animation once per changed unit",
             "PASS research converted carrier with its original drone",
             "PASS Ares classified custom missile",
           "PASS airborne custom drone survives conversion",
@@ -1193,6 +1304,7 @@
           "PASS infantry conversion",
           "PASS aircraft conversion",
           "PASS research conversion",
+          "PASS vehicle conversion animation once per changed unit",
             "PASS research converted carrier with its original drone",
             "PASS Ares classified custom missile",
           "PASS airborne custom drone survives conversion",
@@ -1483,6 +1595,8 @@
       "Expected": {
         "fresh": [
           "PASS epic project and nine replacements parsed",
+          "PASS giant uses base FLH before model scale",
+          "PASS giant cannon doubles the muzzle offset",
           "PASS all giant towers redraw complete silhouette and clear previous bounds on shrink",
           "PASS scaled voxel turret and barrel stay aligned with the building body",
           "PASS purchased giant tower research",
@@ -1938,6 +2052,12 @@
       "Standalone": false,
       "Expected": {
         "fresh": [
+          "PASS elite burst FLH scales around the render origin",
+          "PASS half size scales all muzzle axes",
+          "PASS removing scale restores normal muzzle",
+          "PASS visual size leaves range unchanged",
+          "PASS round starts at scaled muzzle",
+          "PASS primary and split lasers use the scaled muzzle",
           "PASS zero stacks",
           "PASS lone target",
           "PASS nearest extra",
@@ -2367,6 +2487,7 @@
       "Expected": {
         "fresh": [
           "PASS stacked price and category",
+          "PASS dynamic research discount applies once and only to its owner",
           "PASS other player unchanged",
           "PASS ownership",
           "PASS loaded production license",
@@ -2401,6 +2522,7 @@
         ],
         "load": [
           "PASS stacked price and category",
+          "PASS dynamic research discount applies once and only to its owner",
           "PASS other player unchanged",
           "PASS ownership",
           "PASS loaded production license",

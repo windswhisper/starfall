@@ -88,8 +88,9 @@ SHPFile* icon(const CommandBarOrders::Entry& entry) {
             }
         }
     }
-    if(!image.packed.empty()) return reinterpret_cast<SHPFile*>(image.packed.data());
-    auto shape=image.external?image.external->GetData():nullptr;
+    auto shape=!image.packed.empty()?reinterpret_cast<SHPFile*>(image.packed.data()):
+        image.external?image.external->GetData():nullptr;
+    if(auto extended=ArtSp::ExtendedSprites::commandImage(entry.image,shape)) return extended->AsFile();
     if(shape && shape->Type==0 && shape->Frames>0 && shape->Width>0 && shape->Height>0) return shape;
     if(entry.explicitImage && ui.reportedBarImages.insert(entry.id).second)
         ConfigText::configLog("["+entry.id+"] CommandBar.Image="+entry.image+" - 无法读取按钮 SHP，使用内置准星");
@@ -170,7 +171,7 @@ void paintNativeBar() {
         if(shape && FileSystem::SIDEBAR_PAL) {
             if(frame>=shape->Frames) frame=0;
             Point2D offset{(w-shape->Width)/2,(h-shape->Height)/2};
-            if(shape->Width>w || shape->Height>h) {
+            if(shape->Width>w || shape->Height>h || (ArtSp::ExtendedSprites::active && ArtSp::ExtendedSprites::owns(shape))) {
                 surface->DrawSHP(FileSystem::SIDEBAR_PAL,shape,frame,&offset,&slot,BlitterFlags::None,
                     0,0,ZGradient::Ground,1000,0,nullptr,0,0,0);
                 continue;

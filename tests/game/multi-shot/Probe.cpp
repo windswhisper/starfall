@@ -1,6 +1,7 @@
 #include "../../../src/Starfall.cpp"
-std::vector<CoordStruct> laserEnds;
+std::vector<CoordStruct> laserStarts,laserEnds;
 DEFINE_HOOK(0x54FE60,SF_TestExtraLasers,6) {
+    laserStarts.push_back(R->Stack<CoordStruct>(4));
     laserEnds.push_back(R->Stack<CoordStruct>(0x10));
     return 0;
 }
@@ -23,6 +24,7 @@ void fire(TechnoClass* shooter,TechnoClass* primary,std::set<DWORD> expected,con
     int before=triggerTotals[shooter->UniqueID]["countshots"];
     std::set<DWORD> old;
     for(auto b:BulletClass::Array) old.insert(b->UniqueID);
+    const auto origin=shooter->GetFLH(slot,CoordStruct::Empty);
     auto main=shooter->Fire(primary,slot);
     for(auto b:BulletClass::Array) if(b->Owner==shooter && b->Target==primary && !old.contains(b->UniqueID)) main=b;
     if(!main || main->Target!=primary) std::ofstream("multishot.log",std::ios::app)<<label<<" primary error "<<int(fireError)
@@ -32,6 +34,8 @@ void fire(TechnoClass* shooter,TechnoClass* primary,std::set<DWORD> expected,con
     for(auto b:BulletClass::Array) if(b->Owner==shooter && !old.contains(b->UniqueID)) {
         ++size;check(b->WeaponType==main->WeaponType && b->Health==main->Health && b->WH==main->WH &&
             b->Type==main->Type && b->Target,"same weapon and damage");
+        if(VisualScale::base.contains(shooter->UniqueID))
+            check(b->SourceCoords==origin,"round starts at scaled muzzle");
         actual.insert(b->Target->UniqueID);
     }
     dispatch();
@@ -63,7 +67,39 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
         auto hidden=place(foe,{44,73});hidden->CloakState=CloakState::Cloaked;
         grantToUnit(u,PassiveGrant{{"countshots"},-1});
         u->FirepowerMultiplier=1.5;
+        const auto range=u->GetWeaponRange(0);
+        const auto pivot=u->GetRenderCoords();
+        const auto normal=u->GetFLH(0,CoordStruct::Empty);
+        const auto oldBurst=u->CurrentBurstIndex;
+        const auto veteran=u->Veterancy;
+        u->Veterancy.SetElite();
+        u->SecondaryFacing.SetCurrent(DirStruct(0x4000));
+        auto mount=u->GetWeapon(0);
+        const auto saved=mount->FLH;
+        mount->FLH={112,48,64};
+        for(int shot:{0,1}) {
+            u->CurrentBurstIndex=shot;
+            const auto raw=u->GetFLH(0,CoordStruct::Empty);
+            check(raw!=pivot,"elite muzzle has an offset");
+            VisualScale::base[u->UniqueID]=125;
+            VisualScale::setStateFactor(u,1.6);
+            check(u->GetFLH(0,CoordStruct::Empty)==raw+(raw-pivot),"elite burst FLH scales around the render origin");
+            VisualScale::setStateFactor(u,0.4);
+            auto half=[](int v){return int(std::round(v*0.5));};
+            const auto d=raw-pivot;
+            check(u->GetFLH(0,CoordStruct::Empty)==pivot+CoordStruct{half(d.X),half(d.Y),half(d.Z)},"half size scales all muzzle axes");
+            VisualScale::setStateFactor(u,1.);
+            VisualScale::base.erase(u->UniqueID);
+        }
+        mount->FLH=saved;
+        u->Veterancy=veteran;
+        u->CurrentBurstIndex=oldBurst;
+        u->SecondaryFacing.SetCurrent(u->PrimaryFacing.Current());
+        check(u->GetFLH(0,CoordStruct::Empty)==normal,"removing scale restores normal muzzle");
+        VisualScale::base[u->UniqueID]=150;
+        check(u->GetWeaponRange(0)==range,"visual size leaves range unchanged");
         fire(u,p,{p->UniqueID},"zero stacks");
+        VisualScale::base.erase(u->UniqueID);
         testContinuousBeams(u,p);
         grantToUnit(u,PassiveGrant{{"splitfire"},-1});
         fire(u,p,{p->UniqueID},"lone target");
@@ -145,7 +181,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
         check(splitTargets.at(u->UniqueID).branches==vector<DWORD>{challenger->UniqueID,q->UniqueID},"replacement fills original vacancy");
         challenger->Limbo();
         n->CloakState=CloakState::Uncloaked;
+        VisualScale::base[u->UniqueID]=150;
         testSplitBeams(u,p,n,q);
+        VisualScale::base.erase(u->UniqueID);
         testTracers(p,n,q);
         auto weapon=u->GetWeapon(0)->WeaponType;
         auto originalProjectile=weapon->Projectile;
@@ -156,9 +194,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestMultiShot,5) {
         }
         weapon->Projectile=originalProjectile;
         bool laser=weapon->IsLaser;
-        weapon->IsLaser=true;laserEnds.clear();
+        VisualScale::base[u->UniqueID]=150;
+        weapon->IsLaser=true;laserEnds.clear();laserStarts.clear();
         fire(u,p,{p->UniqueID,n->UniqueID,q->UniqueID},"laser targets");
         check(laserEnds.size()==3,"three laser beams");
+        const auto source=u->GetFLH(0,CoordStruct::Empty);
+        check(std::all_of(laserStarts.begin(),laserStarts.end(),[&](auto start){return start==source;}),
+            "primary and split lasers use the scaled muzzle");
+        VisualScale::base.erase(u->UniqueID);
         for(auto enemy:{p,n,q})
             check(std::find(laserEnds.begin(),laserEnds.end(),enemy->GetTargetCoords())!=laserEnds.end() ||
                 std::find(laserEnds.begin(),laserEnds.end(),enemy->GetCenterCoords())!=laserEnds.end(),"laser reaches intended target");

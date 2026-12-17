@@ -153,7 +153,11 @@ DEFINE_HOOK(0x55B4EB,SF_TestWeaponScriptFrame,5) {
 
         auto target=tank->Target;
         checkVolley(target!=nullptr,"passive visual target");
+        const auto original=tank->GetFLH(0,CoordStruct::Empty);
+        const auto pivot=tank->GetRenderCoords();
+        VisualScale::base[tank->UniqueID]=200;
         const auto muzzle=tank->GetFLH(0,CoordStruct::Empty);
+        checkVolley(original!=pivot && muzzle==original+(original-pivot),"scaled muzzle after turret rotation");
         const auto aim=target->GetCenterCoords();
         PassiveAction shot{};
         shot.action="fireweapon";

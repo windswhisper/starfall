@@ -281,7 +281,8 @@ int drawTracer(lua_State* L) {
     const auto style=weapon?ArtSp::Tracers::select(f.event.holder,weapon):nullptr;
     const bool drawn=style && origin!=destination;
     if(drawn) {
-        ArtSp::Tracers::launch(*style,origin,destination,Unsorted::CurrentFrame);
+        auto owner=f.event.owner>=0 && f.event.owner<HouseClass::Array.Count?HouseClass::Array.Items[f.event.owner]:nullptr;
+        ArtSp::Tracers::launch(*style,origin,destination,Unsorted::CurrentFrame,owner);
         f.changed=true;
     }
     lua_pushboolean(L,drawn);

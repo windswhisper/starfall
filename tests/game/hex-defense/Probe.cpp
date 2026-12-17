@@ -41,6 +41,18 @@ void stats() {
         check(b && b->Type==giant(i) && UnitHealth::read(b).maximum==base->Strength*2 && VisualScale::percent(b->UniqueID)==200 &&
             std::abs(b->FirepowerMultiplier-2.0)<1e-5 && b->GetWeaponRange(0)==base->GetWeapon(0,false).WeaponType->Range*3/2,
             "giant native health damage size and range");
+        if(i==4) {
+            const auto muzzle=b->GetFLH(0,CoordStruct::Empty);
+            auto factor=VisualScale::state.extract(b->UniqueID);
+            auto size=VisualScale::base.extract(b->UniqueID);
+            const auto normal=b->GetFLH(0,CoordStruct::Empty);
+            VisualScale::state.insert(std::move(factor));
+            VisualScale::base.insert(std::move(size));
+            const auto pivot=b->GetRenderCoords();
+            std::ofstream("hex-defense.log",std::ios::app)<<"pivot "<<pivot.X<<","<<pivot.Y<<","<<pivot.Z
+                <<" normal "<<normal.X<<","<<normal.Y<<","<<normal.Z<<" scaled "<<muzzle.X<<","<<muzzle.Y<<","<<muzzle.Z<<"\n";
+            check(normal!=pivot && muzzle==normal+(normal-pivot),"giant cannon doubles the muzzle offset");
+        }
         auto bullet=b->GetWeapon(0)->WeaponType->Projectile->CreateBullet(b,b,10,WarheadTypeClass::Find("AP"),10,false);
         check(bullet && VisualScale::projectiles.contains(bullet->UniqueID) && VisualScale::projectiles.at(bullet->UniqueID)==200,
             "giant projectile launch snapshot");bullet->UnInit();
@@ -191,6 +203,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexDefense,5) {
             check(g && g->GetFoundationWidth()==2*b->GetFoundationWidth() && g->GetFoundationHeight(false)==2*b->GetFoundationHeight(false) &&
                 g->Cost==2*b->Cost && g->Strength==2*b->Strength && g->GetImage() && g->GetImage()->GetData() && g->LoadBuildup(),
                 "independent doubled foundation price health and reused art");
+            if(i!=8) check(g->GetWeapon(0,false).FLH==b->GetWeapon(0,false).FLH,"giant uses base FLH before model scale");
             check(owner->CanBuild(g,false,false)!=CanBuildResult::Buildable,"giant hidden before research");
             check(VisualScale::placementPercent(g)==200 && VisualScale::placementPercent(b)==100,"independent placement preview scale");
         }

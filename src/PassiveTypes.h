@@ -4,6 +4,7 @@
 #include "ProjectileShield.h"
 #include "HealthFormula.h"
 #include "../modules/Logistics/Logistics.h"
+#include "../modules/ArtSp/MotionTrails.h"
 #include "Research.h"
 #include <GeneralStructures.h>
 #include <GeneralDefinitions.h>
@@ -157,6 +158,7 @@ struct ShotBonus {
     bool active() const {return damage || projectileScale || rearm;}
 };
 struct Skill {
+    ArtSp::MotionTrails::Slots motionTrails;
     std::shared_ptr<ArtSp::Status::Config> status;
     bool trackTriggers=false;
     unsigned entryKinds=CommandBarOrders::allEntryKinds;

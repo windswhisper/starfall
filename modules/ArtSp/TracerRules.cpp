@@ -1,4 +1,5 @@
 #include "Tracers.h"
+#include "MotionTrails.h"
 #include "../../src/ConfigText.h"
 #include <CCINIClass.h>
 #include <FootClass.h>
@@ -26,6 +27,12 @@ bool integer(CCINIClass& ini,const char* section,const char* key,int limit,int& 
     value=parsed;
     return true;
 }
+bool hasTrailSettings(CCINIClass& art,const char* section) {
+    // Plain color/length styles predate motion trails and end on arrival.
+    for(auto key:{"Texture","FadeDuration","SegmentLength","BreakDistance","IgnoreVertical","IsHouseColor","JetLength"})
+        if(art.Exists(section,key)) return true;
+    return false;
+}
 bool rgb(CCINIClass& ini,const char* section,const char* key,ColorStruct& color) {
     auto fallback=std::to_string(color.R)+","+std::to_string(color.G)+","+std::to_string(color.B);
     auto raw=field(ini,section,key,fallback.c_str());
@@ -48,30 +55,45 @@ void clearRules() {
 }
 void bindRules(WeaponTypeClass* weapon,CCINIClass* rules) {
     auto& art=CCINIClass::INI_Art;
-    auto id=field(*rules,weapon->ID,"Tracer","");
+    const auto id=field(*rules,weapon->ID,"Tracer","");
     if(id.empty()) return;
+    const auto prefix=std::string("ArtSp: [")+weapon->ID+"] Tracer="+id+" - ";
     Binding binding;
     auto& style=binding.style;
     // The INI reader caches its last section name by pointer. Pass the name
     // owned by the art section, not the temporary weapon setting.
     const auto artSection=art.GetSection(id.c_str());
     if(!artSection) {
-        ConfigText::configLog(std::string("ArtSp: [")+weapon->ID+"] Tracer="+id+" - missing artmd.ini section");
+        ConfigText::configLog(prefix+"missing artmd.ini section");
         return;
     }
     const auto section=artSection->Name;
-    const auto gradient=ConfigText::lower(field(art,section,"Gradient","no"));
-    style.gradient=gradient=="yes";
+    const auto motion=field(art,section,"MotionTrail","");
+    const auto speed=field(*rules,weapon->ID,"Tracer.Speed","");
     std::string error;
     if(!integer(*rules,weapon->ID,"Tracer.Every",INT_MAX,binding.every)) error="invalid Tracer.Every";
-    else if(!rgb(art,section,"Color",style.color)) error="invalid Color";
-    else if(!style.gradient && gradient!="no") error="invalid Gradient (expected yes or no)";
-    else if(style.gradient && !rgb(art,section,"TailColor",style.tailColor)) error="invalid TailColor";
-    else if(!integer(art,section,"Length",4096,style.length)) error="invalid Length";
-    else if(!integer(art,section,"Width",8,style.width)) error="invalid Width";
-    else if(!integer(art,section,"Speed",INT_MAX,style.speed)) error="invalid Speed";
+    else if(!motion.empty()) {
+        if(!MotionTrails::resolveStyle(motion,style)) error="invalid MotionTrail="+motion;
+    } else if(!speed.empty() || hasTrailSettings(art,section)) {
+        if(!MotionTrails::resolveStyle(id,style)) error="invalid motion trail";
+    } else {
+        const auto gradient=ConfigText::lower(field(art,section,"Gradient","no"));
+        style.gradient=gradient=="yes";
+        if(!rgb(art,section,"Color",style.color)) error="invalid Color";
+        else if(!style.gradient && gradient!="no") error="invalid Gradient (expected yes or no)";
+        else if(style.gradient && !rgb(art,section,"TailColor",style.tailColor)) error="invalid TailColor";
+        else if(!integer(art,section,"Length",4096,style.length)) error="invalid Length";
+        else if(!integer(art,section,"Width",8,style.width)) error="invalid Width";
+    }
+    if(error.empty()) {
+        // The resolved style is a copy. Weapons sharing it keep independent speeds.
+        if(!speed.empty()) {
+            style.speed=ConfigText::number(speed);
+            if(style.speed<1) error="invalid Tracer.Speed";
+        } else if(!integer(art,section,"Speed",INT_MAX,style.speed)) error="invalid Speed";
+    }
     if(error.empty()) bindings.emplace(weapon,binding);
-    else ConfigText::configLog(std::string("ArtSp: [")+weapon->ID+"] Tracer="+id+" - "+error);
+    else ConfigText::configLog(prefix+error);
 }
 void readRules() {
     clearRules();
@@ -100,7 +122,7 @@ const Style* onShot(unsigned firer,WeaponTypeClass* weapon,BulletClass* bullet,c
             end=static_cast<ObjectClass*>(target)->GetTargetCoords();
         else end=target->GetCenterCoords();
     }
-    launch(*style,muzzle,end,frame);
+    launch(*style,muzzle,end,frame,bullet->Owner?bullet->Owner->Owner:nullptr);
     return style;
 }
 }

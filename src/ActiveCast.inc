@@ -9,7 +9,7 @@ bool orderArea(unsigned long unit,CellStruct& center,int& radius,MouseCursorType
 std::vector<int> held(TechnoClass* unit) {
     std::vector<int> result;
     if(specs.empty() || !alive(unit)) return result;
-    auto ids=boundSkills(unit->GetTechnoType()->ID);extraSkills(unit,&ids);
+    auto ids=unitSkills(unit);extraSkills(unit,&ids);
     for(const auto& id:ids) {
         auto it=std::lower_bound(specs.begin(),specs.end(),id,[](const Spec& s,const string& key){return s.id<key;});
         if(it!=specs.end() && it->id==id && !suppressed(unit->UniqueID,id)) result.push_back(static_cast<int>(it-specs.begin()));

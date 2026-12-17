@@ -84,7 +84,7 @@ bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* targe
         }
     }
     if(firer) if(auto tracer=ArtSp::Tracers::select(firer->UniqueID,weapon))
-        ArtSp::Tracers::launch(*tracer,origin,destination,Unsorted::CurrentFrame);
+        ArtSp::Tracers::launch(*tracer,origin,destination,Unsorted::CurrentFrame,firer->Owner);
     return true;
 }
 bool particleEffect(const PassiveAction& s,TechnoClass* holder,AbstractClass* aim,const CoordStruct& origin,
@@ -294,7 +294,7 @@ void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractCla
         }
         if(!ArtSp::ContinuousBeam::collectExtra(shot,unit,primary,weapon,target))
             drawExtraWeaponVisual(unit,target,slot,weapon,branch);
-        if(tracer) ArtSp::Tracers::launch(*tracer,branch,target->GetTargetCoords(),Unsorted::CurrentFrame);
+        if(tracer) ArtSp::Tracers::launch(*tracer,branch,target->GetTargetCoords(),Unsorted::CurrentFrame,unit->Owner);
     }
     if(std::any_of(next.branches.begin(),next.branches.end(),[](DWORD id){return id!=0;}))
         splitTargets.insert_or_assign(unit->UniqueID,std::move(next));
@@ -465,6 +465,8 @@ bool canSwitchLocomotor(FootClass* unit,const TechnoTypeClass* to,bool allowStop
 }
 bool passengersBySize(TechnoTypeClass* type) {
     if(GetModuleHandleW(L"Ares.dll") || GetModuleHandleW(L"Phobos.dll")) {
+        if(RegisteredTypes::contains(type))
+            return TypeRecipes::controlFlag(type->ID,"Passengers.BySize",TypeRecipes::iniField(type,"Passengers.BySize"),true);
         if(auto it=mapPassengersBySize.find(lower(type->ID));it!=mapPassengersBySize.end()) return it->second;
         if(auto ini=CCINIClass::INI_Rules) return ini->ReadBool(type->ID,"Passengers.BySize",true);
     }
@@ -473,7 +475,8 @@ bool passengersBySize(TechnoTypeClass* type) {
 bool canTransformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn converter,bool landFirst=false,bool allowStopping=false) {
     if(!target || !to) return false;
     if(target->WhatAmI()==AbstractType::Building)
-        return to->WhatAmI()==AbstractType::BuildingType && BuildingTransform::eligible(static_cast<BuildingClass*>(target),static_cast<BuildingTypeClass*>(to));
+        return to->WhatAmI()==AbstractType::BuildingType && BuildingTransform::eligible(static_cast<BuildingClass*>(target),
+            static_cast<BuildingTypeClass*>(to),target->Passengers.NumPassengers && passengersBySize(to));
     auto from=target->GetTechnoType();
     if(!from || !target->IsOnMap || target->InLimbo || from==to || from->WhatAmI()!=to->WhatAmI()
         || !target->Owner || !alive(target) || from->Strength<=0 || to->Strength<=0) return false;
@@ -517,12 +520,17 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
             }
         }
         auto replacement=BuildingTransform::convert(static_cast<BuildingClass*>(target),static_cast<BuildingTypeClass*>(to),
+            target->Passengers.NumPassengers && passengersBySize(to),
             [](BuildingClass* previous,BuildingClass* current) {
                 const auto id=current->UniqueID;
                 pendingResearchUnits.insert(id);
                 queueGainCheck(id); // Building conversion rebinds the original ID after placement.
                 BuildingResearch::forget(previous->UniqueID);
                 BuildingResearch::trackBuilding(current);
+                ProjectileShield::forget(previous);
+                weaponRules.erase(id);volleyWeapons.erase(id);mountCopies.erase({id,0});mountCopies.erase({id,1});
+                buildingLookups.clear();
+                if(previous==current) return;
                 for(auto& [child,link]:UnitMount::links) {
                     if(link.parent==previous) link.parent=current;
                     if(link.ordered==previous) link.ordered=current;
@@ -533,10 +541,6 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
                 AnimFrame animations;
                 for(auto& [key,record]:attachedAnims) if(key.first==id)
                     if(auto anim=animations.resolve(record)) anim->SetOwnerObject(current);
-                // Native type-specific weapon mounts are rebuilt on the next query.
-                ProjectileShield::forget(previous);
-                weaponRules.erase(id);volleyWeapons.erase(id);mountCopies.erase({id,0});mountCopies.erase({id,1});
-                buildingLookups.clear();
                 LuaNearby::forget(previous->UniqueID);LuaNearby::moved(current);
                 Piercing::targetRemoved(previous->UniqueID);Piercing::targetMoved(current->UniqueID);
             });

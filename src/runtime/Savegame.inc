@@ -35,6 +35,7 @@ constexpr DWORD recipeFieldsSaveTag=0x89504653;
 constexpr DWORD equipmentSaveTag=0x8A504653;
 constexpr DWORD productionOrderSaveTag=0x8B504653;
 constexpr DWORD controlSaveTag=0x8D504653;
+constexpr DWORD terminalScaleSaveTag=0x8E504653;
 constexpr DWORD transformAnimationSaveTag=0x8C504653;
 constexpr DWORD registeredVehiclesSaveTag=0x88504653;
 constexpr DWORD productionLicensesSaveTag=0x87504653;
@@ -720,6 +721,21 @@ bool saveState(IStream* stream) {
         if(w.bytes.size()>64*1024*1024) return false;
         header[0]=controlSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
     }
+    // Ordinary state factors are derived. Only dying units can no longer
+    // reconstruct their last factor from live conditions after a load.
+    if(!VisualScale::state.empty()) {
+        for(auto unit:TechnoClass::Array) {
+            if(!unit || (!unit->IsCrashing && !unit->IsSinking)) continue;
+            const auto it=VisualScale::state.find(unit->UniqueID);
+            if(it==VisualScale::state.end()) continue;
+            w.word(it->first);w.real(it->second);
+        }
+        if(w.bytes.size()>header[1]) {
+            w.word(header[0]);w.word(header[1]);
+            if(w.bytes.size()>64*1024*1024) return false;
+            header[0]=terminalScaleSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
+        }
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -733,11 +749,29 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>controlSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>terminalScaleSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
     if(FAILED(stream->Read(data.data(),header[1],&got)) || got!=header[1]) return fail("truncated payload");
+    decltype(VisualScale::state) terminalScales;
+    if(header[0]==terminalScaleSaveTag) {
+        if(data.size()<20) return fail("missing terminal scale footer");
+        const auto end=data.size()-8;
+        Reader footer{data,end};
+        header[0]=footer.word();header[1]=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag ||
+           header[0]>controlSaveTag || header[1]>=end || (end-header[1])%12)
+            return fail("invalid terminal scale footer");
+        Reader reader{data,header[1]};
+        while(reader.pos<end) {
+            auto id=reader.word();
+            auto factor=reader.real();
+            if(!reader.ok || !id || factor<0 || !terminalScales.emplace(id,factor).second)
+                return fail("invalid terminal scale");
+        }
+        data.resize(header[1]);
+    }
     decltype(DirectControl::states) controls;
     if(header[0]==controlSaveTag) {
         if(data.size()<12) return fail("missing direct control footer");
@@ -1717,7 +1751,8 @@ bool loadState(IStream* stream) {
         EquipmentRecipes::byRecipe.emplace(TypeRecipes::identity(design.base,design.overrides),id);
     TypeRecipes::rebuildIndex();
     if(hasRecipeFields) TypeRecipes::mapOverrides.swap(restoredMapOverrides);
-    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindPlacementRules();TypeRecipes::bindGlobalRules();}
+    if(ready) {TypeRecipes::bindTurretTypes();TypeRecipes::bindGlobalRules();}
+    if(ready || !RegisteredTypes::types.empty()) TypeRecipes::bindPlacementRules();
     if(!RegisteredTypes::types.empty()) Research::Detail::installProductionCheck();
     mapRules.swap(restoredMapRules);
     if(mapRules.contains("starfall.droppodteams")) installReinforcementPodProcess();
@@ -1784,6 +1819,7 @@ bool loadState(IStream* stream) {
     if(r.ok && r.pos==data.size()) {triggerTotals.swap(restoredTotals);mindImmuneUnits.swap(restoredMindImmunes);volleyWeapons.swap(restoredVolleys);passiveStacks.swap(restoredStacks);}
     if(r.ok && r.pos==data.size()) { spawnGrants.swap(restoredSpawns);VisualScale::explosions.swap(explosions);Research::clearOfferCache();gainSeen.swap(acquired);UnitHealth::pools.swap(healthPools);Research::globalIncome.initialized=incomeInitialized!=0;Research::globalIncome.lastFrame=incomeLast; Research::refreshedSlots.swap(refreshes); immuneUnits.swap(immunes);fireRateBase.swap(fireRates);rangeBase.swap(weaponRanges);projectileBase.swap(launchSizes);VisualScale::projectiles.swap(shotSizes);warheadGrants.swap(grants); rebindGrants=!warheadGrants.empty(); mirageUnits.swap(mirages); VisualScale::base.swap(sizes); Research::buildingRewards.swap(rewards); attachedAnims.swap(attachments); activeAnimStates.swap(animStates); Research::unlockOrder.swap(order); nearbySamples.swap(samples); periodic.swap(clocks); previousState.swap(statesBefore);reportedDeaths.swap(deaths);removedPassives.swap(removed);passiveBullets.swap(bullets);stateTimers.swap(timers); applied.swap(states); Research::points.swap(points); Research::producers.swap(producers); Research::savedOffers.swap(offers); counts.swap(restored); pending.swap(events); Research::unlocked.swap(upgrades); }
     if(r.ok && r.pos==data.size()) {
+        VisualScale::state.swap(terminalScales);
         DirectControl::states.swap(controls);DirectControl::facing.clear();
         delayedResults.swap(delays);
         transformingBodies.clear();

@@ -337,6 +337,7 @@ void loadPassiveDefinitions() {
     ForceMove::installTargeting();
     installRangeGetter<AircraftClass>();installRangeGetter<BuildingClass>();
     indexRulesSections();
+    ArtSp::MotionTrails::readRules();
     Logistics::readItems();
     readVariableDeclarations("Starfall.GlobalVariables",GlobalVariables::values);
     readVariableDeclarations("Starfall.PlayerVariables",PlayerVariables::variables);

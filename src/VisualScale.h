@@ -7,7 +7,7 @@ class AnimClass;
 class BuildingClass;
 
 namespace VisualScale {
-    // Store only non-default values. Base size is serialized; state factors are derived.
+    // Only non-default scales. State factors are derived except during a crash or sinking.
     inline std::map<DWORD,double> base;
     inline std::map<DWORD,double> state;
     inline int minimum=25;
