@@ -204,6 +204,11 @@ unsigned refreshableSlots(int house,const char* country);
 bool canRefresh(int house,const char* country,int slot);
 bool refresh(int house,const char* country,int slot,int expected);
 constexpr int price=100;
+extern int cardRefreshCost;
+extern int maxResearchCount;
+bool atResearchLimit(int house);
+bool canSpendPoints(int house);
+inline long long refreshThreshold() {return 1LL*price+cardRefreshCost;}
 using Unlocks=std::map<int,std::set<std::string>>;
 extern Unlocks unlocked, retired;
 // Successful ordinary purchases only; free building rewards do not advance rounds.
@@ -226,15 +231,23 @@ struct BuildingReward { int owner=-1, authorized=-1; bool claimed=false; Buildin
 extern std::map<unsigned long,BuildingReward> buildingRewards;
 using RewardId=std::uint64_t;
 inline constexpr RewardId ticketFlag=RewardId{1}<<32;
-struct FreeResearchTicket { int house; std::vector<std::string> projects; std::optional<Rarity> rarity; };
+struct FreeResearchTicket {
+    int house;
+    std::vector<std::string> projects;
+    std::optional<Rarity> rarity; // Exact tier, or inclusive lower bound when maxRarity is present.
+    std::optional<Rarity> maxRarity;
+};
 extern std::map<unsigned long,FreeResearchTicket> freeTickets;
 extern unsigned long lastTicket;
 extern RewardId rewardPanel;
 std::vector<RewardId> pendingFreeRewards(int house);
 std::vector<int> freeOptions(RewardId id,int house);
 bool claimFree(RewardId id,int house,int option);
-bool grantFree(int house,const char* country,const std::vector<std::string>& projects,std::optional<Rarity> rarity);
-bool canOfferFree(int house,const char* country,const std::vector<std::string>& projects,std::optional<Rarity> rarity,int source);
+std::vector<int> freeCandidates(int house,const char* country,const std::vector<std::string>& projects,
+    std::optional<Rarity> rarity,std::optional<Rarity> maxRarity);
+bool grantFree(int house,const char* country,const std::vector<std::string>& projects,std::optional<Rarity> rarity,
+               std::optional<Rarity> maxRarity={});
+bool canOfferFree(int house,const char* country,const std::vector<std::string>& projects,std::optional<Rarity> rarity,int source,std::optional<Rarity> maxRarity={});
 const std::vector<int>& ticketOptions(unsigned long id,int house,const char* country);
 std::vector<int> buildingOptions(unsigned long id,int house);
 std::vector<unsigned long> pendingBuildingRewards(int house);

@@ -53,7 +53,7 @@ bool Piercing::allowed(WarheadTypeClass* wh,HouseClass* house,TechnoClass* u) {
     if(!wh || u->IsIronCurtained() || u->GetTechnoType()->Immune || immuneUnits.contains(u->UniqueID)) return false;
     bool allowed=warheadHouses.contains(wh)?warheadAllows(wh,house,u->Owner):
         (!house || !house->IsAlliedWith(u->Owner) || wh->AffectsAllies);
-    return allowed && MapClass::GetTotalDamage(10000,wh,u->GetTechnoType()->Armor,0)!=0;
+    return allowed && MapClass::GetTotalDamage(10000,wh,UnitArmor::effective(u),0)!=0;
 }
 HouseClass* EntityWalls::firingHouse(BulletClass* bullet) {
     auto it=passiveBulletOwners.find(bullet->UniqueID);
@@ -583,6 +583,8 @@ DEFINE_HOOK(0x6FF4D2,SF_ContinuousBeam,8) {
 }
 DEFINE_HOOK(0x6FF660,SF_ShotCommitted,6) {
     auto firer=R->ESI<TechnoClass*>();
+    if(AudioRules::gattlingReportOnFire && firer->GetTechnoType()->IsGattling)
+        AudioRules::firingGattlings.insert(firer);
     if(auto roll=pendingShotRearm.extract(R->EBP());!roll.empty()) {
         const int original=firer->RearmTimer.GetTimeLeft();
         if(original>0) {
@@ -591,6 +593,7 @@ DEFINE_HOOK(0x6FF660,SF_ShotCommitted,6) {
             firer->RearmTimer.Start(delay);
         }
     }
+    if(!ReportAudio::voices.empty() || !ReportAudio::tails.empty()) ReportAudio::committed(firer);
     if(UnitOrders::controlled(firer)) {
         auto mount=firer->GetWeapon(R->Base<int>(12));
         if(mount && mount->WeaponType && !(mount->WeaponType->Spawner && firer->SpawnManager &&
@@ -623,6 +626,21 @@ DEFINE_HOOK(0x4FB248,SF_BuildingProducedHuman,6) {
 }
 DEFINE_HOOK(0x4452F0,SF_BuildingProducedAI,6) {
     buildingProduced(R->EDI<TechnoClass*>());return 0;
+}
+// HouseClass::PlaceObject, immediately after the player's completed queue
+// product exits its producer. Generic KickOutUnit also handles clones and
+// scripted releases. Busy exits can be retried and must not award anything.
+DEFINE_HOOK(0x4FB569,SF_UnitProducedHuman,5) {
+    if(R->EAX<int>()!=static_cast<int>(KickOutResult::Succeeded)) return 0;
+    auto owner=R->EBP<HouseClass*>();
+    auto unit=R->ESI<TechnoClass*>();
+    auto producer=R->EDI<TechnoClass*>();
+    if(!owner || !owner->IsControlledByHuman() || !alive(unit) || unit->Owner!=owner ||
+       !unit->IsOnMap || unit->InLimbo || !alive(producer) || producer->WhatAmI()!=AbstractType::Building) return 0;
+    const auto kind=unit->WhatAmI();
+    if(kind==AbstractType::Infantry || kind==AbstractType::Unit || kind==AbstractType::Aircraft)
+        capture("onbuilt",unit,producer,unit,producer,0);
+    return 0;
 }
 // Unlimbo has accepted the upgrade and stored its type in the host's slot;
 // the temporary upgrade object is still alive at this point.
@@ -658,6 +676,50 @@ DEFINE_HOOK(0x701900,SF_DamageInput,6) {
         incomingDamage[R->ESP()]={R->ECX<TechnoClass*>(),amount,!amount || *amount<=0};
     }
     return 0;
+}
+// Substitute only the armor operand. The native branches for forced damage,
+// armor multipliers and distance falloff stay intact.
+DEFINE_HOOK_AGAIN(0x701D59,SF_ArmorTypeDamage,6)
+DEFINE_HOOK_AGAIN(0x6FDD1A,SF_ArmorTypeDamage,6)
+DEFINE_HOOK(0x5F5402,SF_ArmorTypeDamage,6) {
+    if(UnitArmor::overrides.empty()) return 0;
+    const auto object=R->Origin()==0x6FDD1A?R->EDI<ObjectClass*>():R->ESI<ObjectClass*>();
+    const auto armor=UnitArmor::find(object);
+    if(!armor) return 0;
+    if(R->Origin()==0x701D59) R->ECX(static_cast<DWORD>(*armor));
+    else R->EAX(static_cast<DWORD>(*armor));
+    return R->Origin()+6;
+}
+// Run after the type read, allowing a distinct shield armor to take precedence.
+DEFINE_HOOK_AGAIN(0x6F7D37,SF_ArmorTypeTarget,6)
+DEFINE_HOOK_AGAIN(0x70CF3F,SF_ArmorTypeTarget,6)
+DEFINE_HOOK_AGAIN(0x708AF1,SF_ArmorTypeTarget,6)
+DEFINE_HOOK(0x6FCB6A,SF_ArmorTypeTarget,7) {
+    if(UnitArmor::overrides.empty()) return 0;
+    auto target=(R->Origin()==0x6F7D37 || R->Origin()==0x70CF3F)?R->ESI<ObjectClass*>():R->EBP<ObjectClass*>();
+    if(auto armor=UnitArmor::find(target);armor && R->EAX<DWORD>()==static_cast<DWORD>(target->GetType()->Armor))
+        R->EAX(static_cast<DWORD>(*armor));
+    return 0;
+}
+// The normal two-weapon fallback reads the secondary first. Only intervene
+// if the override changes which weapon has zero Verses.
+DEFINE_HOOK(0x6F36DB,SF_ArmorTypeWeapon,8) {
+    if(UnitArmor::overrides.empty()) return 0;
+    const auto target=R->EBP<ObjectClass*>();
+    auto armor=UnitArmor::find(target);
+    if(!armor) return 0;
+    const auto base=target->GetType()->Armor;
+    if(*armor==base) return 0;
+    const auto primary=R->Stack<WeaponTypeClass*>(0x14);
+    const auto secondary=R->Stack<WeaponTypeClass*>(0x10);
+    if(!primary || !secondary || !primary->Warhead || !secondary->Warhead) return 0;
+    auto pick=[&](Armor type) {
+        if(!MapClass::GetTotalDamage(10000,secondary->Warhead,type,0)) return 0x6F37AD;
+        if(!MapClass::GetTotalDamage(10000,primary->Warhead,type,0)) return 0x6F3745;
+        return 0x6F3754;
+    };
+    const auto result=pick(*armor);
+    return result==pick(base)?0:result;
 }
 // These two points straddle ObjectClass::ReceiveDamage. Armor and overkill
 // are accounted for by measuring the actual reduction in hit points.

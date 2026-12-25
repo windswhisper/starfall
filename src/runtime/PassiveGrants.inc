@@ -409,7 +409,7 @@ void tryGrantUnit(TechnoClass* unit,WarheadTypeClass* wh,const WarheadGrantRule&
     if(!warheadAllows(wh,source,owner)) return;
     const char* house=self?"self":ally?"allies":owner->IsNeutral()?"neutral":source?"enemies":"none";
     if(!includes(rule.houses,"all") && !includes(rule.houses,house)) return;
-    if(!MapClass::GetTotalDamage(10000,wh,unit->GetTechnoType()->Armor,0)) return;
+    if(!MapClass::GetTotalDamage(10000,wh,UnitArmor::effective(unit),0)) return;
     if(rule.stackOnReapply && !reapplyImpacts.empty()) {
         auto& impact=reapplyImpacts.back();
         if(impact.wh==wh && !impact.recipients.insert(unit->UniqueID).second) return;

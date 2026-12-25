@@ -190,6 +190,7 @@ static std::wstring describePassive(const std::string& id,const std::wstring& cu
         for(const auto& id:s.linkedPassives) summary+=L" 关联被动 "+displayText(id);
         for(const auto& id:s.spawnPassives) summary+=L" 子机获得 "+displayText(id);
         for(const auto& id:s.occupantPassives) summary+=L" 内部单位获得 "+displayText(id);
+        if(s.armorType) summary=L"切换护甲类型  "+summary;
         if(s.immune) summary=L"免疫常规伤害  "+summary;
         if(s.mindImmune) summary=L"免疫心灵控制  "+summary;
         if(s.cloakable) summary=L"获得隐形能力  "+summary;
@@ -205,6 +206,7 @@ static std::wstring describePassive(const std::string& id,const std::wstring& cu
     }
     static constexpr std::pair<std::string_view,const wchar_t*> eventLabels[]={
         {"onpassivegained",L"获得被动"},
+        {"onbuilt",L"生产建造完成"},
         {"onenter",L"进入载具或建筑"},
         {"onunitentered",L"接收单位"},
         {"onbuildingcaptured",L"建筑被占领"},

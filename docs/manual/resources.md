@@ -57,7 +57,7 @@ For generated single-passive research details, supported placeholders include `{
 
 Fields in `[Starfall.ResearchSounds]`: `Button`, `Cards`, `Refresh`, `Select`, `Available`. When a building or `GrantFreeResearch` grants a free choice, an omitted `Available` uses `builtin:available`. An explicit empty value in `Starfall.ini` silences the cue. Other uses default to empty. Accepted built-ins are `builtin:cards`, `builtin:select`, and `builtin:available`, or an external WAV path. Empty Button uses native click audio; other empty fields are silent. Failed Button audio falls back to native click audio.
 
-External WAV: uncompressed PCM, 8/16-bit, mono/stereo, `8000..48000` Hz, at most 16 MiB. Paths can be absolute or relative to the game root. Action PlaySound instead uses a native sound ID or `wav:<path>`. Custom action WAV plays only for a local visible/unshrouded position, at the configured effects volume; missing local audio must not control gameplay. Local shake respects the viewport and applicable `HideShakeEffects` setting. Fire/railgun particle systems require distinct source and destination positions.
+External WAV files support 8-bit or 16-bit PCM and 4-bit IMA ADPCM, mono or stereo, `8000..48000` Hz, at most 16 MiB. Paths can be absolute or relative to the game root. Action PlaySound instead uses a native sound ID or `wav:<path>`. Custom action WAV plays only for a local visible/unshrouded position, at the configured effects volume; missing local audio must not control gameplay. Local shake respects the viewport and applicable `HideShakeEffects` setting. Fire/railgun particle systems require distinct source and destination positions.
 
 Cache behavior is internal, not additional INI configuration:
 

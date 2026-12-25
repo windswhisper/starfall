@@ -77,6 +77,48 @@ void gaussRifle(HouseClass* owner,HouseClass* foe) {
         return target->Health<health;
     };
     check(shoot(sniper,tank) && shoot(elite,building),"Gauss rifle hits vehicles and buildings");
+
+    // Keep this case independent of the base mod's garrison setting and entry permissions.
+    CCINIClass::INI_Rules->WriteBool("General","BetterGarrison.Enabled",true);
+    BetterGarrison::reset();
+    auto post=static_cast<BuildingClass*>(place("NABNKR",owner,{69,57}));
+    auto soldier=static_cast<InfantryClass*>(sniper);
+    const auto origin=sniper->GetCoords();
+    check(soldier->Limbo() && post->Occupants.AddItem(soldier),"sniper entered bunker");
+    soldier->RearmTimer.Start(10);
+    BetterGarrison::tick();settle();
+    check(BetterGarrison::isOccupant(soldier) && verifyWeapon(soldier,normal,"SF_HX_GaussShot"),
+        "advanced garrison retains Gauss rifle");
+    soldier->RearmTimer.Stop();
+    soldier->SetTarget(tank);
+    BetterGarrison::tick();
+    bool fired=false;
+    for(auto bullet:BulletClass::Array)
+        if(bullet->Owner==soldier && bullet->WH==warhead && bullet->WeaponType==WeaponTypeClass::Find("SF_HX_GaussShot")) fired=true;
+    check(fired,"garrison fired Gauss projectile");
+    soldier->SetTarget(nullptr);
+    check(post->Occupants.RemoveItem(0) && soldier->Unlimbo(origin,DirType::North),"sniper exited bunker");
+    BetterGarrison::tick();settle();
+    check(!BetterGarrison::isOccupant(soldier) && verifyWeapon(soldier,normal,"SF_HX_GaussShot"),
+        "sniper retains Gauss rifle after leaving bunker");
+
+    auto carrier=static_cast<UnitClass*>(place("BFRT",owner,{79,54}));
+    const auto hullWeapon=carrier->GetWeapon(0)->WeaponType;
+    check(carrier->Type->OpenTopped && soldier->Limbo(),"sniper ready to board battle fortress");
+    carrier->EnterAsPassenger(soldier);soldier->Transporter=carrier;
+    if(!soldier->InOpenToppedTransport) carrier->EnteredOpenTopped(soldier);
+    soldier->SetLocation(carrier->GetCoords());settle();
+    check(soldier->InOpenToppedTransport && verifyWeapon(soldier,normal,"SF_HX_GaussShot"),
+        "battle fortress retains passenger Gauss rifle");
+    soldier->Veterancy.SetElite();settle();
+    check(verifyWeapon(soldier,veteran,"SF_HX_GaussShotE") && carrier->GetWeapon(0)->WeaponType==hullWeapon,
+        "passenger promotion switches only its own weapon");
+    check(shoot(soldier,building),"elite passenger fires Gauss rifle inside battle fortress");
+    check(carrier->RemoveFirstPassenger()==soldier,"sniper left passenger list");
+    carrier->ExitedOpenTopped(soldier);soldier->Transporter=nullptr;
+    check(soldier->Unlimbo(origin,DirType::North),"sniper exited battle fortress");
+    settle();
+    check(verifyWeapon(soldier,veteran,"SF_HX_GaussShotE"),"disembarked sniper retains elite Gauss rifle");
 }
 }
 

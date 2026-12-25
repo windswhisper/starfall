@@ -16,6 +16,7 @@
 #include "GuardPoints.h"
 #include "GroundGuards.h"
 #include "BuildingDocks.h"
+#include "../../src/UnitArmor.h"
 
 namespace {
 enum class Mode { Native, Guard, Follow, Orbit };
@@ -206,7 +207,7 @@ TechnoClass* GuardPoints::findTarget(TechnoClass* child,CellClass* point,int rad
         auto mount=slot>=0?child->GetWeapon(slot):nullptr;
         auto w=mount?mount->WeaponType:nullptr;
         if(!w || !w->Projectile || !(candidate->IsInAir()?w->Projectile->AA:w->Projectile->AG) ||
-           !w->Warhead || !MapClass::GetTotalDamage(10000,w->Warhead,type->Armor,0)) return;
+           !w->Warhead || !MapClass::GetTotalDamage(10000,w->Warhead,UnitArmor::effective(candidate),0)) return;
         const auto error=child->GetFireError(candidate,slot,true);
         if(error!=FireError::OK && error!=FireError::REARM && error!=FireError::FACING &&
            error!=FireError::ROTATING && error!=FireError::MOVING) return;

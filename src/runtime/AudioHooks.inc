@@ -1,7 +1,10 @@
 // Read the actual merged audio INIs, including MIX files and Ares includes.
 DEFINE_HOOK(0x750440,SF_SoundAudience,6) {
     auto handle=R->ECX<VocClass**>();
-    if(handle && *handle) AudioRules::load(AudioRules::sounds,handle,(*handle)->Name,R->Stack<CCINIClass*>(4));
+    if(handle && *handle) {
+        auto ini=R->Stack<CCINIClass*>(4);
+        AudioRules::load(AudioRules::sounds,handle,(*handle)->Name,ini);
+    }
     return 0;
 }
 DEFINE_HOOK(0x752DC0,SF_VoiceAudience,9) {
@@ -10,10 +13,63 @@ DEFINE_HOOK(0x752DC0,SF_VoiceAudience,9) {
     return 0;
 }
 
+// GattlingRateUp has finished updating heat and stage. Skip only the
+// start of a new native loop, leaving the playing flag clear for retry.
+DEFINE_HOOK(0x70DF8A,SF_GattlingReportOnFire,6) {
+    auto unit=R->ESI<TechnoClass*>();
+    if(!ReportAudio::rules.empty()) {
+        // RateUp uses the ground weapon even against aircraft. Check the paired
+        // slot during spin-up; FireAt below has the definitive weapon.
+        auto gun=R->EBP<WeaponTypeClass*>();
+        if(unit->Target && unit->Target->IsInAir()) {
+            const int slot=unit->CurrentGattlingStage*2+1;
+            if(slot>0 && slot<TechnoTypeClass::MaxWeapons)
+                if(auto mount=unit->GetWeapon(slot);mount && mount->WeaponType) gun=mount->WeaponType;
+        }
+        const bool managed=ReportAudio::rules.contains(gun);
+        if(!ReportAudio::voices.empty()) ReportAudio::switchWeapon(unit,managed?gun:nullptr);
+        if(managed) return 0x70DFE9;
+    }
+    return AudioRules::gattlingReportOnFire &&
+        !AudioRules::firingGattlings.contains(unit) ? 0x70DFE9 : 0;
+}
+// Native RateDown and unit audio teardown both end the current loop.
+DEFINE_HOOK_AGAIN(0x6F6C70,SF_EndGattlingReport,6)
+DEFINE_HOOK(0x70E006,SF_EndGattlingReport,6) {
+    auto unit=R->ESI<TechnoClass*>();
+    AudioRules::endGattling(unit);
+    if(!ReportAudio::voices.empty()) {
+        if(R->Origin()==0x70E006) ReportAudio::stop(unit);
+        else ReportAudio::switchWeapon(unit);
+    }
+    return 0;
+}
+
+// FireAt normally skips Report entirely for IsGattling. Route only opted-in
+// weapons through the normal sound selection, including the firer's report seed.
+DEFINE_HOOK(0x6FF35D,SF_GattlingResumeReport,6) {
+    if(ReportAudio::rules.empty() || !R->EAX<TechnoTypeClass*>()->IsGattling) return 0;
+    auto unit=R->ESI<TechnoClass*>();
+    if(!ReportAudio::rules.contains(R->EBX<WeaponTypeClass*>())) {
+        ReportAudio::switchWeapon(unit);
+        return 0;
+    }
+    // A previous slot may still own the native loop when the target changes.
+    if(unit->IsGattlingSoundPlaying) {
+        unit->GattlingSoundController.Stop();
+        unit->IsGattlingSoundPlaying=false;
+    }
+    return 0x6FF367;
+}
+
 // Only identified game callers have a reliable house. Leave other callers
 // (including Starfall's already filtered calls) untouched. The early returns
 // use the native fastcall epilogues before any callee-saved register is pushed.
 DEFINE_HOOK(0x7509E5,SF_OwnedSoundAt,5) {
+    if(R->Stack<DWORD>(0)==0x6FF394 && !ReportAudio::rules.empty() && R->AL() &&
+       ReportAudio::shot(R->ESI<TechnoClass*>(),R->EBX<WeaponTypeClass*>(),R->ECX<int>(),*R->EDX<CoordStruct*>())) {
+        R->EAX(0);return 0x7509EF;
+    }
     if(AudioRules::sounds.empty()) return 0;
     HouseClass* owner=nullptr;
     switch(R->Stack<DWORD>(0)) {
@@ -41,6 +97,37 @@ DEFINE_HOOK(0x7509E5,SF_OwnedSoundAt,5) {
     }
     if(AudioRules::allowed(AudioRules::sounds,R->ECX<int>(),owner)) return 0;
     R->EAX(0);return 0x7509EF;
+}
+// Only replace the eviction candidate. The game owns both lists and
+// performs the unlink, event cleanup and channel handoff itself.
+DEFINE_HOOK(0x4042FB,SF_ReportSoundLimit,6) {
+    if(auto event=ReportAudio::Native::overLimit(R->EDI<VocClass*>())) {
+        R->ESI(event);
+        return 0x404304;
+    }
+    return 0;
+}
+DEFINE_HOOK(0x405B73,SF_ReportChannelPressure,7) {
+    if(auto channel=ReportAudio::Native::reclaimChannel(R->ESI<ReportAudio::Native::Channel*>())) {
+        R->ESI(channel);
+        return 0x405B8A;
+    }
+    return 0;
+}
+// At the end of the native sample sequence, bypass the finite Loop count
+// for managed reports only. Still honor the engine's end/decay request.
+DEFINE_HOOK(0x40484C,SF_ReportLoop,5) {
+    auto event=R->ESI<ReportAudio::Native::Event*>();
+    const auto role=ReportAudio::Native::role(event);
+    if(role==ReportAudio::Native::Role::Tail) return 0x40487E;
+    if(role==ReportAudio::Native::Role::Report)
+        return (event->flags&0x20) ? 0x40487E : 0x404869;
+    return (R->EDX()&1) ? 0x404851 : 0x40487E;
+}
+// The game's global resume iterates every paused channel, including those
+// paused before the menu opened. Only resume these when their gun fires.
+DEFINE_HOOK(0x4037D5,SF_KeepReportPaused,7) {
+    return ReportAudio::keepPaused(R->ESI<ReportAudio::Native::Channel*>()) ? 0x4037EF : 0;
 }
 DEFINE_HOOK(0x750920,SF_OwnedGlobalSound,6) {
     if(AudioRules::sounds.empty()) return 0;

@@ -9,6 +9,8 @@ class TechnoClass;
 namespace ActSp::Decoys {
 bool enabled();
 bool isLauncher(WeaponTypeClass* weapon);
+bool release(TechnoClass* unit,WeaponTypeClass* weapon);
+int cooldown(DWORD id);
 void readRules();
 void bind(WeaponTypeClass* weapon, const std::optional<std::string>& enabled,
           const std::optional<std::string>& duration, const std::optional<std::string>& chance,

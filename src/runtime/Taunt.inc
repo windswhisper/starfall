@@ -41,7 +41,7 @@ bool canAttack(TechnoClass* unit,TechnoClass* target,bool requireRange=false,boo
     auto weapon=mount?mount->WeaponType:nullptr;
     if(!weapon || !weapon->Projectile || !weapon->Warhead ||
        !(target->IsInAir()?weapon->Projectile->AA:weapon->Projectile->AG) ||
-       !MapClass::GetTotalDamage(10000,weapon->Warhead,target->GetTechnoType()->Armor,0)) return false;
+       !MapClass::GetTotalDamage(10000,weapon->Warhead,UnitArmor::effective(target),0)) return false;
     if(requireRange) {
         if(auto rule=slotRule(unit->UniqueID,slot);rule && rule->disabled) return false;
         const bool outOfRange=!unit->IsCloseEnough(target,slot);

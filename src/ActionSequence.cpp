@@ -1,4 +1,9 @@
 #include "ActionSequence.h"
+#include "TimeStasis.h"
+#include <BuildingClass.h>
+#include <HouseTypeClass.h>
+#include <charconv>
+#include <cmath>
 #include "ActiveSkills.h"
 #include "ConfigText.h"
 #include "PassiveRules.h"
@@ -47,8 +52,10 @@ LuaTimers::Store timers;
 std::map<int,string> mapScripts;
 std::map<DWORD,Cast> casts;
 DWORD lastCast=0;
+std::map<std::pair<int,string>,int> shotCounts;
 
 #include "../modules/ActSp/SequenceTargeting.inc"
+#include "../modules/ActSp/SequenceLaunch.inc"
 #include "../modules/ActSp/SuperMessages.inc"
 
 bool fieldName(const string& key) {
@@ -56,7 +63,7 @@ bool fieldName(const string& key) {
     return SuperMessages::field(key) || key=="starfall.detonatescript" || key=="starfall.detonatefunction" ||
         key=="starfall.firescript" || key=="starfall.firefunction" || key=="cantargethouses" || key=="affectsowner" || key=="affectsenemies" || key=="affectsneutral" ||
         key=="tipslabel" || key=="starfall.actions" || key=="starfall.target" || key=="action" || key=="script" || key=="function" ||
-        key.starts_with("action.") || key.starts_with("script.param.") || Targeting::field(key);
+        key.starts_with("action.") || key.starts_with("script.param.") || Targeting::field(key) || LaunchRules::field(key);
 }
 void storeField(ScriptFields& fields,const string& authored,string value) {
     auto key=lower(authored);
@@ -136,6 +143,9 @@ void load() {
     mapScripts.clear();
     Sections rules;
     collect(CCINIClass::INI_Rules,rules);
+    LaunchRules::reset();
+    LaunchRules::readUnits(rules);
+    LaunchRules::readUnits(mapFields);
     for(auto wh:WarheadTypeClass::Array) if(wh) bindWarheadScript(wh,fields(rules,lower(wh->ID)));
     for(auto sw:SuperWeaponTypeClass::Array) {
         if(!sw) continue;
@@ -144,7 +154,7 @@ void load() {
         SuperMessages::configure(sw,settings);
         if(sw->Type!=type) continue;
         auto& steps=definitions[id];
-        if(!Targeting::configure(sw->ID,settings)) continue;
+        if(!Targeting::configure(sw->ID,settings) || !LaunchRules::configure(sw,settings)) continue;
         const auto& raw=settings["starfall.actions"];
         vector<string> list;
         for(size_t start=0;start<=raw.size();) {
@@ -204,14 +214,15 @@ void retire(DWORD id) {
     for(const auto& [order,task]:timers.queue) if(task.owner==id) return;
     timers.forget(id);casts.erase(id);
 }
-void reset() {SuperMessages::messages.clear();Targeting::byType.clear();warheadScripts.clear();definitions.clear();mapScripts.clear();mapFields.clear();casts.clear();lastCast=0;timers={};}
+void reset() {LaunchRules::reset();shotCounts.clear();SuperMessages::messages.clear();Targeting::byType.clear();warheadScripts.clear();definitions.clear();mapScripts.clear();mapFields.clear();casts.clear();lastCast=0;timers={};}
 
-static bool fireSequence(SuperClass* sw,CellStruct point) {
+static bool fireSequence(SuperClass* sw,CellStruct point,bool bonus=false) {
     if(!sw->Owner || sw->Owner->Defeated || !ActiveSkills::playable(point)) return false;
     Research::ensureReady();
     if(!Targeting::canAim(sw->Type,sw->Owner,point)) return false;
     auto steps=definitions.find(lower(sw->Type->ID));
     if(steps==definitions.end() || steps->second.empty() || lastCast==UINT32_MAX) return false;
+    if(!bonus && !LaunchRules::commit(sw->Type,sw->Owner,point)) return false;
     auto id=++lastCast;
     auto& cast=casts.emplace(id,Cast{sw->Type->ID,sw->Owner->ArrayIndex,point}).first->second;
     SuperMessages::show(sw);
@@ -228,7 +239,7 @@ bool launchBonus(HouseClass* owner,SuperWeaponTypeClass* weapon,CellStruct point
     if(std::find(launching.begin(),launching.end(),sw)!=launching.end() || launching.size()>=16) return false;
     launching.push_back(sw);
     struct Pop {vector<SuperClass*>& stack; ~Pop(){stack.pop_back();}} pop{launching};
-    if(weapon->Type==type) return fireSequence(sw,point);
+    if(weapon->Type==type) return fireSequence(sw,point,true);
 
     // Direct Launch executes the effect; the sidebar's ClickFire path consumes the charge.
     const bool ready=sw->IsReady;
@@ -256,7 +267,7 @@ bool consumeCommand(int sender,int index,CellStruct point) {
 DEFINE_HOOK(0x6CEFD3,SF_SequenceTargetCursor,6) {
     auto type=R->EDI<SuperWeaponTypeClass*>();
     if(type->Type==ActionSequence::type &&
-       !ActionSequence::Targeting::canAim(type,HouseClass::CurrentPlayer,*R->Stack<CellStruct*>(0xC))) {
+       !ActionSequence::LaunchRules::cursor(type,HouseClass::CurrentPlayer,*R->Stack<CellStruct*>(0xC))) {
         R->EAX(Action::NoForceShield);
         return 0x6CEFD9;
     }
@@ -266,7 +277,7 @@ DEFINE_HOOK(0x6CEFD3,SF_SequenceTargetCursor,6) {
 DEFINE_HOOK(0x653B91,SF_SequenceRadarCursor,6) {
     auto type=SuperWeaponTypeClass::Array.GetItemOrDefault(Unsorted::CurrentSWType);
     if(!type || type->Type!=ActionSequence::type) return 0;
-    R->ESI(ActionSequence::Targeting::canAim(type,HouseClass::CurrentPlayer,R->Stack<CellStruct>(0x18))?
+    R->ESI(ActionSequence::LaunchRules::cursor(type,HouseClass::CurrentPlayer,R->Stack<CellStruct>(0x18))?
         type->Action:Action::NoForceShield);
     return 0x653CA3;
 }

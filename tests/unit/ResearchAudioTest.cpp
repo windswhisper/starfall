@@ -8,7 +8,41 @@ std::vector<unsigned char> Resources::mountedBytes(const std::string&,std::size_
 static void word(std::vector<BYTE>& b,DWORD n) {for(int i=0;i<4;++i)b.push_back(static_cast<BYTE>(n>>(i*8)));}
 static void half(std::vector<BYTE>& b,WORD n) {b.push_back(static_cast<BYTE>(n));b.push_back(static_cast<BYTE>(n>>8));}
 static void tag(std::vector<BYTE>& b,const char* p) {b.insert(b.end(),p,p+4);}
+static std::vector<BYTE> imaWave(WORD channels,DWORD frames) {
+    std::vector<BYTE> b;
+    tag(b,"RIFF");word(b,52+8*channels);tag(b,"WAVE");
+    tag(b,"fmt ");word(b,20);half(b,0x11);half(b,channels);word(b,44100);
+    word(b,44100*8*channels/9);half(b,8*channels);half(b,4);half(b,2);half(b,9);
+    tag(b,"data");word(b,8*channels);
+    half(b,100);half(b,0);
+    if(channels==2) {half(b,200);half(b,0);}
+    word(b,0x00000017);
+    if(channels==2) word(b,0x0000008F);
+    tag(b,"fact");word(b,4);word(b,frames);
+    return b;
+}
+static void testIMA() {
+    ResearchAudio::Sample s;
+    auto stereo=imaWave(2,100);
+    assert(ResearchAudio::decode(stereo,s));
+    assert(s.format.wFormatTag==WAVE_FORMAT_PCM && s.format.wBitsPerSample==16 &&
+        s.format.nBlockAlign==4 && s.format.nAvgBytesPerSec==176400 && s.format.cbSize==0);
+    assert(s.data.size()==36 && ResearchAudio::u16(s.data.data())==100 &&
+        ResearchAudio::u16(s.data.data()+2)==200 && ResearchAudio::u16(s.data.data()+4)==111 &&
+        ResearchAudio::u16(s.data.data()+6)==189);
+    auto mono=imaWave(1,3);
+    assert(ResearchAudio::decode(mono,s) && s.data.size()==6 && s.format.nBlockAlign==2 &&
+        ResearchAudio::u16(s.data.data()+4)==117);
+    auto bad=stereo;bad[54]=89;assert(!ResearchAudio::decode(bad,s)); // right channel step index
+    bad=stereo;bad[32]=0;assert(!ResearchAudio::decode(bad,s));
+    bad=stereo;bad[38]=8;assert(!ResearchAudio::decode(bad,s));
+    bad=stereo;bad[36]=0;assert(!ResearchAudio::decode(bad,s));
+    bad=stereo;bad[34]=3;assert(!ResearchAudio::decode(bad,s));
+    bad=stereo;bad[44]=12;assert(!ResearchAudio::decode(bad,s));
+    puts("PASS: IMA ADPCM mono/stereo, frame count and invalid block checks");
+}
 int main() {
+    testIMA();
     const auto root=std::filesystem::current_path();
     std::filesystem::current_path(root/"build/tests/shared");
     std::vector<BYTE> wav;tag(wav,"RIFF");word(wav,40);tag(wav,"WAVE");

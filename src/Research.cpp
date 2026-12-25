@@ -37,6 +37,8 @@ const wchar_t* rarityName(Rarity rarity) {
 std::wstring title;
 bool enabled=false;
 bool allowCardRefresh=true;
+int cardRefreshCost=0;
+int maxResearchCount=0;
 bool allowAIResearch=false;
 bool showAvailableAnimation=true;
 bool sharedRaritySequence=false;
@@ -127,8 +129,16 @@ int balance(int house) {
     auto it=points.find(house);
     return it==points.end()?0:it->second;
 }
+bool atResearchLimit(int house) {
+    if(maxResearchCount<=0) return false;
+    auto it=completedRounds.find(house);
+    return it!=completedRounds.end() && it->second>=static_cast<unsigned>(maxResearchCount);
+}
+bool canSpendPoints(int house) {
+    return balance(house)>=price && !atResearchLimit(house);
+}
 void award(int house,int amount) {
-    if(house<0 || amount<=0 || !isEnabled()) return;
+    if(house<0 || amount<=0 || !isEnabled() || atResearchLimit(house)) return;
     points[house]=static_cast<int>(std::min<long long>(INT_MAX,1LL*balance(house)+amount));
 }
 bool owns(int house,const std::string& id) {
@@ -219,7 +229,7 @@ std::vector<int> completedProjects(int house) {
     return result;
 }
 bool purchase(int house,int option,const char* country) {
-    if(balance(house)<price || !available(option) || !meetsPrerequisites(house,option) || !ownershipAllows(house,options[option])) return false;
+    if(!canSpendPoints(house) || !available(option) || !meetsPrerequisites(house,option) || !ownershipAllows(house,options[option])) return false;
     if(!meetsCountryOrTech(house,options[option],lower(country?country:""))) return false;
     const auto& eligible=offers(house,country);
     if(std::find(eligible.begin(),eligible.end(),option)==eligible.end()) return false;
@@ -232,7 +242,7 @@ bool purchase(int house,int option,const char* country) {
     return true;
 }
 int purchaseForAI(int house,const char* country,unsigned frame) {
-    if(!isEnabled() || !allowAIResearch || balance(house)<price) return -1;
+    if(!isEnabled() || !allowAIResearch || !canSpendPoints(house)) return -1;
     // Buying clears the offer cache. Shuffle a copy using synchronized inputs.
     auto candidates=offers(house,country);
     if(candidates.empty()) return -1;
@@ -339,6 +349,7 @@ void reset() {
     clearPresentationCaches(true);
     Detail::rarityNameOverrides={};
     Detail::rarityColors={};
+    maxResearchCount=0;
     mixedRarityPool=false;
     repeatCounts.clear();
     freeRewardSound="builtin:available";
@@ -409,7 +420,7 @@ vector<int> drawCards(RarityPools& pools,const std::array<int,Research::rarityCo
 // As in ordinary research, temporary effect requirements are checked when choosing a card.
 // A project's own reward can offer a successor whose prerequisite it is about to satisfy.
 vector<int> ticketCandidates(int house,const string& country,const vector<string>& projects,
-                             std::optional<Research::Rarity> rarity,int source,bool firstOnly=false) {
+                             std::optional<Research::Rarity> rarity,std::optional<Research::Rarity> maxRarity,int source,bool firstOnly=false) {
     using namespace Research;
     vector<int> rows;
     const bool fixed=!projects.empty() && projects.size()<=choices;
@@ -417,7 +428,8 @@ vector<int> ticketCandidates(int house,const string& country,const vector<string
         const auto& o=options[i];
         if(o.grantOnly || i==source || !o.validChain || o.rarity==Rarity::Invalid || !ownershipAllows(house,o) ||
            !eligibleAfterSource(house,o,source) ||
-           (rarity && o.rarity!=*rarity) || (!rarity && !fixed && rarityWeights[static_cast<int>(o.rarity)]<=0) ||
+           (rarity && (o.rarity<*rarity || o.rarity>maxRarity.value_or(*rarity))) ||
+           ((!rarity || maxRarity) && !fixed && rarityWeights[static_cast<int>(o.rarity)]<=0) ||
            !meetsCountryOrTech(house,o,country,source)) return;
         if(available(i)) rows.push_back(i);
     };
@@ -467,14 +479,23 @@ const vector<int>& Research::Detail::buildingOfferRows(unsigned long id,int hous
     board.order=drawCards(pools,rarityWeights,rng);
     return board.order;
 }
-bool Research::canOfferFree(int house,const char* country,const vector<string>& projects,std::optional<Rarity> rarity,int source) {
+vector<int> Research::freeCandidates(int house,const char* country,const vector<string>& projects,
+                                     std::optional<Rarity> rarity,std::optional<Rarity> maxRarity) {
+    if(house<0 || !isEnabled()) return {};
+    return ticketCandidates(house,lower(country?country:""),projects,rarity,maxRarity,-1);
+}
+bool Research::canOfferFree(int house,const char* country,const vector<string>& projects,std::optional<Rarity> rarity,int source,
+                            std::optional<Rarity> maxRarity) {
+    if(rarity && (*rarity<Rarity::Common || *rarity>=Rarity::Invalid)) return false;
+    if(maxRarity && (!rarity || *maxRarity<=*rarity || *maxRarity>=Rarity::Invalid)) return false;
     return house>=0 && isEnabled() && lastTicket!=ULONG_MAX && projects.size()<=SHRT_MAX+1u &&
         std::none_of(projects.begin(),projects.end(),[](const string& key){return key.empty() || key.size()>127;}) &&
-        !ticketCandidates(house,lower(country?country:""),projects,rarity,source,true).empty();
+        !ticketCandidates(house,lower(country?country:""),projects,rarity,maxRarity,source,true).empty();
 }
-bool Research::grantFree(int house,const char* country,const vector<string>& projects,std::optional<Rarity> rarity) {
-    if(!canOfferFree(house,country,projects,rarity,-1)) return false;
-    freeTickets.emplace(++lastTicket,FreeResearchTicket{house,projects,rarity});
+bool Research::grantFree(int house,const char* country,const vector<string>& projects,std::optional<Rarity> rarity,
+                         std::optional<Rarity> maxRarity) {
+    if(!canOfferFree(house,country,projects,rarity,-1,maxRarity)) return false;
+    freeTickets.emplace(++lastTicket,FreeResearchTicket{house,projects,rarity,maxRarity});
     Detail::notifyFreeResearch(house);
     return true;
 }
@@ -488,12 +509,12 @@ const vector<int>& Research::ticketOptions(unsigned long id,int house,const char
     if(!added && board.country==key) return board.rows;
     const auto& ticket=it->second;
     board.country=key;
-    board.rows=ticketCandidates(house,key,ticket.projects,ticket.rarity,-1);
+    board.rows=ticketCandidates(house,key,ticket.projects,ticket.rarity,ticket.maxRarity,-1);
     if(ticket.projects.empty() || ticket.projects.size()>choices) {
         RarityPools pools;
         for(int i:board.rows) pools[static_cast<int>(options[i].rarity)].push_back(i);
         auto weights=rarityWeights;
-        if(ticket.rarity) weights[static_cast<int>(*ticket.rarity)]=1;
+        if(ticket.rarity && !ticket.maxRarity) weights[static_cast<int>(*ticket.rarity)]=1;
         std::seed_seq seed{raritySequenceSeed.value_or(Detail::matchSeed()),static_cast<unsigned>(id),static_cast<unsigned>(house),0xF7ACE013u};
         std::mt19937 rng(seed);
         board.rows=drawCards(pools,weights,rng);
@@ -502,7 +523,7 @@ const vector<int>& Research::ticketOptions(unsigned long id,int house,const char
 }
 const vector<int>& Research::offers(int house,const char* country) {
     static const vector<int> empty;
-    if(!isEnabled()) return empty;
+    if(!isEnabled() || atResearchLimit(house)) return empty;
     const string countryId=lower(country?country:"");
     auto existing=offerCache.find(house);
     if(existing!=offerCache.end() && existing->second.country==countryId) return existing->second.rows;
@@ -582,7 +603,7 @@ bool Research::slotUsed(int house,int slot) {
 }
 unsigned Research::refreshableSlots(int house,const char* country) {
     ensureReady();
-    if(!allowCardRefresh || balance(house)<price) return 0;
+    if(!allowCardRefresh || balance(house)<refreshThreshold()) return 0;
     const auto& rows=offers(house,country);
     unsigned slots=0;
     for(int slot=0;slot<choices && slot<static_cast<int>(rows.size());++slot)
@@ -605,6 +626,7 @@ bool Research::refresh(int house,const char* country,int slot,int expected) {
         savedOffers.at(house)[slot]=options[option].id;
         seenOffers[house].insert(options[option].id);
         refreshedSlots[house]|=1u<<slot;
+        points[house]-=cardRefreshCost;
         return true;
     }
     return false;

@@ -2,9 +2,11 @@
 #include "Research.h"
 #include "ResourceCache.h"
 #include "MountedAsset.h"
+#include "ImaAdpcm.h"
 #include <GameOptionsClass.h>
 #include <Windows.h>
 #include <mmsystem.h>
+#include <mmreg.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -23,25 +25,48 @@ inline bool decode(const std::vector<BYTE>& bytes,Sample& out) {
     if(bytes.size()<12 || memcmp(bytes.data(),"RIFF",4) || memcmp(bytes.data()+8,"WAVE",4)) return false;
     size_t end=static_cast<size_t>(u32(bytes.data()+4))+8;
     if(end>bytes.size() || end<12) return false;
+    WAVEFORMATEX f{};
     bool haveFormat=false;const BYTE* samples=nullptr;size_t sampleBytes=0;
+    DWORD validFrames=0;
     for(size_t pos=12;pos+8<=end;) {
         const BYTE* chunk=bytes.data()+pos;size_t size=u32(chunk+4);pos+=8;
         if(size>end-pos) return false;
         if(!memcmp(chunk,"fmt ",4)) {
-            if(size<16) return false;
-            auto& f=out.format;f.wFormatTag=u16(bytes.data()+pos);f.nChannels=u16(bytes.data()+pos+2);
+            if(size<16 || haveFormat) return false;
+            f.wFormatTag=u16(bytes.data()+pos);f.nChannels=u16(bytes.data()+pos+2);
             f.nSamplesPerSec=u32(bytes.data()+pos+4);f.nAvgBytesPerSec=u32(bytes.data()+pos+8);
             f.nBlockAlign=u16(bytes.data()+pos+12);f.wBitsPerSample=u16(bytes.data()+pos+14);f.cbSize=0;
+            if(f.nChannels<1 || f.nChannels>2 || f.nSamplesPerSec<8000 || f.nSamplesPerSec>48000) return false;
+            if(f.wFormatTag==WAVE_FORMAT_IMA_ADPCM) {
+                const unsigned group=4*f.nChannels;
+                if(size<20 || u16(bytes.data()+pos+16)<2 || u16(bytes.data()+pos+16)>size-18 ||
+                   f.wBitsPerSample!=4 || f.nBlockAlign<group || f.nBlockAlign%group ||
+                   u16(bytes.data()+pos+18)!=1+8*(f.nBlockAlign/group-1)) return false;
+            }
             haveFormat=true;
+        } else if(!memcmp(chunk,"fact",4) && size>=4) {
+            validFrames=u32(bytes.data()+pos);
         } else if(!memcmp(chunk,"data",4) && !samples) {samples=bytes.data()+pos;sampleBytes=size;}
         pos+=size;if(size&1) {if(pos>=end) return false;++pos;}
     }
-    const auto& f=out.format;
-    if(!haveFormat || !samples || !sampleBytes || f.wFormatTag!=WAVE_FORMAT_PCM ||
-       (f.nChannels!=1 && f.nChannels!=2) || (f.wBitsPerSample!=8 && f.wBitsPerSample!=16) ||
-       f.nSamplesPerSec<8000 || f.nSamplesPerSec>48000 ||
+    if(!haveFormat || !samples || !sampleBytes) return false;
+    if(f.wFormatTag==WAVE_FORMAT_IMA_ADPCM) {
+        if(sampleBytes%(4*f.nChannels)) return false;
+        auto pcm=WaveAudio::decodeIMA({samples,sampleBytes},f.nBlockAlign,f.nChannels);
+        if(pcm.empty()) return false;
+        f.wFormatTag=WAVE_FORMAT_PCM;
+        f.wBitsPerSample=16;
+        f.nBlockAlign=2*f.nChannels;
+        f.nAvgBytesPerSec=f.nSamplesPerSec*f.nBlockAlign;
+        // Discard final block padding. Some encoders overstate the frame count.
+        if(validFrames && validFrames<pcm.size()/f.nBlockAlign) pcm.resize(validFrames*f.nBlockAlign);
+        out={f,std::move(pcm)};
+        return true;
+    }
+    if(f.wFormatTag!=WAVE_FORMAT_PCM || (f.wBitsPerSample!=8 && f.wBitsPerSample!=16) ||
        f.nBlockAlign!=f.nChannels*f.wBitsPerSample/8 || f.nAvgBytesPerSec!=f.nSamplesPerSec*f.nBlockAlign ||
        sampleBytes%f.nBlockAlign) return false;
+    out.format=f;
     out.data.assign(samples,samples+sampleBytes);return true;
 }
 inline std::wstring widePath(const std::string& path) {
@@ -85,7 +110,7 @@ inline auto& sampleCache() {
 inline std::shared_ptr<const Sample> sampleFor(const std::string& path) {
     return sampleCache().get(Resources::pathKey(path),[&] {
         auto sample=load(path);
-        if(sample.data.empty() && _strnicmp(path.c_str(),"builtin:",8)) std::ofstream("Starfall.log",std::ios::app)<<"Starfall: invalid or missing PCM WAV: "<<path<<"\n";
+        if(sample.data.empty() && _strnicmp(path.c_str(),"builtin:",8)) std::ofstream("Starfall.log",std::ios::app)<<"Starfall: invalid or missing WAV: "<<path<<"\n";
         return sample;
     },[](const std::string& key,const Sample& sample) {
         return sample.data.capacity()+2*(key.size()+1)+sizeof(Sample);

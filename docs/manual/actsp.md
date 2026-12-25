@@ -47,11 +47,32 @@ Equip a weapon with `Decoy=yes` as `Secondary` or `EliteSecondary`. A hostile na
 
 | Field | Default | Behavior |
 | --- | --- | --- |
-| `Decoy` | `no` | Enables automatic defensive use. |
+| `Decoy` | `no` | Marks a flare launcher for automatic or manual use. |
 | `Burst` | `1` | Number released in the same frame per response. Flares alternate sides and share one launcher cooldown and report. |
 | `Decoy.Duration` | `30` | Maximum lifetime in frames, from 1 to 1000000. Contact with the ground ends the flare early. |
 | `Decoy.Chance` | `75%` | Integer percentage from 0 to 100. Per-flare chance. A batch rolls once per eligible missile, with success probability `1 - (1 - p)^N` for `N` surviving flares. |
 | `Decoy.Range` | weapon `Range` | Positive protection radius in cells, including fractional values. |
+
+To launch on demand, use a self-targeted `FireWeapon` action. The carrier needs no secondary mount or incoming threat. Register the weapon in `[WeaponTypes]` if no unit equips it. A matching secondary retains automatic defense. Both modes share the carrier's launcher timer. For a single-action skill, the button shows the longer remaining delay from `ROF` and `Cooldown`.
+
+```ini
+[Starfall.PassiveTypes]
+0=SF_FlareRelease
+
+[MTNK]
+Starfall.Passives=SF_FlareRelease
+
+[SF_FlareRelease]
+Trigger=Active
+Active.Name=Flares
+Active.Description=Release a burst of flares to protect nearby allies.
+Active.Target=None
+Active.InterruptOrders=no
+Active.VehicleAnim=None
+Action=FireWeapon
+Action.Weapon=SFDecoy
+Action.Target=Self
+```
 
 At release, the batch checks hostile guided missiles already targeting the carrier or friendly units inside the radius. The field stays centered on the carrier’s release position until its last flare expires. New guided missiles are checked when fired, using the target’s position. Moving into an existing field with a missile already in flight does not trigger another check.
 
@@ -693,6 +714,15 @@ FireOrigin.Offset=(x,y,z integer leptons)
 Lua can override the launch point per shot using the [FireWeapon Origin argument](lua.md#weapon-firing-scripts).
 
 Range, fire permission, ownership and target tracking follow the original weapon and projectile. Physical rounds and instant hits use the new launch point, including for shield intersection. Ordinary lasers, electric bolts and radiation beams use it for their visual source as well. Each burst round and each multishot branch uses its own target. A continuous beam follows that target while connected. Railguns, sonic and magnetic waves, temporal beams, disk lasers and spawner weapons use their own firing systems and are outside this option.
+
+### Gattling report timing
+
+```ini
+[CombatDamage]
+Gattling.ReportOnFire=yes
+```
+
+Defaults to `no`, preserving native audio during aiming. With `yes`, vehicles and buildings with `IsGattling=yes` wait for the first actual shot before starting their `Report` loop. Rate-down resets this requirement. Weapons with `Report.Resume=yes` always wait for an actual shot, regardless of this switch. Spin-up, reload and stage transitions are unchanged.
 
 ### Air-to-air shrapnel targeting
 

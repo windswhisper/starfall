@@ -74,7 +74,7 @@ void playClick() {
 }
 bool hasAvailableResearch() {
     auto house=HouseClass::CurrentPlayer;
-    if(!house || !house->Type || Research::balance(house->ArrayIndex)<Research::price) return false;
+    if(!house || !house->Type || !Research::canSpendPoints(house->ArrayIndex)) return false;
     const auto country=ConfigText::lower(house->Type->ID);
     for(int i=0;i<static_cast<int>(Research::options.size());++i) {
         const auto& option=Research::options[i];int rarity=static_cast<int>(option.rarity);
@@ -119,7 +119,7 @@ struct Layout {
     }
     RectangleStruct refresh(int slot) const {
         auto c=card(slot);
-        int width=std::min(98,c.Width-8);
+        int width=std::min(Research::cardRefreshCost>=900?148:98,c.Width-8);
         return {c.X+(c.Width-width)/2,c.Y+c.Height+6,width,28};
     }
     RectangleStruct close() const {return {panel.X+panel.Width-28,panel.Y,28,26};}
@@ -161,16 +161,16 @@ std::vector<int> currentOffers() {
     return houseOffers(house);
 }
 bool canSwitchReward(const std::vector<Research::RewardId>& rewards,int house) {
-    return Research::rewardPanel && (rewards.size()>1 || Research::balance(house)>=Research::price);
+    return Research::rewardPanel && (rewards.size()>1 || Research::canSpendPoints(house));
 }
 Research::RewardId nextReward(const std::vector<Research::RewardId>& rewards,int house) {
     auto current=std::find(rewards.begin(),rewards.end(),Research::rewardPanel);
     if(current!=rewards.end() && ++current!=rewards.end()) return *current;
-    return Research::balance(house)>=Research::price || rewards.empty()?0:rewards.front();
+    return Research::canSpendPoints(house) || rewards.empty()?0:rewards.front();
 }
 int hitTest(const Layout& l, Point2D p) {
     int player=HouseClass::CurrentPlayer->ArrayIndex;
-    if (inside(l.tab,p)) return Research::expanded || Research::balance(player)>=Research::price ||
+    if (inside(l.tab,p)) return Research::expanded || Research::canSpendPoints(player) ||
         !Research::pendingFreeRewards(player).empty()?0:inertHit;
     if (inside(infoRect(l.tab),p)) return inertHit;
     auto page=badgePage(static_cast<int>(Research::completedProjects(HouseClass::CurrentPlayer->ArrayIndex).size()));
@@ -696,16 +696,18 @@ void drawResearchButton(RectangleStruct tab,int points,double flash) {
     }
     surface->Unlock();
 }
-void drawPointsTip(const RectangleStruct& tab,int points,int freeCount) {
+void drawPointsTip(const RectangleStruct& tab,int points,int freeCount,bool capped) {
     const auto& view=DSurface::ViewBounds;
     int width=std::min(212,view.Width);
     RectangleStruct tip{std::max(view.X,tab.X+tab.Width-width),tab.Y+tab.Height+5,width,50};
     DSurface::Composite->FillRect(&tip,color(14,23,36));
     DSurface::Composite->DrawRect(&tip,color(75,111,131));
     wchar_t line[64]{};
-    swprintf_s(line,L"科研點數  %d / %d",points,Research::price);
+    if(capped) wcscpy_s(line,L"已达科技上限");
+    else swprintf_s(line,L"科研點數  %d / %d",points,Research::price);
     ResearchText::draw(line,tip.X+10,tip.Y+4,color(218,240,251),16,width-20);
     if(freeCount) swprintf_s(line,L"可领取 %d 次免费科研",freeCount);
+    else if(capped) swprintf_s(line,L"剩余科研点  %d",points);
     else if(points<Research::price) swprintf_s(line,L"還差 %d 點可研究",Research::price-points);
     else wcscpy_s(line,L"可選擇一項升級");
     ResearchText::draw(line,tip.X+10,tip.Y+26,color(159,194,210),14,width-20);
@@ -822,11 +824,17 @@ void paintCardFace(Surface* surface,RectangleStruct c,const Research::Option& o,
     cardLines(o.summary,c,summaryY,size,color(203,214,230),std::clamp((bottom-summaryY)/(size+4),1,3),surface);
     if(!enabled) centered(o.effect==Research::Effect::Technology?L"已解鎖":L"暫無目標",c,c.Y+c.Height-26,color(213,166,143),14,surface);
 }
-void drawRefreshButton(RectangleStruct button,Point2D pointer,int accent,bool active,bool used) {
+void drawRefreshButton(RectangleStruct button,Point2D pointer,int accent,bool active,bool used,bool affordable) {
     auto surface=DSurface::Composite;
     surface->FillRect(&button,active && inside(button,pointer)?color(38,61,84):color(15,25,40));
     surface->DrawRect(&button,active?accent:color(64,75,89));
-    centered(used?L"已刷新":active?L"↻  刷新":L"無可替換",button,button.Y+4,active?color(226,240,254):color(144,153,167),15);
+    std::wstring label;
+    if(used) label=L"已刷新";
+    else if(!affordable) label=L"需 "+std::to_wstring(Research::refreshThreshold())+L" RP";
+    else if(!active) label=L"無可替換";
+    else if(Research::cardRefreshCost) label=L"刷新 "+std::to_wstring(Research::cardRefreshCost)+L" RP";
+    else label=L"↻  刷新";
+    centered(label,button,button.Y+4,active?color(226,240,254):color(144,153,167),15);
 }
 // Two off-screen backgrounds separate foreground color from coverage, including
 // opaque black and the partially transparent edges of text and tinted icons.
@@ -1031,7 +1039,7 @@ void draw() {
     if(Research::expanded && Research::rewardPanel && !cardAnimation.pending && !cardAnimation.selecting &&
        std::find(freeRewards.begin(),freeRewards.end(),Research::rewardPanel)==freeRewards.end()) {
         Research::rewardPanel=freeRewards.empty()?0:freeRewards.front();
-        Research::expanded=Research::rewardPanel || Research::balance(player)>=Research::price;
+        Research::expanded=Research::rewardPanel || Research::canSpendPoints(player);
         Research::pressed=Research::pressedOption=-1;
         cardAnimation.wasOpen=false;
     }
@@ -1043,8 +1051,9 @@ void draw() {
     cardAnimation.wasOpen=Research::expanded;
     const auto l=cardAnimation.selecting?cardAnimation.selectionLayout:layout();
     const auto pointer=WWMouseClass::Instance->XY1;
-    const int points=Research::balance(HouseClass::CurrentPlayer->ArrayIndex);
-    bool affordable=points>=Research::price;
+    const int points=Research::balance(player);
+    const bool capped=Research::atResearchLimit(player);
+    const bool affordable=!capped && points>=Research::price;
     if(Research::expanded && !Research::rewardPanel && !affordable && !cardAnimation.pending && !cardAnimation.selecting) Research::expanded=false;
     const int white=color(236,239,248), muted=color(184,193,214), accent=color(182,159,255);
     if(Research::expanded) {
@@ -1059,7 +1068,7 @@ void draw() {
         drawResearchFocus(tab,elapsed);
         if(elapsed>=focusImpactMs) flash=double(notice.end-now)/(focusDurationMs-focusImpactMs);
     }
-    drawResearchButton(tab,points,flash);
+    drawResearchButton(tab,capped?0:points,flash);
     const int freeCount=static_cast<int>(freeRewards.size());
     if(freeCount) {
         const auto label=std::to_wstring(freeCount);
@@ -1090,7 +1099,7 @@ void draw() {
         centered(L"‹",rect,rect.Y+(rect.Height-23)/2,color(182,228,245),23);
     }
     if(!Research::expanded) {
-        if(inside(tab,pointer)) drawPointsTip(tab,points,freeCount);
+        if(inside(tab,pointer)) drawPointsTip(tab,points,freeCount,capped);
         if(inside(info,pointer)) drawInfoTip(info);
         if(hoveredCompleted>=0) drawTooltip(l,0,hoveredCompleted,&hoverRect);
         return;
@@ -1153,7 +1162,7 @@ void draw() {
                 auto card=l.card(i);
                 int accent=cardAccent(Research::options[offered[i]]);
                 if(inside(card,pointer)) surface->DrawRect(&card,enabled?accent:color(100,112,123));
-                if(showRefresh) drawRefreshButton(l.refresh(i),pointer,accent,(refreshable&(1u<<i))!=0,Research::slotUsed(player,i));
+                if(showRefresh) drawRefreshButton(l.refresh(i),pointer,accent,(refreshable&(1u<<i))!=0,Research::slotUsed(player,i),points>=Research::refreshThreshold());
             }
             if(cardAnimation.refreshAt[i] && now-cardAnimation.refreshAt[i]<600)
                 glowSweep(l.card(i),double(now-cardAnimation.refreshAt[i])/600.0,135);
@@ -1166,7 +1175,7 @@ void draw() {
     if(current!=lastOption) {lastOption=current;since=GetTickCount();}
     if(!cardAnimation.pending && !cardAnimation.selecting && hovered>=0 && GetTickCount()-since>=300) drawTooltip(l,hovered,current);
     if(hoveredCompleted>=0) drawTooltip(l,0,hoveredCompleted,&hoverRect);
-    if(inside(tab,pointer)) drawPointsTip(tab,points,freeCount);
+    if(inside(tab,pointer)) drawPointsTip(tab,points,freeCount,capped);
     if(inside(info,pointer)) drawInfoTip(info);
 }
 // Read the player's file once per scenario, even on maps without direct control.
@@ -1342,7 +1351,7 @@ bool hudButton(Point2D pointer,int flags) {
                 Research::rewardPanel=Research::expanded && !rewards.empty()?rewards.front():0;
                 playClick();
             }
-            else if(hit>=1 && hit<=Research::choices && option>=0 && (Research::rewardPanel || Research::balance(HouseClass::CurrentPlayer->ArrayIndex)>=Research::price)) {
+            else if(hit>=1 && hit<=Research::choices && option>=0 && (Research::rewardPanel || Research::canSpendPoints(HouseClass::CurrentPlayer->ArrayIndex))) {
                 int index=option;
                 if(!Research::canApply(HouseClass::CurrentPlayer->ArrayIndex,index)) {
                     Research::pressed=-1;

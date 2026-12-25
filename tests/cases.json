@@ -24,6 +24,7 @@
     "passives": [
       "garrison-passives",
       "fortress-fusion",
+      "factory-built",
       "building-interactions",
       "registered-type-actions",
       "taunt",
@@ -33,6 +34,7 @@
       "building-transform",
       "spawn-building",
       "condition-formula",
+      "armor-type",
       "passive-gained",
       "reapply",
       "passive-stacks",
@@ -95,6 +97,7 @@
       "hex-tactics"
     ],
     "research": [
+      "research-restart",
       "research-superweapon",
       "research-unit-results",
       "research-grant",
@@ -143,6 +146,7 @@
       "unit-mount",
       "direct-control",
       "research-grant",
+      "research-restart",
       "research-superweapon",
       "research-unit-results",
       "research-counter",
@@ -164,6 +168,7 @@
       "chrono-teleport",
       "cloakable",
       "condition-formula",
+      "armor-type",
       "conversion",
       "deployed-state",
       "fire-rate",
@@ -226,7 +231,7 @@
     {"Name":"hex-test-lab","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"hex-test-lab.log","Phases":["disabled","fresh"],"Standalone":false,"Expected":{"disabled":["PASS map opt-in alone enables F8","PASS both switches off disable lab","PASS global opt-in alone enables lab"],"fresh":["PASS F8 opened the lab and Chinese search found the card","PASS lab granted the named project","PASS lab placed an elite unit","PASS lab placed a ship in the pond","PASS reset removed the unit and project"]}},
     {"Name":"map-drop-pods","Kind":"game","Map":"maps/Starfall_TestRange.map","Save":"MapDropPods.sav","Log":"map-drop-pods.log","Phases":["fresh","load"],"Standalone":false,"Expected":{"fresh":["PASS five pods have distinct landing cells near the action waypoint","PASS regular reinforcement remains on the ground","PASS saved during descent","PASS all three infantry landed in the original team","PASS tank and fighter restored native locomotion","PASS action 7 launches a second wave at the team waypoint"],"load":["PASS all three infantry landed in the original team","PASS tank and fighter restored native locomotion","PASS action 7 launches a second wave at the team waypoint"]}},
     {"Name":"garrison-passives","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"garrison-passives.log","Phases":["fresh"],"Standalone":false,"Expected":{"fresh":["PASS native garrison shot uses occupant damage","PASS native garrison checks occupant range at the boundary","PASS native garrison returns to base damage after withdrawal"]}},
-    {"Name":"visible-cloak","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"visible-cloak.log","Phases":["fresh"],"Standalone":true,"Expected":{"fresh":["PASS native infantry and vehicle silhouettes"]}},
+    {"Name":"visible-cloak","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"visible-cloak.log","Phases":["fresh"],"Standalone":true,"Expected":{"fresh":["PASS native infantry and vehicle silhouettes","PASS building cloak opacity and type override","PASS pillbox remains untargetable","PASS normal tactical frame draws hidden pillbox","PASS shroud conceals pillbox","PASS detected building uses native appearance"]}},
     {"Name":"mix-assets","Kind":"game","Map":"maps/Starfall_TestRange.map","Log":"mix-assets.log","Phases":["fresh"],"Standalone":false,"Expected":{"fresh":["PASS packed resources and script execution"]}},
     {
       "Name": "fortress-fusion", "Kind": "game", "Map": "maps/Starfall_FortressFusion.map",
@@ -327,7 +332,8 @@
           "PASS building a sentry gifts exactly one other sentry",
           "PASS building a giant sentry gifts exactly one other giant sentry",
           "PASS upgraded research gifts exactly one giant sentry",
-          "PASS undeployment restores both native slots",
+          "PASS undeployed GI keeps native primary and gains prism secondary",
+          "PASS packed elite GI keeps native primary and elite prism secondary",
           "PASS saved"
         ],
         "load": [
@@ -363,7 +369,11 @@
           "PASS Last Stand waits before its scheduled transformation",
           "PASS Last Stand blocks another lethal hit during the delay",
           "PASS Yuri infantry converts with full health and buffs, and Brute cannot convert again",
-          "PASS transformed Yuri Clone releases its controlled units"
+          "PASS transformed Yuri Clone releases its controlled units",
+          "PASS Last Stand cannot save a native Brute",
+          "PASS Scavenger grants one bonus without Biocrisis replacing the fallen Brute",
+          "PASS Biocrisis ignores allied Brute kills",
+          "PASS Biocrisis spawns one Brute for an enemy Brute kill"
         ]
       }
     },
@@ -392,7 +402,7 @@
       "Log": "hex-gauss-rifle.log",
       "Phases": ["fresh"],
       "Standalone": false,
-      "Expected": {"fresh": ["PASS non-British players need the sniper license for Gauss Rifle", "PASS Gauss rifles use the Tesla warhead and keep each sniper weapon cadence and range", "PASS Gauss rifle hits vehicles and buildings"]}
+      "Expected": {"fresh": ["PASS non-British players need the sniper license for Gauss Rifle", "PASS Gauss rifles use the Tesla warhead and keep each sniper weapon cadence and range", "PASS Gauss rifle hits vehicles and buildings", "PASS garrison fired Gauss projectile", "PASS sniper retains Gauss rifle after leaving bunker", "PASS passenger promotion switches only its own weapon", "PASS elite passenger fires Gauss rifle inside battle fortress", "PASS disembarked sniper retains elite Gauss rifle"]}
     },
     {
       "Name": "hex-shrapnel",
@@ -436,7 +446,7 @@
       "Log": "hex-armor-camp.log",
       "Phases": ["fresh"],
       "Standalone": false,
-      "Expected": {"fresh": ["PASS armor camp trains existing and new tanks", "PASS armor camp excludes all three construction vehicles", "PASS packing up the construction yard does not promote the new MCV"]}
+      "Expected": {"fresh": ["PASS training camps ignore existing and spawned units", "PASS infantry camp promotes on production", "PASS armor camp promotes on production", "PASS tower camp promotes on placement", "PASS armor camp excludes all three construction vehicles", "PASS packing up the construction yard does not promote the new MCV"]}
     },
     {
       "Name": "hex-targeted-upgrades",
@@ -513,6 +523,7 @@
           "PASS default All grants one additional project",
           "PASS reward draw leaves native RNG unchanged",
           "PASS research switch blocks free grants",
+          "PASS Lua project order and rarity bounds preserved",
           "PASS scoped and unrestricted free cards survive save and load",
           "PASS INI scope and default Lua pool use eligible distinct cards",
           "PASS free choice validates scope owner and single use",
@@ -529,6 +540,7 @@
           "PASS random research resumes same draw after load",
           "PASS reward draw leaves native RNG unchanged",
           "PASS research switch blocks free grants",
+          "PASS Lua project order and rarity bounds preserved",
           "PASS scoped and unrestricted free cards survive save and load",
           "PASS INI scope and default Lua pool use eligible distinct cards",
           "PASS free choice validates scope owner and single use",
@@ -729,12 +741,20 @@
           "PASS two sequence types",
           "PASS first selected index",
           "PASS second selected index",
+          "PASS insufficient funds preserve charge and reject cursor",
+          "PASS enemy inhibitor prevents launch",
+          "PASS positive Money.Amount credited once",
+          "PASS first pulse uses warhead verses",
+          "PASS shot limit retained and enforced",
+          "PASS bonus ignores cost and shot limit",
           "PASS reinforcement and credits",
           "PASS independent charge",
           "PASS saved after launch"
         ],
         "load": [
           "PASS delayed damage",
+          "PASS shot limit retained and enforced",
+          "PASS bonus ignores cost and shot limit",
           "PASS retired cast"
         ]
       },
@@ -772,6 +792,12 @@
           "PASS two sequence types",
           "PASS first selected index",
           "PASS second selected index",
+          "PASS insufficient funds preserve charge and reject cursor",
+          "PASS enemy inhibitor prevents launch",
+          "PASS positive Money.Amount credited once",
+          "PASS first pulse uses warhead verses",
+          "PASS shot limit retained and enforced",
+          "PASS bonus ignores cost and shot limit",
           "PASS reinforcement and credits",
           "PASS independent charge",
           "PASS saved after launch"
@@ -1028,6 +1054,16 @@
       "Expected":{"fresh":["PASS multi-cast skill loaded","PASS caster transformed","PASS registered weighted spawn and mount removal","PASS registered aliases active immediately","PASS save design batch"],"load":["PASS registered aliases restored before reuse","PASS registered types restored"]}
     },
     {
+      "Name": "factory-built",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Log": "factory-built.log",
+      "Save": "",
+      "Phases": ["fresh"],
+      "Standalone": false,
+      "Expected": {"fresh": ["PASS direct creation ignored","PASS E1","PASS MTNK","PASS ORCA","PASS DEST","PASS non-queue exit ignored"]}
+    },
+    {
       "Name": "building-interactions",
       "Kind": "game",
       "Map": "maps/Starfall_TestRange.map",
@@ -1083,7 +1119,10 @@
           "PASS card click grants one free research through the command queue",
           "PASS free selection plays the confirmation cue",
           "PASS free selection animation completes",
-          "PASS loaded no duplicate"
+          "PASS loaded no duplicate",
+          "PASS first paid purchase reaches configured limit",
+          "PASS income blocked with unspent balance",
+          "PASS building choice works at cap"
         ]
       }
     },
@@ -1219,6 +1258,19 @@
       }
     },
     {
+      "Name": "armor-type",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Save": "ArmorType.sav",
+      "Log": "armor-type.log",
+      "Phases": ["fresh","load"],
+      "Standalone": false,
+      "Expected": {
+        "fresh": ["PASS validation", "PASS damage and isolation", "PASS multiplier", "PASS condition off", "PASS none armor", "PASS custom armor", "PASS weapon fallback", "PASS saved"],
+        "load": ["PASS loaded armor", "PASS remove restores armor"]
+      }
+    },
+    {
       "Name": "condition-formula",
       "Kind": "game",
       "Map": "maps/Starfall_TestRange.map",
@@ -1259,6 +1311,19 @@
           "PASS removed target type preserved across save",
           "PASS nearby count and scan timing survive save"
         ]
+      }
+    },
+    {
+      "Name": "bunker-conversion",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Save": "BunkerConversion.sav",
+      "Log": "bunker-conversion.log",
+      "Phases": ["fresh","load"],
+      "Standalone": false,
+      "Expected": {
+        "fresh": ["PASS entered bunker","PASS bunkered rhino","PASS bunkered apocalypse","PASS links intact after conversion","PASS saved after research","PASS fired and damaged target inside bunker","PASS unloaded converted tank","PASS moved after unload"],
+        "load": ["PASS apocalypse retained in bunker","PASS fired and damaged target inside bunker","PASS unloaded converted tank","PASS moved after unload"]
       }
     },
     {
@@ -1609,7 +1674,10 @@
         ],
         "load": [
           "PASS research and replacements survive load",
-          "PASS giant order survives load"
+          "PASS giant order survives load",
+          "PASS Bunker Array gives both pillboxes cloak, silhouette and gun",
+          "PASS Bunker Array draws the cloaked pillbox",
+          "PASS removing Bunker Array clears the silhouette"
         ]
       }
     },
@@ -2536,6 +2604,19 @@
       }
     },
     {
+      "Name": "research-restart",
+      "Kind": "game",
+      "Map": "maps/Starfall_TestRange.map",
+      "Save": "ResearchRestart.sav",
+      "Log": "research-restart.log",
+      "Phases": ["fresh","load"],
+      "Standalone": false,
+      "Expected": {
+        "fresh": ["PASS first balance", "PASS research purchase", "PASS saved", "PASS next scenario", "PASS previous research cleared", "PASS fresh initial points", "PASS project available again"],
+        "load": ["PASS saved research restored", "PASS saved balance without duplicate initial points"]
+      }
+    },
+    {
       "Name": "research-hud",
       "Kind": "game",
       "Map": "maps/Starfall_TestRange.map",
@@ -2563,6 +2644,7 @@
           "PASS main research tooltip plus two vertical bond panels painted",
           "PASS compact bond panels paginate inside the viewport",
           "PASS native diplomacy dialog opens and returns",
+          "PASS capped research button stays inactive with full balance",
           "PASS switching players is read-only",
           "PASS scenario reset releases voices and cached audio",
           "PASS configuration reload preserves playing audio and clears cache",
@@ -2586,7 +2668,10 @@
           "PASS full border",
           "PASS ini disables refresh",
           "PASS independent refresh",
-          "PASS three free refreshes",
+          "PASS paid refresh at exact threshold",
+          "PASS refresh reserves purchase points",
+          "PASS unaffordable refresh click is inert",
+          "PASS three paid refreshes",
           "PASS unique eligible projects",
           "PASS reopen retains cards",
           "PASS saved"
@@ -2607,6 +2692,7 @@
           "PASS main research tooltip plus two vertical bond panels painted",
           "PASS compact bond panels paginate inside the viewport",
           "PASS native diplomacy dialog opens and returns",
+          "PASS capped research button stays inactive with full balance",
           "PASS switching players is read-only",
           "PASS scenario reset releases voices and cached audio"
         ]
@@ -3053,7 +3139,72 @@
           "PASS explicit all overrides",
           "PASS native enemy filtered",
           "PASS native owner hears both",
-          "PASS unknown caller unchanged"
+          "PASS unknown caller unchanged",
+          "PASS ordinary report unchanged",
+          "PASS native bank report",
+          "PASS bank channel assigned",
+          "PASS unit cleanup",
+          "PASS custom WAV with FShift",
+          "PASS independent native voices",
+          "PASS engine applies FShift",
+          "PASS same volley keeps controller",
+          "PASS pause one",
+          "PASS other firer unaffected",
+          "PASS global resume respects stopped gun",
+          "PASS paused cursor stationary",
+          "PASS resume saved position",
+          "PASS actual reload",
+          "PASS reload grace",
+          "PASS automatic pause and lost target",
+          "PASS resume before timeout",
+          "PASS fresh native event at timeout with new pitch",
+          "PASS timeout frees channel even without another shot",
+          "PASS ordinary sound not tagged as report",
+          "PASS shared native Limit",
+          "PASS same sound Limit recycles paused report",
+          "PASS reclaimed report starts fresh",
+          "PASS free channels preserve pauses",
+          "PASS full mixer recycles oldest pause first",
+          "PASS full mixer recycles lower priority first",
+          "PASS playing effect retained",
+          "PASS missing stop sound stays silent",
+          "PASS stop sound resolved",
+          "PASS no tail during reload",
+          "PASS automatic stop plays configured tail",
+          "PASS one tail per stop",
+          "PASS refire cuts tail and resumes main voice",
+          "PASS lost target plays tail",
+          "PASS timeout leaves tail playing",
+          "PASS looping sound used as a tail ends once",
+          "PASS destroyed firer silent",
+          "PASS lost voice silent",
+          "PASS conversion plays tail",
+          "PASS predelay stop stays silent",
+          "PASS gattling spin down plays tail",
+          "PASS gattling stage switch stays silent",
+          "PASS native predelay",
+          "PASS report controllers released",
+          "PASS default gattling report during spin-up",
+          "PASS silent spin-up preserves heat",
+          "PASS committed shot opens gattling loop",
+          "PASS rate-down resets gattling report",
+          "PASS map restores native gattling report",
+          "PASS rejected conversion keeps stage",
+          "PASS shorter gattling conversion resets stage and preserves orders",
+          "PASS new gattling can spin up",
+          "PASS ordinary round trip clears gattling heat",
+          "PASS resumable gattling waits for first shot",
+          "PASS gattling shot enters resume path",
+          "PASS continuous gattling fire has one voice",
+          "PASS gattling spin down pauses report",
+          "PASS gattling resumes previous event",
+          "PASS gattling stage change without native loop",
+          "PASS new stage uses its own report",
+          "PASS unconfigured stage returns to native audio",
+          "PASS air-only resume avoids ground loop",
+          "PASS gattling air weapon uses resume",
+          "PASS in-place cannon conversion resets stage",
+          "PASS gattling cannon resumes with ReportOnFire enabled"
         ]
       }
     },
@@ -3138,6 +3289,10 @@
           "PASS passenger combat multipliers",
           "PASS passenger stats isolated",
           "PASS passenger healing clears combat bonus",
+          "PASS passenger secondary replacement is isolated",
+          "PASS passenger primary disabled and fallback selected",
+          "PASS passenger secondary disabled despite replacement",
+          "PASS passenger weapon rules withdrawn on removal",
           "PASS open topped passenger range boundary",
           "PASS open topped shot damage",
           "PASS saved"
@@ -3269,7 +3424,7 @@
       "Log": "decoy.log",
       "Phases": ["fresh","load"],
       "Standalone": true,
-      "Expected": {"fresh":["PASS map aircraft equips secondary","PASS paired burst opposite sides and one cooldown","PASS incoming pair tracks live moving flares","PASS release protects ally already under fire","PASS new distant launch targeting protected ally diverts immediately","PASS entering existing field does not reroll old missile","PASS failed diversion does not retry","PASS saved active diversion"],"load":["PASS restored launcher and two guided rounds","PASS restored field protects ally on launch","PASS friendly flare field protects airborne Kirov before it dispenses","PASS expired flare point hit by original warheads","PASS subsequent launch alternates sides","PASS original warhead hits live flare","PASS replacement secondary dispenses","PASS native flyby fires primary and releases flare","PASS airborne Kirov diverts incoming missile with its own paired flares","PASS expired flare missile accelerates from launch speed","PASS expired flare missile reaches its speed cap"] }
+      "Expected": {"fresh":["PASS map aircraft equips secondary","PASS paired burst opposite sides and one cooldown","PASS incoming pair tracks live moving flares","PASS release protects ally already under fire","PASS new distant launch targeting protected ally diverts immediately","PASS entering existing field does not reroll old missile","PASS failed diversion does not retry","PASS saved active diversion"],"load":["PASS restored launcher and two guided rounds","PASS manual burst without threat preserves movement","PASS manual skill observes launcher cooldown","PASS manual field diverts a later launch","PASS automatic launch blocks immediate manual recast","PASS restored field protects ally on launch","PASS friendly flare field protects airborne Kirov before it dispenses","PASS expired flare point hit by original warheads","PASS subsequent launch alternates sides","PASS original warhead hits live flare","PASS replacement secondary dispenses","PASS native flyby fires primary and releases flare","PASS airborne Kirov diverts incoming missile with its own paired flares","PASS expired flare missile accelerates from launch speed","PASS expired flare missile reaches its speed cap"] }
     },
     {
       "Name": "rocker-pitch",

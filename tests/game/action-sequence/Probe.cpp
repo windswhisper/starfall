@@ -222,7 +222,34 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         }
         testDamage(h);
         MapClass::Instance.Reveal(h);
+        auto first=h->Supers.Items[a->ArrayIndex];
+        const CellStruct aim{42,74};
         initialMoney=h->Available_Money();
+        h->TakeMoney(initialMoney-199);
+        ActionSequence::consumeCommand(h->ArrayIndex,a->ArrayIndex,aim);
+        check(h->Available_Money()==199 && first->IsReady && !ActionSequence::lastCast &&
+              a->MouseOverObject(aim,nullptr)==Action::NoForceShield,"insufficient funds preserve charge and reject cursor");
+        h->GiveMoney(initialMoney-199);
+        auto settings=ActionSequence::mapFields[lower(a->ID)];
+        auto reject=[&](const char* key,const char* value) {
+            auto& f=ActionSequence::mapFields[lower(a->ID)];f=settings;f[key]=value;
+            ActionSequence::load();
+            ActionSequence::consumeCommand(h->ArrayIndex,a->ArrayIndex,aim);
+            check(first->IsReady && !ActionSequence::lastCast && h->Available_Money()==initialMoney &&
+                a->MouseOverObject(aim,nullptr)==Action::NoForceShield,key);
+        };
+        reject("sw.requiredhouses","Russians");
+        reject("sw.forbiddenhouses",h->Type->ID);
+        reject("sw.allowplayer","no");
+        reject("sw.auxbuildings","NAHAND");
+        reject("sw.negbuildings","GAPILE");
+        reject("sw.rangeminimum","80");
+        reject("sw.rangemaximum","1");
+        reject("sw.designators","NAHAND");
+        reject("sw.shots","0");
+        reject("money.amount","-500x");
+        ActionSequence::mapFields[lower(a->ID)]=settings;ActionSequence::load();
+        check(a->MouseOverObject(aim,nullptr)==a->Action,"valid priced launch cursor");
         selectPoint(h->Supers.Items[a->ArrayIndex],{42,74},"first selected index");
         selectPoint(h->Supers.Items[a->ArrayIndex],{42,74},"duplicate command queued");
     }
@@ -232,7 +259,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         auto first=h->Supers.Items[a->ArrayIndex];
         std::ofstream("sequence.log",std::ios::app)<<"cast "<<ActionSequence::lastCast<<" money "<<initialMoney<<" -> "<<h->Available_Money()
             <<" tank "<<tank<<" present "<<first->IsPresent<<" ready "<<first->IsReady<<" suspended "<<first->IsSuspended<<"\n";
-        check(tank && tank->Owner==h && tank->Type==UnitTypeClass::Find("MTNK") && h->Available_Money()==initialMoney+500,"reinforcement and credits");
+        check(tank && tank->Owner==h && tank->Type==UnitTypeClass::Find("MTNK") && h->Available_Money()==initialMoney+300,"reinforcement and credits");
         check(Research::Detail::hasProductionLicense(h,TechnoTypeClass::Find("SNIPE")),
             "sequence grants a production license to the caster");
         check(notices==vector<std::wstring>{L"SFMessageOwn"},"one message for duplicate command");
@@ -242,7 +269,16 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         auto foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
         auto target=static_cast<UnitClass*>(UnitTypeClass::Find("MTNK")->CreateObject(foe));
         check(target->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{45,64})->GetCoords(),DirType::North),"target placed");
-        target->Deactivate();target->Health=target->EstimatedHealth=2000;
+        auto& wellFields=ActionSequence::mapFields[lower(b->ID)];
+        wellFields["sw.inhibitors"]="MTNK";
+        ActionSequence::load();
+        ActionSequence::consumeCommand(h->ArrayIndex,b->ArrayIndex,target->GetMapCoords());
+        check(well->IsReady && ActionSequence::lastCast==1 && b->MouseOverObject(target->GetMapCoords(),target)==Action::NoForceShield,
+              "enemy inhibitor prevents launch");
+        wellFields.erase("sw.inhibitors");
+        ActionSequence::load();
+        target->Deactivate();
+        check(target->Health==2000 && target->Type->Strength==2000,"full health pulse fixture");
         auto captured=static_cast<UnitClass*>(UnitTypeClass::Find("HTNK")->CreateObject(foe));
         auto soldier=static_cast<InfantryClass*>(InfantryTypeClass::Find("E1")->CreateObject(foe));
         check(captured->Unlimbo(MapClass::Instance.GetCellAt(CellStruct{47,64})->GetCoords(),DirType::North) &&
@@ -257,14 +293,18 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         ActionSequence::consumeCommand(h->ArrayIndex,b->ArrayIndex,{46,64});
         check(well->IsReady && ActionSequence::lastCast==1,"invalid commands preserve charge");
         check(notices.size()==1,"invalid commands are silent");
+        initialMoney=h->Available_Money();
         selectPoint(well,target->GetMapCoords(),"second selected index");
     }
     if(!load && !saved && (ActionSequence::lastCast>=2 || f==280)) {
         saved=true;
+        check(h->Available_Money()==initialMoney+125,"positive Money.Amount credited once");
         check(notices.size()==2 && notices.back()==L"SFMessageWell","second message before save");
         check(ActionSequence::casts.size()==1 && ActionSequence::timers.queue.size()==1,"one pending launch");
         DWORD targetId=0,capturedId=0,soldierId=0;
         std::ifstream("sequence.id")>>targetId>>capturedId>>soldierId;
+        for(auto u:UnitClass::Array) if(u->UniqueID==targetId)
+            check(u->Health==1990,"first pulse uses warhead verses");
         for(auto u:UnitClass::Array) if(u->UniqueID==capturedId) {
             check(u->Health==105 && u->SetOwningHouse(h,false),"eligible enemy healed, transferred before next pulse");
         }
@@ -297,10 +337,17 @@ DEFINE_HOOK(0x55B4EB,SF_TestSequence,5) {
         check(notices.size()==(load?1u:3u) && notices.back()==L"SFMessageNative","native message once and no replay");
         auto originalCast=ActionSequence::lastCast;
         auto custom=h->Supers.Items[a->ArrayIndex];
+        const auto funds=h->Available_Money();
+        custom->SetReadiness(true);
+        ActionSequence::consumeCommand(h->ArrayIndex,a->ArrayIndex,{42,74});
+        check(ActionSequence::lastCast==originalCast && h->Available_Money()==funds &&
+            ActionSequence::shotCounts.at({h->ArrayIndex,a->ID})==1,"shot limit retained and enforced");
         const bool ready=custom->IsReady;
         auto timeLeft=custom->RechargeTimer.GetTimeLeft();
         check(launch(a->ID) && ActionSequence::lastCast==originalCast+1 && custom->IsReady==ready &&
               custom->RechargeTimer.GetTimeLeft()==timeLeft,"bonus launch runs custom sequence without consuming charge");
+        check(h->Available_Money()==funds+500 && ActionSequence::shotCounts.at({h->ArrayIndex,a->ID})==1,
+              "bonus ignores cost and shot limit");
         check(notices.size()==(load?2u:4u) && notices.back()==L"SFMessageOwn","custom bonus message once");
         auto foe=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
         auto previous=foe->Allies;

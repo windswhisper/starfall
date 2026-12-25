@@ -117,6 +117,21 @@ DEFINE_HOOK(0x55B4EB,SF_TestTransportSupport,5) {
         auto aimCell=u->GetMapCoords();aimCell.Y-=2;
         auto dummy=static_cast<UnitClass*>(u->Type->CreateObject(foe));
         check(dummy && dummy->Unlimbo(MapClass::Instance.GetCellAt(aimCell)->GetCoordsWithBridge(),DirType::North),"placed shooting target");
+        const auto originalSecondary=a->GetWeapon(1)->WeaponType;
+        const auto replacement=WeaponTypeClass::Find("AWP");
+        grantToUnit(a,PassiveGrant{{"passengersecondary"},-1});sample();
+        check(replacement && originalSecondary!=replacement && a->GetWeapon(1)->WeaponType==replacement &&
+            b->GetWeapon(1)->WeaponType==originalSecondary,"passenger secondary replacement is isolated");
+        grantToUnit(a,PassiveGrant{{"passengernoprimary"},-1});sample();
+        check(a->GetFireError(dummy,0,true)==FireError::ILLEGAL && a->SelectWeapon(dummy)==1,
+            "passenger primary disabled and fallback selected");
+        grantToUnit(a,PassiveGrant{{"passengernosecondary"},-1});sample();
+        check(a->GetFireError(dummy,1,true)==FireError::ILLEGAL && !a->Fire(dummy,1),
+            "passenger secondary disabled despite replacement");
+        removeHeldPassive(a,"passengernoprimary");removeHeldPassive(a,"passengernosecondary");
+        removeHeldPassive(a,"passengersecondary");sample();
+        check(!slotRule(a->UniqueID,0) && a->GetWeapon(1)->WeaponType==originalSecondary,
+            "passenger weapon rules withdrawn on removal");
         bool farther=false;
         for(int n=1;n<=16;++n) {
             auto cell=u->GetMapCoords();cell.X+=n;

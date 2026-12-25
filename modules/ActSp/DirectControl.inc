@@ -32,6 +32,7 @@ void release(Control& c,HouseClass* owner) {
     // A captured unit may already have a new order. Only wake the sleep mission we installed.
     if(foot->CurrentMission==Mission::Sleep || (c.moving && unit->Owner==owner)) halt(foot,false);
     ArtSp::ContinuousBeam::stop(foot);
+    ReportAudio::stop(foot);
 }
 void receive(int sender,const Input& input) {
     if(sender<0 || sender>=HouseClass::Array.Count || !input.unit || (input.flags&~127u)) return;
@@ -147,7 +148,10 @@ void aim(FootClass* unit,Control& control,const Options& opt,bool parent) {
         auto next=fire?input.target:0;
         auto ground=fire && !input.target?input.cell:CellStruct{-1,-1};
         if(fire && (control.attacking!=next || control.ground!=ground)) captureOrder(unit,true,target);
-        if(!fire && (control.attacking || control.ground.X>=0)) ArtSp::ContinuousBeam::stop(unit);
+        if(!fire && (control.attacking || control.ground.X>=0)) {
+            ArtSp::ContinuousBeam::stop(unit);
+            ReportAudio::stop(unit);
+        }
         control.attacking=next;control.ground=ground;
     }
     if(fire && (type->Turret || !unit->Destination) && unit->RearmTimer.GetTimeLeft()<=0) {

@@ -86,7 +86,9 @@ struct Store {
         for(uint32_t i=0;r.ok && i<count;++i) {
             StateKey key{r.word(),r.str(),r.str()};
             auto value=LuaTaskData::read(r);
-            if(!std::get<0>(key) || std::get<1>(key).empty() || std::get<2>(key).empty() ||
+            const auto& scope=std::get<1>(key);
+            const bool shared=scope=="\001global" || scope.starts_with("\001player.");
+            if((!std::get<0>(key))!=shared || scope.empty() || std::get<2>(key).empty() ||
                value.type==LuaTaskData::Type::Nil || !state.emplace(std::move(key),std::move(value)).second) r.ok=false;
         }
     }

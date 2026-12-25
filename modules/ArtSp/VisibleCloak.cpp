@@ -1,7 +1,7 @@
 #include "VisibleCloak.h"
 #include "../../src/ConfigText.h"
 #include "../../src/VisualScale.h"
-#include <FootClass.h>
+#include <BuildingClass.h>
 #include <HouseClass.h>
 #include <CellClass.h>
 #include <Surface.h>
@@ -26,17 +26,24 @@ bool switchValue(const std::string& raw,bool fallback,const char* section) {
     ConfigText::configLog(std::string("ArtSp: [")+section+"] invalid Cloak.Visible="+raw);
     return fallback;
 }
-bool eligible(TechnoClass* unit) {
-    if(unit->CloakState!=CloakState::Cloaked || !unit->IsAlive || !unit->IsOnMap ||
+bool eligible(TechnoClass* unit,bool building) {
+    if(building) {
+        // Stages 1..10 have their own native fade. Only the hidden phase
+        // should get a silhouette, never a remembered building in fog.
+        auto post=static_cast<BuildingClass*>(unit);
+        if(post->Translucency<=10 || post->IsFogged) return false;
+    } else if(unit->CloakState!=CloakState::Cloaked || unit->WhatAmI()==AbstractType::Aircraft) return false;
+    if(!unit->IsAlive || !unit->IsOnMap ||
         unit->InLimbo || unit->Transporter || !unit->Owner) return false;
     auto type=unit->GetTechnoType();
-    if(!enabled.contains(type) || type->Invisible) return false;
+    if(type->Invisible || (!enabled.contains(type) && !passiveUnits.contains(unit->UniqueID))) return false;
     auto viewer=HouseClass::CurrentPlayer;
     if(!viewer || viewer->IsObserver() || viewer==unit->Owner || viewer->IsAlliedWith(unit->Owner) ||
         unit->InWhichLayer()==Layer::Underground) return false;
     auto cell=unit->GetCell();
     return cell && !cell->IsShrouded() && !cell->IsFogged() &&
-        unit->VisualCharacter(false,nullptr)==VisualType::Hidden;
+        unit->VisualCharacter(false,nullptr)==VisualType::Hidden &&
+        (!building || unit->VisualCharacter(true,viewer)==VisualType::Hidden);
 }
 WORD mix(WORD back,WORD front) {
     auto channel=[&](int shift,int bits) {
@@ -48,7 +55,7 @@ WORD mix(WORD back,WORD front) {
         channel(Drawing::GreenShiftLeft,Drawing::GreenShiftRight) |
         channel(Drawing::BlueShiftLeft,Drawing::BlueShiftRight));
 }
-bool draw(TechnoClass* unit,Point2D point,RectangleStruct clip) {
+bool draw(TechnoClass* unit,Point2D point,RectangleStruct clip,bool turret) {
     auto surface=DSurface::Temp;
     if(!surface || surface->GetBytesPerPixel()!=2) return false;
     RectangleStruct bounds{};
@@ -92,7 +99,8 @@ bool draw(TechnoClass* unit,Point2D point,RectangleStruct clip) {
     const bool shadows=Game::bDrawShadow;
     Game::bDrawShadow=false;
     drawing=unit;
-    unit->DrawIt(&point,&area);
+    if(turret) static_cast<BuildingClass*>(unit)->Draw(point,area);
+    else unit->DrawIt(&point,&area);
     drawing=nullptr;
     Game::bDrawShadow=shadows;
     if(opacity<100) {
@@ -111,10 +119,10 @@ bool draw(TechnoClass* unit,Point2D point,RectangleStruct clip) {
 }
 }
 void reset() {
-    enabled.clear(); defaultVisible=false; opacity=DefaultOpacity;
+    enabled.clear(); passiveUnits.clear(); defaultVisible=false; opacity=DefaultOpacity;
 }
 void readGlobal(const std::string& visible,const std::string& raw) {
-    reset();
+    enabled.clear(); opacity=DefaultOpacity;
     defaultVisible=switchValue(visible,false,"AudioVisual");
     if(raw.empty()) return;
     int n=ConfigText::number(ConfigText::trim(raw),true);
@@ -126,14 +134,20 @@ void bind(TechnoTypeClass* type,const std::optional<std::string>& visible) {
     else enabled.erase(type);
 }
 // Normal world drawing has already projected the object and clipped the dirty rectangle.
+DEFINE_HOOK_AGAIN(0x43D005, SF_VisibleCloakBody, 6)
+DEFINE_HOOK_AGAIN(0x43CFE9, SF_VisibleCloakBody, 6)
 DEFINE_HOOK(0x5F4CFD, SF_VisibleCloakBody, 6) {
-    if(enabled.empty() || drawing) return 0;
+    if(!opacity || (enabled.empty() && passiveUnits.empty()) || drawing) return 0;
     auto object=R->ECX<ObjectClass*>();
-    if((object->AbstractFlags&AbstractFlags::Foot)==AbstractFlags::None) return 0;
-    auto unit=static_cast<FootClass*>(object);
-    if(!eligible(unit) || !draw(unit,*R->Stack<Point2D*>(0),*R->Stack<RectangleStruct*>(4))) return 0;
+    const bool building=R->Origin()!=0x5F4CFD;
+    if(!building && (object->AbstractFlags&AbstractFlags::Foot)==AbstractFlags::None) return 0;
+    auto unit=static_cast<TechnoClass*>(object);
+    if(!eligible(unit,building)) return 0;
+    const bool turret=R->Origin()==0x43CFE9;
+    if(turret && !static_cast<BuildingClass*>(unit)->Type->Turret) return 0;
+    if(!draw(unit,*R->Stack<Point2D*>(0),*R->Stack<RectangleStruct*>(4),turret)) return 0;
     R->ESP(R->ESP()+8);
-    return 0x5F4D03;
+    return R->Origin()+6;
 }
 // Override the hidden result only for the native body renderers, never hit testing or extras.
 DEFINE_HOOK(0x4DA519, SF_VisibleCloakBodyStyle, 5) {
@@ -145,6 +159,13 @@ DEFINE_HOOK(0x4DA519, SF_VisibleCloakBodyStyle, 5) {
         return 0x4DA51E;
     }
     return 0;
+}
+// BuildingClass has a separate visual query. Redirect just the body and
+// turret renderers to its native shadow path while compositing the silhouette.
+DEFINE_HOOK(0x4544A7, SF_VisibleCloakBuildingStyle, 6) {
+    if(!drawing || drawing!=R->ESI<TechnoClass*>()) return 0;
+    const auto caller=R->Stack<DWORD>(0x14);
+    return caller==0x705E27 || caller==0x70665E ? 0x45452D : 0;
 }
 // DrawIt also registers its projected position for the mouse and drag-selection lists.
 DEFINE_HOOK(0x6D9EF0, SF_VisibleCloakSkipSelection, 6) {

@@ -546,7 +546,7 @@ Use canonical `UnlockTech`. The parser retains `UnlockTeck` as a compatibility s
 
 Candidates exclude owned nonrepeatable, invalid, wrong-country, and unmet-prerequisite projects. By default, first select one nonempty rarity according to its weight, then offer up to three projects from that rarity. Opening the local panel does not consume the simulation RNG. Chosen project IDs, seen cards, and used refresh slots are saved.
 
-Refresh requires a balance of at least 100, but is free. Each card slot may refresh once per offer round, only to an eligible unseen project. The default mode stays within the original rarity. Mixed mode allows another rarity. No alternative means no refresh allowance is consumed. Closing/reopening retains the board. Purchasing starts the next round.
+A refresh reserves 100 points for the purchase and charges `CardRefreshCost` only when the card changes. Each card slot may refresh once per offer round, only to an eligible unseen project. The default mode stays within the original rarity. Mixed mode allows another rarity. No alternative means no refresh allowance is consumed. Closing/reopening retains the board. Purchasing starts the next round.
 
 With `MixedRarityPool=yes`, every eligible project gets its own `RarityWeight.*` weight. Each pick removes that project before drawing again. For example, four Common projects at weight 1 and one Rare project at weight 3 give the Rare project a 3/7 chance on the first pick. Zero-weight tiers are excluded. This also applies to AI offers and randomized free-choice boards. Direct grants, fixed short lists and explicit rarity filters keep their own rules.
 
@@ -587,12 +587,21 @@ AnnounceSelection=(boolean)
 ; Default: yes
 
 AllowCardRefresh=(boolean)
-; Same boolean forms; controls ordinary card refresh.
+; Enables one refresh per ordinary card slot each round.
 ; Default: yes
+
+CardRefreshCost=(nonnegative integer)
+; Research points per successful card refresh. A cost of 10 requires at least 110 points.
+; Default: 0
 
 Title=(text or ID)
 ; Set explicitly for an English interface.
 ; Default: Built-in Chinese text meaning “Choose an upgrade”
+
+MaxResearchCount=(nonnegative integer)
+; Maximum paid purchases per player, including repeat purchases. Default 0 means unlimited.
+; At the cap, existing points are kept. New points, paid choices and refreshes are disabled.
+; Free choices and direct grants remain available and never count toward this limit.
 
 InitialPoints=(number)
 ; Nonnegative integer initial points per participating house.

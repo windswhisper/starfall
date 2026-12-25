@@ -67,13 +67,78 @@ SW.AffectsHouse=(none、owner、allies、team、enemies、others、all)
 SW.AffectsTarget=(none、land、water、empty、infantry、units、buildings、all)
 ; 限制单位结果的地形和对象类别，默认 all。none 表示不限。
 
+Money.Amount=(整数)
+; 发射时的资金变化，负数扣费，正数奖励。默认值：0。
+; 例如 -500 表示需要 500 资金。余额不足时无法发射，保留充能。
+
+SW.Shots=(整数)
+; 每个玩家使用该超武的总次数上限，随对局存档。默认值：-1，不限次数。
+
+SW.AllowPlayer=(布尔值)
+SW.AllowAI=(布尔值)
+; 分别允许人类和电脑玩家发射。默认值：yes。
+
+SW.RequiredHouses=(国家 ID 列表)
+SW.ForbiddenHouses=(国家 ID 列表)
+; 限定可用国家和禁用国家，禁用优先。默认不限。
+
+SW.AuxBuildings=(建筑 ID 列表)
+; 要求至少拥有其中一种建筑。默认不限。
+
+SW.NegBuildings=(建筑 ID 列表)
+; 拥有其中任意一种建筑时禁止发射。默认不限。
+
+SW.RangeMinimum=(小数格数)
+SW.RangeMaximum=(小数格数)
+; 目标到同一座可用发射建筑中心的最小、最大距离。各项默认值：-1，不限。
+
+SW.Designators=(单位或建筑 ID 列表)
+SW.AnyDesignator=(布尔值)
+; 目标须在至少一个己方引导者的范围内。yes 时任意己方类型均可引导。
+; 默认列表为空、开关为 no，不要求引导。
+
+SW.Inhibitors=(单位或建筑 ID 列表)
+SW.AnyInhibitor=(布尔值)
+; 目标在敌方干扰者范围内时禁止发射。yes 时任意敌方类型均可干扰。
+; 默认列表为空、开关为 no，不检查干扰。
+
+SW.FireIntoShroud=(布尔值)
+; 手动选点时是否允许选择未探索区域。默认值：yes。
+
 RechargeTime=(数字)
 ; 原版超武充能时间，单位为游戏分钟。
+
+[单位或建筑 ID]
+DesignatorRange=(非负整数)
+InhibitorRange=(非负整数)
+; 引导半径和干扰半径，单位为格。默认取本类型的 Sight。
 ```
+
+例如，以下超武每次发射花费 500 资金，需拥有雷达，且目标须在己方侦察车的引导范围内。
+
+```ini
+[SF_Strike]
+Type=ActionSequence
+Starfall.Actions=SF_Hit
+Money.Amount=-500
+SW.AuxBuildings=GAAIRC,AMRADR
+SW.Designators=FV
+SW.Inhibitors=NARADR
+
+[FV]
+DesignatorRange=8
+
+[SF_Hit]
+Action=DetonateWarhead
+Action.Warhead=HE
+Action.Amount=150
+```
+
+普通发射通过检查后，在执行首个结果前结算资金和次数。`Action=LaunchSuperWeapon` 额外释放时沿用目标和受影响对象筛选，不检查上述发射条件，也不结算资金和次数。
 
 位置类 INI 结果使用 `Point`，资金和科研点结果使用 `Owner`；`RunScript` 不显式指定目标。需要治疗、伤害或移动具体单位时，可由 Lua 查询单位后传递句柄。
 
-上述四项沿用 Ares 写法，流火可独立使用。多个值用英文逗号分隔。`team` 包含自己和盟友，`others` 包含盟友和敌人，`units` 包含载具和飞机。地形和对象分别判断，如 `land,buildings` 表示陆地上的建筑。
+`SW.RequiresHouse`、`SW.RequiresTarget`、`SW.AffectsHouse` 和 `SW.AffectsTarget` 沿用 Ares 写法，流火可独立使用。多个值用英文逗号分隔。`team` 包含自己和盟友，`others` 包含盟友和敌人，`units` 包含载具和飞机。地形和对象分别判断，如 `land,buildings` 表示陆地上的建筑。
 
 例如，`SW.RequiresHouse=enemies` 配合 `SW.RequiresTarget=buildings` 只允许点敌方建筑；再设 `SW.AffectsHouse=enemies` 和 `SW.AffectsTarget=infantry`，脚本对具体单位执行的结果就只影响敌方步兵。每次延迟执行都会重新检查。按坐标引爆时，爆炸范围内的伤害仍由弹头决定。
 

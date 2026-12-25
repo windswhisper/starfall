@@ -25,6 +25,7 @@ void fixture() {
     Research::enabled=true;
     Research::rarityWeights={5,4,1,0};
     Research::allowCardRefresh=true;
+    Research::cardRefreshCost=0;
     for(int i=0;i<8;++i) {
         Research::Option option;
         option.id="common"+std::to_string(i);
@@ -41,6 +42,54 @@ void fixture() {
     Research::options.push_back(prerequisite);
     auto invalid=rare;invalid.id="invalid";invalid.rarity=Research::Rarity::Invalid;
     Research::options.push_back(invalid);
+}
+void purchaseLimitTest() {
+    using namespace Research;
+    fixture();
+    maxResearchCount=2;
+    allowAIResearch=true;
+    options[0].repeatable=true;
+    award(0,375);
+    check(grantNamed(0,"america","common1")==1 && !atResearchLimit(0),"gift does not spend a purchase");
+    for(int n=0;n<2;++n) {
+        savedOffers[0]={"common0"};clearOfferCache();
+        check(purchase(0,0,"america"),"repeat counts as a paid purchase");
+    }
+    award(0,50);
+    check(atResearchLimit(0) && !canSpendPoints(0) && balance(0)==175 && offers(0,"america").empty() &&
+        !purchase(0,0,"america") && purchaseForAI(0,"america",15)<0 && !refresh(0,"america",0,0) &&
+        balance(0)==175,"limit locks paid board and income but preserves remaining points");
+    check(grantNamed(0,"america","common0")==0 && grantRandom(0,"america")>=0 &&
+        grantFree(0,"america",{"common0"},{}) && !ticketOptions(lastTicket,0,"america").empty() &&
+        !Detail::buildingOfferRows(1,0,{"common0"}).empty() && completedRounds.at(0)==2,
+        "limit allows gifts, random projects, tickets and building rewards");
+    award(1,150);
+    check(canSpendPoints(1) && purchaseForAI(1,"america",30)>=0 && balance(1)==50,"limit is per house");
+    fixture();
+    check(maxResearchCount==0 && !atResearchLimit(0),"reset defaults to unlimited");
+}
+void paidRefreshTest() {
+    using namespace Research;
+    fixture();
+    cardRefreshCost=10;
+    award(0,109);award(1,110);
+    const auto before=offers(0,"america");
+    check(!refreshableSlots(0,"america") && !refresh(0,"america",0,before[0]) &&
+        balance(0)==109 && !slotUsed(0,0),"purchase reserve blocks refresh below threshold");
+    award(0,1);
+    check(canRefresh(0,"america",0) && !refresh(0,"america",0,-1) && balance(0)==110,
+        "stale request costs nothing");
+    check(refresh(0,"america",0,before[0]) && balance(0)==100 && balance(1)==110,
+        "charge the refreshing house once");
+    check(!refresh(0,"america",1,before[1]) && !slotUsed(0,1) && balance(0)==100,
+        "queued refresh rechecks funds");
+    check(purchase(0,offers(0,"america")[0],"america") && balance(0)==0,"purchase after exact paid refresh");
+    const auto only=offers(1,"japan");
+    check(only.size()==1 && !refresh(1,"japan",0,only[0]) && balance(1)==110 && !slotUsed(1,0),
+        "empty replacement pool costs nothing");
+    cardRefreshCost=INT_MAX;
+    award(0,INT_MAX);
+    check(!refreshableSlots(0,"america"),"refresh reserve cannot overflow");
 }
 void buildingWeightsTest() {
     using namespace Research;
@@ -155,6 +204,31 @@ void mixedPoolTests() {
     check(offers(0,"america").empty() && !canRefresh(0,"america",1),"empty mixed pool");
     check(grantFree(0,"america",scope,Rarity::Insane) && ticketOptions(lastTicket,0,"america")==std::vector<int>{5},
         "explicit free rarity retains zero-weight exception");
+}
+void freeChoiceRangeTests() {
+    using namespace Research;
+    fixture();
+    options[0].rarity=Rarity::Rare;
+    options[1].rarity=Rarity::Epic;
+    options[2].rarity=Rarity::Epic;
+    options[3].rarity=Rarity::Insane;
+    rarityWeights={100,2,1,100};
+    for(bool mixed:{false,true}) {
+        mixedRarityPool=mixed;
+        check(grantFree(0,"america",{},Rarity::Rare,Rarity::Epic),"grant inclusive rarity range");
+        auto rows=ticketOptions(lastTicket,0,"america");
+        check(rows.size()==3 && std::set<int>(rows.begin(),rows.end())==std::set<int>{0,1,2},
+            "range includes both endpoints and excludes outside tiers");
+        clearOfferCache();
+        check(rows==ticketOptions(lastTicket,0,"america"),"same range redraws deterministically");
+    }
+    rarityWeights={1,0,1,1};
+    check(grantFree(0,"america",{"common0","common1","common3","common4"},Rarity::Rare,Rarity::Epic)
+        && ticketOptions(lastTicket,0,"america")==std::vector<int>{1},"range and weighted list intersect");
+    const auto before=lastTicket;
+    check(!grantFree(0,"america",{},Rarity::Epic,Rarity::Rare) &&
+        !grantFree(0,"america",{"common4"},Rarity::Rare,Rarity::Epic) && before==lastTicket,
+        "invalid and empty ranges do not allocate tickets");
 }
 void freeChoiceTests() {
     using namespace Research;
@@ -368,6 +442,8 @@ int main() {
         ConfigText::number("2147483648")==-1 && ConfigText::number("1x")==-1,"strict configuration numbers");
     check(ConfigText::displayText("科研")==L"科研","UTF-8 display text");
 
+    purchaseLimitTest();
+    paidRefreshTest();
     fixture();
     const auto first=ids(0);
     check(first.size()==3 && std::all_of(first.begin(),first.end(),[](const auto& id){return id.starts_with("common");}),"country, rarity and prerequisite filtering");
@@ -429,6 +505,7 @@ int main() {
     check(Research::purchaseForAI(1,"japan",45)==8 && Research::owns(1,"rare") && Research::balance(1)==200,"AI buys an offered country project");
     check(Research::purchaseForAI(1,"japan",60)<0 && Research::balance(1)==200,"AI retains surplus when pool exhausted");
     buildingWeightsTest();
+    freeChoiceRangeTests();
     freeChoiceTests();
     {
         using namespace Research;

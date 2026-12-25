@@ -489,7 +489,25 @@ Damage=8
 Secondary=SFDecoy
 EliteSecondary=SFDecoy
 
+[Starfall.PassiveTypes]
+SF_FlareRelease=SF_FlareRelease
+
+[MTNK]
+Starfall.Passives=SF_FlareRelease
+
+[SF_FlareRelease]
+Trigger=Active
+Active.Name=热诱弹
+Active.Description=立即投放两枚热诱弹，保护四格内的己方与友军。
+Active.Target=None
+Active.InterruptOrders=no
+Active.VehicleAnim=None
+Action=FireWeapon
+Action.Weapon=SFDecoy
+Action.Target=Self
+
 [ZEP]
+Starfall.Passives=SF_FlareRelease
 Secondary=SFDecoy
 EliteSecondary=SFDecoy
 

@@ -326,7 +326,20 @@ return {
 }
 ```
 
-`ctx:house(index)` returns a new snapshot with `index`, `powerOutput`, `powerDrain`, `powerBalance`, `credits`, and `researchPoints`. Omit index for the holder/launching owner. Invalid index returns nil. Call again to obtain updated values; modifying the returned table does not alter the house.
+`ctx:house(index)` returns a new snapshot with `index`, `powerOutput`, `powerDrain`, `powerBalance`, `credits`, `researchPoints`, `researchPurchases` (paid purchases), and `maxResearchCount` (0 for unlimited). Omit index for the holder/launching owner. Invalid index returns nil. Call again to obtain updated values; modifying the returned table does not alter the house.
+
+**Live unit queries** use the current simulation state. Use `ctx.event` for the snapshot at trigger time.
+
+| Call | Result |
+| --- | --- |
+| `ctx:unitById(id)` | A live unit handle for an object ID, or nil. |
+| `unit:target()`, `unit:targetPoint()`, `unit:destination()` | Current target unit, targeted cell (including ground fire), or move/attack-move destination cell. Missing values return nil. |
+| `unit:mission()`, `unit:facing()`, `unit:turretFacing()`, `unit:speed()` | Native mission name, body and turret headings in clockwise degrees from north, speed in cells per frame. A missing turret returns nil. |
+| `unit:experience()`, `unit:armor()` | Veteran progress (1 veteran, 2 elite), effective armor name or numeric extension index. |
+| `unit:weapon(slot)`, `unit:range(slot)` | Weapon ID and range in cells. Slot 0 (default) is primary, 1 secondary. A disabled or missing weapon returns nil. |
+| `unit:transport()`, `unit:parent()`, `unit:children()` | Transport, mount parent, or array of directly mounted children. |
+| `unit:cargo(id)`, `unit:passives()`, `unit:cooldown(id)` | Cargo amount, array of held passive IDs, or remaining cooldown frames (nil if absent). |
+| `unit:is(state)` | Boolean for Moving, Attacking (has target), Cloaked, Deployed, IronCurtained, ForceShielded, EMP, Stunned, TimeStasis, Powered, InAir, InTransport, InBunker, Mounted or OnMap. |
 
 ### Unit orders
 
@@ -399,6 +412,67 @@ Use the returned IDs directly with `FireWeapon` (`Weapon`) and `DetonateWarhead`
 | `ctx:actions(list)` | Ordered array of tables containing `Action` and action fields; returns true if any succeeds. Shared action context supports consume-then-steal. |
 | `ctx:runAction(section, overrides)` | Execute an existing INI single-action section. Overrides include Target, Destination, Origin for a FireWeapon section, and ForceMove-specific fields for a ForceMove section. |
 
+### Players, research and map queries
+
+A missing or nil `house` uses the context owner. Research IDs are normalized to lowercase. Queries do not award choices or consume randomness.
+
+| Call | Result |
+| --- | --- |
+| `ctx:hasResearch(id,house)`, `ctx:researchList(house)`, `ctx:researchCount(id,house)` | Ownership, ordered distinct owned IDs, or acquisition count for a currently held project. |
+| `ctx:researchCounter(id,key,house)`, `ctx:bondCount(id,house)` | Named counter or owned bond member count. Unknown keys return nil. |
+| `ctx:researchInfo(id,house)` | Snapshot with id, name, summary, detail, rarity, repeatable and grantOnly, or nil. |
+| `ctx:canResearch(id,house)` | Checks eligibility as a specific free choice and whether its effects can apply. Ignores the paid cap and balance. |
+| `ctx:researchCandidates(options)` | Pre-draw IDs for the same filters as `grantFreeResearch`. |
+| `ctx:players()`, `ctx:isAllied(a,b)` | Active non-neutral player indices, or whether the two indices are identical or allied from a's perspective. |
+| `ctx:ownedUnits(house,filters)`, `ctx:unitCount(house,types)` | On-map owned units and buildings or a count, optionally filtered by types. |
+| `ctx:canBuild(house,id)` | Native buildability including temporary restrictions. |
+| `ctx:hasSuperWeapon(id,house)`, `ctx:superWeaponInfo(id,house)` | Ownership or a snapshot with present, ready, suspended, oneTime and remaining frames. |
+| `ctx:spendCredits(amount,house)`, `ctx:spendResearchPoints(amount,house)` | Deduct a positive integer if affordable. On failure return false and leave the balance unchanged. Spending points does not increment paid purchase count. |
+| `ctx:distance(a,b)`, `ctx:angle(a,b)`, `ctx:offset(point,angle,distance)` | Horizontal distance in cells, heading clockwise from north, or a point displaced by up to ±512 cells (nil outside map). |
+| `ctx:cell(point)` | x, y, land, level, bridge and building. |
+| `ctx:findFreeCell(point,typeId,radius)`, `ctx:canEnter(unit,point)` | Find a free cell in 0–32 cells (default 3), or test the destination alone without pathfinding. |
+| `ctx:nearestUnit(center,radius,filters)` | Nearest match in 0–128 cells (default 128), ties by lowest object ID. Returns nil for no match. |
+| `ctx:lineUnits(a,b,width,filters)`, `ctx:coneUnits(center,angle,arc,radius,filters)` | Units within half the full width of a line segment (round caps), or within a sector with full arc 0–360 degrees. Width and radius are 0–128 cells. Both accept nearby-unit filters. |
+
+### Spawning and diagnostics
+
+| Call | Result |
+| --- | --- |
+| `ctx:spawnUnit(id,point)`, `ctx:spawnBuilding(id,point,radius)` | New unit or building handle, or nil if placement failed. Building search radius defaults to 3 cells (0–32). |
+| `ctx:spawnTerrain(id,point,radius)` | Actual terrain anchor cell or nil. Search radius defaults to 0 (0–32). |
+| `ctx:spawnedUnits()` | Live handles from this event's most recent SpawnUnit batch, in spawn order. |
+| `ctx:message(text)`, `ctx:log(...)`, `ctx:debug()` | ShowMessage for the owner, a Starfall.log line up to 1024 bytes, or a diagnostic snapshot containing skill, trigger, operations and remaining native budget. |
+
+```lua
+local tank = ctx:spawnUnit("MTNK", ctx.self:position())
+if tank then
+    tank.data.Reinforcement = true
+    ctx:action("Promote", {Target=tank, Levels=1})
+end
+```
+
+### Free research choices
+
+`ctx:grantFreeResearch(options)` queues one free choice for the current house. It returns false if research is disabled, the recipient is ineligible or the pool is empty. Omit the options table to use the unrestricted pool. The recipient claims the reward from the research button, even after reaching the paid purchase cap. Unclaimed choices survive saves. The method is unavailable during synchronous damage interception.
+
+| Field | Meaning |
+| --- | --- |
+| `house` | Optional player index, defaulting to the same owner as `ctx:house()`. |
+| `projects` | Dense array of project IDs. After deduplication, one to three entries retain their order. Longer lists draw up to three by weight. An empty array grants nothing. |
+| `rarity` | One of `Common`, `Rare`, `Epic`, `Insane`. A single tier may have zero weight. |
+| `minRarity`, `maxRarity` | Inclusive bounds in the same order, defaulting to Common and Insane. Use these instead of `rarity`. Multi-tier draws use configured weights. |
+
+```lua
+-- Each example queues one separate choice.
+ctx:grantFreeResearch({projects={"Armor", "Repair", "Speed"}})
+ctx:grantFreeResearch({minRarity="Rare", maxRarity="Epic"})
+ctx:grantFreeResearch({house=ctx.target:owner(), rarity="Insane"})
+```
+
+The list and rarity filters intersect. Ineligible projects are skipped without filling from outside the scope.
+
+### Query filters and action arguments
+
 During damage interception, reading the pending damage or either unit’s properties requires no world scan. The first valid area query builds the live-unit index for this callback. Further area queries reuse the index and apply their own center, radius, and filters.
 
 Nearby filters use exact Lua keys `houses`, `types`, `includeSelf`, `visibleOnly`. Houses defaults to `All`; types defaults to `*`; both accept a comma-separated string or array of strings. Types accepts research-style `@Category` selectors. A unit center is excluded unless `includeSelf=true`; for a point center there is no center unit to exclude. Relationships are relative to the executing owner. `visibleOnly=true` excludes hostile undetected cloak/disguise using synchronized owner detection; default false preserves simulation queries. It does not test local UI visibility or fog of war.
@@ -449,6 +523,8 @@ end
 | --- | --- |
 | `ctx:schedule(frames, callbackName, data)` | Positive integer delay, at most INT_MAX and without scenario-frame overflow. Return task ID; callback receives `(ctx,data)`. |
 | `ctx:cancel(id)` | Cancel a pending task belonging to this owner/skill context. Returns false for already executed, canceled, or foreign tasks. |
+| `ctx.global.key`, `ctx.player.key`, `unit.data.key` | Saved match, callback owner and unit data shared across skills. These use the ordinary 2048-key store and the same value-copy rules as ctx.state. Removing a unit clears its data. |
+| `ctx:globalVariable(name)`, `ctx:playerVariable(name,house)` | Read separate INI variables. Unknown variables return nil. |
 | `ctx.state.key` | Read a saved value copy. Keys are strings of 1..127 bytes. |
 | `ctx.state.key = value` | Store a copied value; nil deletes the key. |
 | `ctx:randomInt(min,max)` | Inclusive ordered signed 32-bit integer range. |
@@ -528,6 +604,8 @@ Syntax/runtime errors include script location in `Starfall.log`. An error ends t
 | --- | --- |
 | Script loading, parameters, callbacks | [Module lifecycle and configuration](#module-lifecycle-and-configuration) |
 | `ctx.self`, `ctx.target`, `ctx.point`, snapshots | [Context values](#context-values) |
+| `ctx:researchCandidates()`, `ctx:nearestUnit()`, `ctx:spendCredits()` | [Players, research and map queries](#players-research-and-map-queries) |
+| `ctx:spawnUnit()`, `ctx:log()` | [Spawning and diagnostics](#spawning-and-diagnostics) |
 | `unit:alive()`, `unit:health()`, `ctx:house()` | [Unit handles and house snapshots](#unit-handles-and-house-snapshots) |
 | `unit:moveTo()`, `unit:attack()`, `unit:setDroneGuardCell()` | [Unit orders](#unit-orders) |
 | `ctx:nearbyUnits()`, `ctx:action()`, `ctx:actions()`, `ctx:runAction()` | [Queries and action calls](#queries-and-action-calls) |

@@ -227,6 +227,35 @@ void airship(HouseClass* owner) {
         "Kirov deploy grants speed and respects its cooldown");
 }
 
+void bruteKills(HouseClass* owner,HouseClass* foe) {
+    auto attacker=place("BRUTE",owner,{63,65});
+    auto own=place("BRUTE",owner,{64,65});
+    grant(owner,"YuriCountry","sf_hx_biocrisis",Research::Rarity::Rare);
+    grant(owner,"YuriCountry","sf_hx_scavenger",Research::Rarity::Common);
+    auto countBrutes=[&]() {
+        int count=0;
+        for(auto u:InfantryClass::Array)
+            if(alive(u) && u->Owner==owner && u->Type==InfantryTypeClass::Find("BRUTE")) ++count;
+        return count;
+    };
+    const int before=countBrutes(),health=UnitHealth::read(attacker).maximum;
+    const auto ownId=own->UniqueID;
+    lethal(attacker,own);
+    check(!find(ownId),"Last Stand cannot save a native Brute");
+    check(countBrutes()==before-1 && UnitHealth::read(attacker).maximum==health+50,
+        "Scavenger grants one bonus without Biocrisis replacing the fallen Brute");
+
+    const auto allies=owner->Allies,otherAllies=foe->Allies;
+    owner->Allies.Add(foe);foe->Allies.Add(owner);
+    auto ally=place("BRUTE",foe,{63,66});
+    const auto allyId=ally->UniqueID;
+    lethal(attacker,ally);
+    owner->Allies=allies;foe->Allies=otherAllies;
+    check(!find(allyId) && countBrutes()==before-1,"Biocrisis ignores allied Brute kills");
+    lethal(attacker,place("BRUTE",foe,{64,66}));
+    check(countBrutes()==before,"Biocrisis spawns one Brute for an enemy Brute kill");
+}
+
 void beginLastStand(HouseClass* owner,TechnoClass* enemy) {
     check(Research::grantNamed(owner->ArrayIndex,"Russians","sf_hx_laststand")<0,"Last Stand is Yuri only");
     grant(owner,"YuriCountry","sf_hx_laststand",Research::Rarity::Common);
@@ -296,6 +325,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexCombatProjects,5) {
         check(controller && controller->GetTechnoType()==InfantryTypeClass::Find("BRUTE") &&
             !controller->CaptureManager && controlled && controlled->Owner==foe,
             "transformed Yuri Clone releases its controlled units");
+        bruteKills(controller->Owner,foe);
     } else if(frame==65 && GetFileAttributesA("hxreborn.shp")!=INVALID_FILE_ATTRIBUTES) {
         auto enemy=find(lastStandAttackerId);
         check(enemy!=nullptr,"rebirth attacker is available");

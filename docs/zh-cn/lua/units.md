@@ -8,6 +8,22 @@
 
 | 方法 | 返回值 | 含义 |
 | --- | --- | --- |
+| `ctx:unitById(id)` | 单位句柄或 `nil` | 按对象唯一 ID 查找存活单位。 |
+| `unit:target()` | 单位句柄或 `nil` | 当前瞄准的单位，攻击地面时为空。 |
+| `unit:targetPoint()` | 坐标表或 `nil` | 当前攻击目标所在格，支持地面目标。 |
+| `unit:destination()` | 坐标表或 `nil` | 移动或攻击移动的当前目的格。 |
+| `unit:mission()` | 字符串或 `nil` | 当前原版任务名。 |
+| `unit:facing()`、`unit:turretFacing()` | 数值或 `nil` | 主体、炮塔的朝向，北为 0°，顺时针增大，无炮塔时后者为空。 |
+| `unit:speed()` | 数值 | 当前移动速度，单位为格／帧。 |
+| `unit:experience()` | 数值 | 当前经验进度，1 为老兵，2 为精英。 |
+| `unit:armor()` | 字符串或整数 | 当前有效护甲，原版返回名称，扩展护甲返回索引。 |
+| `unit:weapon(slot)`、`unit:range(slot)` | 武器 ID、射程或 `nil` | 0 主武器（默认），1 副武器。射程按格计，空槽或禁用时为空。 |
+| `unit:transport()`、`unit:parent()` | 单位句柄或 `nil` | 所乘运输工具、挂载母体。 |
+| `unit:children()` | 单位句柄数组 | 直接挂载的子单位。 |
+| `unit:cargo(id)` | 整数或 `nil` | 指定物流货物的库存。 |
+| `unit:cooldown(id)` | 整数或 `nil` | 被动或主动技能的剩余冷却帧数，未持有时为空。 |
+| `unit:passives()` | 字符串数组 | 当前持有的被动 ID 列表。 |
+| `unit:is(state)` | 布尔值或 `nil` | 实时状态。可选 `Moving`、`Attacking`（有攻击目标）、`Cloaked`、`Deployed`、`IronCurtained`、`ForceShielded`、`EMP`、`Stunned`、`TimeStasis`、`Powered`、`InAir`、`InTransport`、`InBunker`、`Mounted`、`OnMap`。 |
 | `unit:id()` | 整数 | 当前对象的唯一 ID；对象被移除后句柄仍保留原 ID。 |
 | `unit:alive()` | 布尔值 | 句柄当前是否仍指向存活对象。 |
 | `unit:type()` | 字符串 | 当前规则类型 ID；Lua 字符串比较区分大小写。 |

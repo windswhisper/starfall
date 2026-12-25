@@ -65,6 +65,7 @@ bool bind(AbstractTypeClass* type,const Fields& fields,CCINIClass* ini) {
             ActSp::RockerPitch::bind(gun,pitch==fields.end()?"":pitch->second,travel==fields.end()?"":travel->second);
         ArtSp::Tracers::bindRules(gun,ini);
         ArtSp::ContinuousBeam::bindRules(gun,ini);
+        ReportAudio::bindRules(gun,ini);
     } else if(type->WhatAmI()==AbstractType::WarheadType) {
         auto wh=static_cast<WarheadTypeClass*>(type);
         warheadHouses[wh]={ini->ReadBool(wh->ID,"AffectsOwner",wh->AffectsAllies),

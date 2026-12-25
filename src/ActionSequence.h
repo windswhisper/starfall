@@ -4,7 +4,6 @@
 
 class CCINIClass;
 class TechnoClass;
-class TechnoClass;
 
 namespace ActionSequence {
 using PassiveRules::ScriptFields;
@@ -24,6 +23,7 @@ extern LuaTimers::Store timers;
 extern std::map<int,string> mapScripts;
 extern std::map<DWORD,Cast> casts;
 extern DWORD lastCast;
+extern std::map<std::pair<int,string>,int> shotCounts;
 
 bool fieldName(const string& key);
 void collect(CCINIClass* ini,Sections& out);
@@ -36,7 +36,6 @@ const Skill* stepFor(const Cast& cast,const string& section);
 void retire(DWORD id);
 bool launchBonus(HouseClass* owner,SuperWeaponTypeClass* weapon,CellStruct point);
 bool consumeCommand(int sender,int index,CellStruct point);
-bool allowsUnit(DWORD castId,TechnoClass* target);
 bool allowsUnit(DWORD castId,TechnoClass* target);
 
 // Implemented by the Starfall action executor.

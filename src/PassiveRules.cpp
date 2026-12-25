@@ -519,9 +519,9 @@ bool validatePassiveRuleCase(const string& section) {
             "Condition.Count","Condition.Formula","Condition.OwnerPower","Condition.SelfPowered","Condition.SelfMoving","Condition.SelfCloak",
             "Condition.SelfDeployed","Condition.StateDurationSeconds","Condition.Nearby.Range","Condition.Nearby.Houses","Condition.Nearby.Kinds","Condition.Nearby.Types",
             "Condition.Nearby.CountAtLeast","Condition.Nearby.CountAtMost","Condition.Nearby.ScanInterval",
-            "Modifier.SpeedMultiplier","Modifier.FirepowerMultiplier","Modifier.ArmorMultiplier","Modifier.WeaponRangeMultiplier","Modifier.FireRateMultiplier",
+            "Modifier.SpeedMultiplier","Modifier.FirepowerMultiplier","Modifier.ArmorMultiplier","Modifier.ArmorType","Modifier.WeaponRangeMultiplier","Modifier.FireRateMultiplier",
             "Modifier.ExperienceMultiplier","Modifier.PowerMultiplier","Modifier.VisualScale","Modifier.ProjectileScale","Modifier.TooltipText","Modifier.TooltipDecimals",
-            "Modifier.TimeStasis","Modifier.TimeStasis.Immune","Modifier.EMP","Modifier.Berserk","Modifier.Mirage","Modifier.Immune","Modifier.ImmuneToMindControl","Modifier.Cloakable","Modifier.DisablePrimary","Modifier.DisableSecondary",
+            "Modifier.TimeStasis","Modifier.TimeStasis.Immune","Modifier.EMP","Modifier.Berserk","Modifier.Mirage","Modifier.Immune","Modifier.ImmuneToMindControl","Modifier.Cloakable","Modifier.Cloak.Visible","Modifier.DisablePrimary","Modifier.DisableSecondary",
             "Modifier.PrimaryWeapon","Modifier.SecondaryWeapon","Modifier.LinkedPassives","Modifier.SpawnPassives","Modifier.TransportPassives","Modifier.TransportPassives.Stack","Modifier.OccupantPassives",
             "Modifier.Aura.Range","Modifier.Aura.Houses","Modifier.Aura.TargetTypes","Modifier.Aura.Passives","Modifier.Aura.IncludeSelf","Modifier.Aura.Stack","Modifier.Aura.TargetResearch","Modifier.Taunt.Target","Modifier.Taunt.Priority",
             "Modifier.ProjectileShield.Radius","Modifier.ProjectileShield.HeightOffset","Modifier.ProjectileShield.DamageMultiplier","Modifier.ProjectileShield.BlockInviso",
@@ -635,6 +635,28 @@ bool compileUnitText(const string& section,const char* field,const string& text,
         pos=end;
     }
     return true;
+}
+static std::optional<Armor> parseArmorType(const string& name) {
+    constexpr std::array<std::string_view,11> types={"none","flak","plate","light","medium","heavy",
+        "wood","steel","concrete","special_1","special_2"};
+    const auto it=std::find(types.begin(),types.end(),name);
+    if(it!=types.end()) return static_cast<Armor>(it-types.begin());
+    // Resolve custom armor through the engine even when the passive came
+    // from a separate INI. Never infer an index from [ArmorTypes] order.
+    auto rules=CCINIClass::INI_Rules;
+    if(!rules || name.empty() || !GetModuleHandleW(L"Ares.dll")) return std::nullopt;
+    const int count=rules->GetKeyCount("ArmorTypes");
+    for(int i=0;i<count;++i) {
+        const auto key=rules->GetKeyName("ArmorTypes",i);
+        if(!key || _stricmp(key,name.c_str())) continue;
+        auto ini=GameCreate<CCINIClass>();
+        if(!ini) break;
+        const int index=ini->WriteString("Unit","Armor",key)?ini->ReadArmorType("Unit","Armor",0):0;
+        CCINIClass::UnloadINIFile(ini);
+        if(index>static_cast<int>(Armor::Special_2)) return static_cast<Armor>(index);
+        break;
+    }
+    return std::nullopt;
 }
 bool parseState(Skill& s,const std::set<string>& keys) {
     const bool continuous=s.trigger=="whilestate";
@@ -814,6 +836,15 @@ bool parseState(Skill& s,const std::set<string>& keys) {
             if(!continuous || (value!="yes" && value!="no")) return invalidField(s.id,key);
             s.berserk=value=="yes";
             modifier|=s.berserk;
+        } else if(key=="modifier.armortype") {
+            const auto value=read(s.id,key.c_str());
+            if(!continuous || !(s.armorType=parseArmorType(value))) return invalidField(s.id,key+"="+value);
+            modifier=true;
+        } else if(key=="modifier.cloak.visible") {
+            const auto value=read(s.id,key.c_str());
+            if(!continuous || (value!="yes" && value!="no")) return invalidField(s.id,key);
+            s.visibleCloak=value=="yes";
+            modifier|=s.visibleCloak;
         } else if(key=="modifier.mirage" || key=="modifier.immune" || key=="modifier.immunetomindcontrol" || key=="modifier.cloakable") {
             auto value=read(s.id,key.c_str());
             if(!continuous || (value!="yes" && value!="no")) return invalidField(s.id,key);
@@ -834,6 +865,7 @@ bool parseState(Skill& s,const std::set<string>& keys) {
                 if(!s.slots[slot].replacement) return invalidField(s.id,key+"="+value);
                 modifier=true;
             }
+            s.passengerCombat|=s.slots[slot].disabled || s.slots[slot].replacement!=nullptr;
         } else if(key.starts_with("modifier.")) {
             if(key=="modifier.poweroutputmultiplier" || key=="modifier.powerdrainmultiplier")
                 return invalidField(s.id,key+" removed; use Modifier.PowerMultiplier");

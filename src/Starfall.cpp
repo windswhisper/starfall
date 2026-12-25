@@ -4,6 +4,7 @@
 #include "GlobalVariables.h"
 #include "PlayerVariables.h"
 #include "UnitHealth.h"
+#include "UnitArmor.h"
 #include "Research.h"
 #include "StarfallVersion.h"
 #include "ResearchInternal.h"
@@ -124,6 +125,8 @@
 #include <TriggerClass.h>
 #include <TeamClass.h>
 #include <CCINIClass.h>
+#include "../modules/ArtSp/ReportAudio.h"
+namespace ReportAudio=ArtSp::ReportAudio;
 
 using std::string;
 using std::vector;
@@ -341,6 +344,7 @@ bool anyPassiveVisuals=false;
 #include "runtime/InfantryCastArt.inc"
 namespace EquipmentRecipes {void rebind();}
 namespace Training {void read();}
+namespace AudioRules {bool reportAllowed(int index,HouseClass* owner);}
 namespace TypeRecipes {void bindTurretTypes();void bindGlobalRules();}
 BuildingAnimSlot buildingAnimationSlot(const string& name) {
     using B=BuildingAnimSlot;
@@ -992,6 +996,7 @@ void handleObjectOrder(TechnoClass* unit,EventClass& command) {
     bool attack=mission==Mission::Attack;
     if(mission==Mission::AttackMove) attack=target.m_RTTI!=0 && destination.m_RTTI==0;
     const bool moving=mission==Mission::Move || mission==Mission::QMove;
+    if(moving) ReportAudio::stop(unit);
     auto& goalRef=attack && target.m_RTTI?target:destination;
     if(!UnitMount::links.empty()) {
         auto commandKind=attack?Mount::Command::Engage:moving?Mount::Command::Move:Mount::Command::Release;
@@ -1281,6 +1286,9 @@ void dispatch() {
             if(suppressed(e.holder,id) || s.trigger!=e.trigger || !meetsState(s,e.state,e.hp,e.maxHp,e.ammo,e.passengers) || !meetsEventFormula(s,e,holder) ||
                !matchesEventTarget(s,e)) continue;
             if(s.maxTriggers>0) {
+                // Removal clears the counter for a future grant. A second event
+                // captured before that removal must not consume a fresh charge.
+                if(s.removeOnMaxTriggers && holder && !ownsPassive(holder,id)) continue;
                 auto unit=triggerTotals.find(e.holder);
                 if(unit!=triggerTotals.end()) {
                     auto total=unit->second.find(id);
@@ -1370,6 +1378,8 @@ void reset() {
     PlacementRotations::clear();
     ActSp::NestedOpenTopped::enabled=false;
     ActSp::AirShrapnel::enabled=false;
+    AudioRules::gattlingReportOnFire=false;
+    AudioRules::firingGattlings.clear();
     PlacementExclusion::clear();
     ActSp::Decoys::reset();
     RegisteredTypes::types.clear();
@@ -1397,6 +1407,7 @@ void reset() {
     ArtSp::ExtendedSprites::reset();
     ArtSp::VisibleCloak::reset();
     ArtSp::ContinuousBeam::reset();
+    ReportAudio::reset();
     ActSp::RockerPitch::reset();
     splitTargets.clear();
     Stun::timers.clear();
@@ -1485,6 +1496,7 @@ void reset() {
     cloakableUnits.clear();
     mirageUnits.clear();
     immuneUnits.clear();
+    UnitArmor::overrides.clear();
     mindImmuneUnits.clear();
     empUnits.clear();Stasis::active.clear();Stasis::factories.clear();Stasis::rechargeCandidates.clear();
     VisualScale::base.clear();
@@ -1557,7 +1569,7 @@ bool ArtSp::ContinuousBeam::eligibleExtra(TechnoClass* firer,WeaponTypeClass* we
     return firer->Owner && weapon->Warhead && SplitFire::Filter(firer->Owner,weapon,weapon->Warhead).accepts(target);
 }
 
-bool SpawnSite::terrain(TerrainTypeClass* type,const CoordStruct& destination,int radius) {
+bool SpawnSite::terrain(TerrainTypeClass* type,const CoordStruct& destination,int radius,CellStruct* placed) {
     if(!type || !type->GetImage()) return false;
     auto& map=MapClass::Instance;
     constexpr CellStruct end{0x7FFF,0x7FFF};
@@ -1575,7 +1587,9 @@ bool SpawnSite::terrain(TerrainTypeClass* type,const CoordStruct& destination,in
         for(auto offset=type->FoundationData;offset && *offset!=end;++offset) {
             if(!available(anchor+*offset)) return false;
         }
-        return type->SpawnAtMapCoords(&anchor,nullptr);
+        if(!type->SpawnAtMapCoords(&anchor,nullptr)) return false;
+        if(placed) *placed=anchor;
+        return true;
     });
 }
 #include "runtime/ResearchLab.inc"
@@ -1924,6 +1938,9 @@ DEFINE_HOOK(0x68AD2F, SF_MapPassiveBindings, 5) {
     }
     return 0;
 }
+// The original menu reuses ScenarioClass for subsequent matches. ClearClasses
+// also runs before a save is restored, ahead of SF_LoadStorage.
+DEFINE_HOOK_AGAIN(0x685659, SF_ScenarioStart, 10)
 DEFINE_HOOK(0x683549, SF_ScenarioStart, 9) {
     ResearchLab::newScenario();
     reset();
@@ -1987,6 +2004,8 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     ArtSp::MotionTrails::forget(R->ECX<TechnoClass*>());
     ArtSp::TipsLabel::forget(R->ECX<TechnoClass*>());
     ArtSp::ContinuousBeam::forget(R->ECX<TechnoClass*>());
+    ReportAudio::forget(R->ECX<TechnoClass*>());
+    AudioRules::endGattling(R->ECX<TechnoClass*>());
     splitTargets.erase(R->ECX<TechnoClass*>()->UniqueID);
     ProjectileShield::forget(R->ECX<TechnoClass*>());
     auto id=R->ECX<TechnoClass*>()->UniqueID;
@@ -2016,10 +2035,11 @@ DEFINE_HOOK(0x6F4500, SF_UnitDestroyed, 5) {
     spawnGrants.erase(id);
     UnitHealth::pools.erase(id);gainSeen.erase(id);pendingGainUnits.erase(id);
     hitSequences.erase(id);std::erase_if(observedHits,[&](const auto& entry){return entry.first.first==id;});
-    warheadGrants.erase(id);passiveStacks.erase(id);cloakableUnits.erase(id);mirageUnits.erase(id);immuneUnits.erase(id);mindImmuneUnits.erase(id);empUnits.erase(id);Stasis::active.erase(id);projectileBase.erase(id);projectileState.erase(id);rangeBase.erase(id);rangeState.erase(id);fireRateBase.erase(id);fireRateState.erase(id);
+    warheadGrants.erase(id);passiveStacks.erase(id);cloakableUnits.erase(id);ArtSp::VisibleCloak::passiveUnits.erase(id);mirageUnits.erase(id);immuneUnits.erase(id);mindImmuneUnits.erase(id);empUnits.erase(id);Stasis::active.erase(id);projectileBase.erase(id);projectileState.erase(id);rangeBase.erase(id);rangeState.erase(id);fireRateBase.erase(id);fireRateState.erase(id);
     experienceState.erase(id);
     activeTooltips.erase(id);passiveTints.erase(id);VisualScale::base.erase(id);VisualScale::state.erase(id);
     std::erase_if(observedStateActive,[&](const auto& entry){return entry.first.first==id;});
+    UnitArmor::overrides.erase(id);
     weaponRules.erase(id); volleyWeapons.erase(id); mountCopies.erase({id,0});mountCopies.erase({id,1});
     previousState.erase(id); reportedDeaths.erase(id); removedPassives.erase(id); counts.erase(id); triggerTotals.erase(id); applied.erase(id);
     BuildingResearch::forget(id);
@@ -2168,7 +2188,7 @@ DEFINE_HOOK(0x4C7225,SF_ApplyObjectOrder,5) {
     auto event=R->ESI<EventClass*>();
     if(Stasis::frozen(source) || UnitMount::mounted(source)) return 0x4C8109;
     UnitOrders::cancel(source);
-    if(anyMoveOrders || anyAttackOrders || !UnitMount::links.empty()) handleObjectOrder(source,*event);
+    if(anyMoveOrders || anyAttackOrders || !UnitMount::links.empty() || !ReportAudio::voices.empty()) handleObjectOrder(source,*event);
     BetterGarrison::applyOrder(source,event);
     return 0;
 }
@@ -2176,6 +2196,7 @@ DEFINE_HOOK(0x4C7225,SF_ApplyObjectOrder,5) {
 DEFINE_HOOK(0x4C757D,SF_ApplyStopOrder,6) {
     auto source=R->ESI<TechnoClass*>();
     if(Stasis::frozen(source)) return 0x4C8109;
+    ReportAudio::stop(source);
     if(!FixedWing::flights.empty()) FixedWing::flights.erase(source->UniqueID);
     if(!UnitMount::links.empty()) {
         if(UnitMount::mounted(source)) return 0x4C8109;
@@ -2248,6 +2269,7 @@ DEFINE_HOOK(0x55B4E1, SF_Frame, 5) {
     SonicRipple::expire(Unsorted::CurrentFrame);
     ArtSp::Tracers::expire(Unsorted::CurrentFrame);
     ArtSp::ContinuousBeam::tick();
+    ReportAudio::tick();
     ActSp::RockerPitch::expire();
     RewardText::expire(Unsorted::CurrentFrame);
     ForceMove::tick();

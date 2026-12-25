@@ -224,6 +224,19 @@ DEFINE_HOOK(0x55B4EB,SF_TestBuildingReward,5) {
             check(ResearchAudio::sampleCache().contains("builtin:select"),"free selection plays the confirmation cue");
             Sleep(720);SF_ResearchDraw(nullptr);
             check(!Research::expanded,"free selection animation completes");
+            const int player=house->ArrayIndex;
+            const auto country=house->Type->ID;
+            Research::award(player,250);
+            auto paid=Research::offers(player,country);
+            check(!paid.empty() && Research::purchase(player,paid.front(),country) &&
+                Research::atResearchLimit(player),"first paid purchase reaches configured limit");
+            Research::award(player,20);
+            check(Research::balance(player)==150 && Research::offers(player,country).empty(),"income blocked with unspent balance");
+            click(tabCenter());
+            auto reward=Research::rewardPanel;
+            auto free=Research::freeOptions(reward,player);
+            check(Research::expanded && reward && !free.empty() && Research::claimFree(reward,player,free.front()) &&
+                Research::completedRounds.at(player)==1 && Research::balance(player)==150,"building choice works at cap");
             TerminateProcess(GetCurrentProcess(),0);return 0;
         }
         DWORD producer=0;int elapsed=0;

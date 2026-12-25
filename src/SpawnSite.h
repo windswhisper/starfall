@@ -6,7 +6,7 @@
 class TerrainTypeClass;
 
 namespace SpawnSite {
-bool terrain(TerrainTypeClass* type,const CoordStruct& destination,int radius);
+bool terrain(TerrainTypeClass* type,const CoordStruct& destination,int radius,CellStruct* placed=nullptr);
 template<class Place>
 bool find(const CoordStruct& location,int radius,Place place) {
     auto& map=MapClass::Instance;

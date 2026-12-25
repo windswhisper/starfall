@@ -185,8 +185,9 @@ Trigger=OnBuildingUpgrade
 ; Host building; Self is also the host. Bind this passive to the upgrade type, not merely the host type.
 
 Trigger=OnBuilt
-; A factory-produced standalone building is successfully placed, before its buildup finishes. Human and AI factory paths are supported.
-; Newly placed building as Self; no counterpart.
+; Human production queue: infantry, vehicles, ships and aircraft trigger once on successful delivery.
+; Self is the new unit. Target is its producer (filter with Filter.TargetTypes).
+; Standalone buildings: human or AI placement, before buildup finishes. Self is the new building, no counterpart.
 
 Trigger=OnSignal
 ; A queued signal matching Signal is delivered.
@@ -215,7 +216,7 @@ Newly created veteran/elite units and rank restored from a save do not count as 
 `OnBuildingUpgrade` obtains its skill list from the installed upgrade type's bindings, then executes against the host. Its event stack snapshot is 1. Failed installations do not emit this event. It does not grant the upgrade's entire passive list permanently to the host.
 
 
-`OnBuilt` fires once on successful factory placement, not when the production timer completes. It does not fire for failed placement, preplaced buildings, captures, `SpawnBuilding`, transformations, upgrade attachments, walls/pavement, or loading a save. Bind it to the produced building type, or grant it through research. Research acquired after placement does not award previous construction. Actions run through the normal synchronized event queue; nearby gifts use `SpawnBuilding`'s normal deterministic placement and can fail when no valid space exists.
+`OnBuilt` waits for successful delivery or placement even if the production timer has finished. It excludes preplaced objects, reinforcements, clones, sale survivors, `SpawnUnit`, captures, `SpawnBuilding`, transformations, upgrade attachments, walls/pavement, or loading a save. Bind it to the product type, or grant it through research. Research acquired after placement does not award previous construction. Actions run through the normal synchronized event queue; nearby gifts use `SpawnBuilding`'s normal deterministic placement and can fail when no valid space exists.
 
 ### Target names
 
@@ -564,6 +565,12 @@ Modifier.Cloakable=(boolean)
 ; Grant native cloaking capability while the state is active; retain native cloak/decloak rules.
 ; Accepted value: yes / no, default no
 
+Modifier.ArmorType=(armor ID)
+; Use this armor for the holder's warhead Verses checks. Modifier.ArmorMultiplier still applies.
+; Accepts none, flak, plate, light, medium, heavy, wood, steel, concrete, special_1, special_2
+; or an armor registered in Ares [ArmorTypes]. The value none means unarmored.
+; The last active override in passive evaluation order wins. When all expire, the current type's armor applies.
+
 Modifier.Immune=(boolean)
 ; Native-style immunity to ordinary health damage.
 ; Accepted value: yes / no
@@ -766,7 +773,7 @@ Aura coverage uses horizontal center distance, includes the boundary, and refres
 
 Stacking auras from the same emitter contribute one layer in total to a given passive. The first layer supplies ordinary ownership, `Stack.Max` caps the effective total, and `This.Stack` reads it. Losing one emitter withdraws its contribution. Remaining sources keep the passive and its trigger progress.
 
-Passenger support is evaluated for passengers even while they are transported. It cannot use spatial nearby conditions or target/distance-dependent conditions. Normal on-map continuous effects are suspended off-map, but supported passenger combat evaluation can retain firepower, weapon range, fire rate, and multishot for relevant firing paths; spatial/distance restrictions still apply. Do not assume every off-map modifier remains active. The direct transport relationship matters, not arbitrary nesting.
+Passenger support is evaluated for passengers even while they are transported. It cannot use spatial nearby conditions or target/distance-dependent conditions. Normal on-map continuous effects are suspended off-map, but supported passenger combat evaluation can retain firepower, weapon range, fire rate, multishot and primary or secondary slot overrides. Advanced garrisons and open-topped vehicles use each passenger’s own weapon replacements and slot restrictions. Disabling a slot takes precedence over replacing its weapon. Nearby and distance conditions still require the unit to be on the map. Do not assume every off-map modifier remains active. The direct transport relationship matters, not arbitrary nesting.
 
 A linked child runs its own trigger. Removing or stealing an independently owned copy leaves the linked copy active. The final source disappearing ends ownership. Overlapping links preserve counters, cooldowns and acquisition history. Missing IDs and cycles disable the affected parents.
 
@@ -937,6 +944,7 @@ Action=Transform
 ; A Drive vehicle that converts to a Jumpjet with BalloonHover=yes takes off immediately.
 ; Drive and Hover, or Hover and Ship, can also switch in either direction while stopped off bridges on terrain passable by the destination. These surface pairs exclude underwater types.
 ; Convert a living object within its class. Buildings require exactly matching occupied foundation cells; see conversion restrictions.
+; If either type uses Gattling weapons, a successful conversion clears heat and resets the weapon to its first stage.
 
 Action=ChangeOwner
 ; Optional Action.Owner=Self.
@@ -1040,7 +1048,7 @@ Action=PlayAnim
 
 Action=PlaySound
 ; Action.Sound.
-; Native sound ID or wav: followed by a PCM WAV path.
+; Native sound ID or wav: followed by a WAV path (PCM or IMA ADPCM).
 ; Action.Sound.Audience=All (Self, Allies or All). Spatial restrictions still apply.
 
 Action=PlayEVA

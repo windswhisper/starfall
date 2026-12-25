@@ -1,6 +1,13 @@
 // Audio banks live across scenarios. Key by native entry, not by scenario ID.
 // VocClass::Array actually holds handles whose first word points to the sound.
 namespace AudioRules {
+// RateUp also runs while aiming. Only a committed shot opens the current
+// firing sequence. Keep it open across native reloads and stage changes.
+bool gattlingReportOnFire=false;
+std::unordered_set<TechnoClass*> firingGattlings;
+void endGattling(TechnoClass* unit) {
+    if(!firingGattlings.empty()) firingGattlings.erase(unit);
+}
 using Bank=std::map<const void*,AudioAudience>;
 Bank sounds,voices;
 void load(Bank& bank,const void* entry,const char* name,CCINIClass* ini) {
@@ -27,6 +34,7 @@ bool allowed(const Bank& bank,int index,HouseClass* owner,AudioAudience override
     auto audience=overrideValue==AudioAudience::Inherit?lookup(bank,index):overrideValue;
     return hearsAudio(audience,owner,HouseClass::CurrentPlayer);
 }
+bool reportAllowed(int index,HouseClass* owner) { return allowed(sounds,index,owner); }
 void playAt(int index,const CoordStruct& at,HouseClass* owner,AudioAudience audience=AudioAudience::Inherit) {
     if(allowed(sounds,index,owner,audience)) VocClass::PlayAt(index,at);
 }

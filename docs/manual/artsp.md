@@ -139,6 +139,30 @@ The weapon must have `IsLaser=yes`, `IsElectricBolt=yes`, or `IsRadBeam=yes`. Wh
 
 The first actual shot at the firer's locked unit or building establishes the beam. The muzzle and aim point follow their units between shots. Losing detection of the target, leaving range, switching targets, deactivation or stopping ends the connection. A new target requires a new shot. Each successful `MultiShot` branch also holds a beam on its own target during reload. Losing one secondary target breaks only that beam. Its replacement connects on the next actual volley. Ground fire keeps its normal shot visuals. The weapon continues to spend ammunition and deal damage on its usual firing schedule. After loading a save, the next shot establishes the visual lock again.
 
+## Resumable weapon reports
+
+```ini
+[CoilBolt]
+Report=TeslaCoilAttack
+Report.Resume=yes
+Report.ResumeTimeout=30
+
+[AGGattling]
+Report=GattlingGunAttackLoop1
+Report.Resume=yes
+Report.StopSound=GattlingGunDecreaseLoop1
+```
+
+`Report.Resume` defaults to `no`. When enabled, the game manages the sound event for each firer and weapon. Repeated shots keep that event playing until the engine selects a different report ID. While firing, the report ignores the `Loop` count and loops even without `Control=loop`. The native sound manager handles sample selection, volume, pitch, delays, priority and concurrency limits from `soundmd.ini`.
+
+For Gattling units and buildings, enable `Report.Resume` on each desired weapon ID, including separate ground, air and elite weapons. A resumable report starts on the first shot and pauses on spin-down regardless of `Gattling.ReportOnFire`.
+
+Playback pauses after the actual rearm delay plus three frames. A stop or move order or loss of the attack target pauses it earlier. `Report.ResumeTimeout` counts game frames from that pause. In this example, firing again before 30 frames resumes playback. At 30 frames or later the event expires. The default of `0` disables expiration.
+
+Optional `Report.StopSound` takes a sound ID from `soundmd.ini` and defaults to empty. With `Report.Resume=yes`, stopping fire, Gattling spin-down or a successful transformation plays the tail once at the firer's position. Firing again cuts the tail short. The tail is independent of `Report.ResumeTimeout`. Reloads, Gattling stage increases, death, unstarted reports and reclaimed channels do not trigger a tail.
+
+When a sound reaches its `Limit`, the game reclaims a paused report for that sound first. When all effects channels are busy, it reclaims the lowest-priority paused report first. Ties go to the report paused longest. The next shot starts a reclaimed report from the beginning. Playback position is local and is not stored in saved games.
+
 ## Motion trails
 
 Define styles and permanent slots in artmd.ini. A [WhileState passive](passives.md) can add temporary slots with Modifier.MotionTrail0.Type, Modifier.MotionTrail0.FLH and Modifier.MotionTrail0.IsOnTurret. Trails follow actual movement and fade after the source stops or disappears. They are purely visual and can coexist with weapon tracers and Phobos laser trails.

@@ -96,4 +96,4 @@ Available=(内置音效名或 WAV 路径)
 ; 普通提示默认静音；免费科研省略此字段时使用内置提示音。
 ```
 
-内置音效可填 `builtin:cards`、`builtin:select` 或 `builtin:available`。外部 WAV 支持未压缩 PCM、8 或 16 位、单声道或立体声，采样率为 8000–48000 Hz，文件最大 16 MiB。`Starfall.ini` 中明确留空 `Available` 可关闭免费科研提示音。
+内置音效可填 `builtin:cards`、`builtin:select` 或 `builtin:available`。外部 WAV 支持 8 或 16 位 PCM、4 位 IMA ADPCM、单声道或立体声，采样率为 8000–48000 Hz，文件最大 16 MiB。`Starfall.ini` 中明确留空 `Available` 可关闭免费科研提示音。

@@ -134,6 +134,25 @@ int occupants(lua_State* L) {
     return 1;
 }
 #include "LuaUnitOrders.inc"
+#include "LuaUnitQueries.inc"
+int stateAccess(lua_State* L);
+void pushShared(lua_State* L,const string& scope,DWORD unit=0) {
+    lua_newtable(L);
+    lua_newtable(L);
+    lua_pushlstring(L,scope.data(),scope.size());
+    lua_pushinteger(L,unit);
+    lua_pushcclosure(L,stateAccess,2);
+    lua_pushvalue(L,-1);lua_setfield(L,-3,"__index");
+    lua_setfield(L,-2,"__newindex");
+    lua_setmetatable(L,-2);
+}
+int unitIndex(lua_State* L) {
+    if(lua_type(L,2)==LUA_TSTRING && std::string_view(lua_tostring(L,2))=="data") {
+        auto id=handle(L,1);
+        if(live(L,id)) pushShared(L,"\001unit",id);else lua_pushnil(L);
+    } else lua_rawget(L,lua_upvalueindex(1));
+    return 1;
+}
 void units(lua_State* L) {
     if(!luaL_newmetatable(L,"Starfall.Unit")) {lua_pop(L,1);return;}
     lua_pushcfunction(L,sameUnit);lua_setfield(L,-2,"__eq");
@@ -141,12 +160,17 @@ void units(lua_State* L) {
     for(auto name:{"id","alive","position","worldPosition","inAir","health","maxHealth","cost","ammo","passengers","rank","type","kind","owner","trainable","stunFrames","hasPassive","stack"}) {
         lua_pushstring(L,name);lua_pushcclosure(L,unitProperty,1);lua_setfield(L,-2,name);
     }
-    static constexpr luaL_Reg orders[]={{"occupants",occupants},{"moveTo",moveOrder},{"attack",attackOrder},{"deploy",deployOrder},
+    for(auto name:{"target","targetPoint","destination","mission","facing","turretFacing","speed","experience",
+            "armor","weapon","range","cargo","cooldown","passives","parent","children","transport"}) {
+        lua_pushstring(L,name);lua_pushcclosure(L,unitQuery,1);lua_setfield(L,-2,name);
+    }
+    static constexpr luaL_Reg orders[]={{"is",unitState},{"occupants",occupants},{"moveTo",moveOrder},{"attack",attackOrder},{"deploy",deployOrder},
         {"setVoxelRotation",setVoxelRotation},{"voxelRotation",voxelRotation},
         {"playInfantrySequence",playInfantrySequence},{"setStun",setStun},
         {"startOrder",startUnitOrder},{"cancelOrder",cancelUnitOrder},{"currentOrder",currentUnitOrder},
         {"setDroneGuardCell",setDroneGuardCell},{nullptr,nullptr}};
     luaL_setfuncs(L,orders,0);
+    lua_pushcclosure(L,unitIndex,1);
     lua_setfield(L,-2,"__index");
     lua_pop(L,1);
 }
@@ -162,39 +186,131 @@ vector<string> list(lua_State* L,int index) {
     }
     return result;
 }
+int contextHouse(lua_State* L) {
+    auto& e=frame(L).event;
+    auto unit=live(L,e.holder);
+    return e.trigger=="onmaptrigger"?e.owner:unit && unit->Owner?unit->Owner->ArrayIndex:e.owner;
+}
 // Return a fresh snapshot on each call; the numeric house index remains
 // compatible with Unit:owner() and the superweapon context's ctx.owner.
 int houseInfo(lua_State* L) {
-    auto& f=frame(L);
-    lua_Integer index;
-    if(lua_isnoneornil(L,2)) {
-        auto unit=live(L,f.event.holder);
-        index=f.event.trigger=="onmaptrigger"?f.event.owner:unit && unit->Owner?unit->Owner->ArrayIndex:f.event.owner;
-    } else index=luaL_checkinteger(L,2);
+    const auto index=lua_isnoneornil(L,2)?contextHouse(L):luaL_checkinteger(L,2);
     if(index<0 || index>=HouseClass::Array.Count || !HouseClass::Array.Items[index]) {
         lua_pushnil(L);return 1;
     }
     auto house=HouseClass::Array.Items[index];
-    lua_createtable(L,0,6);
+    lua_createtable(L,0,8);
     auto set=[&](const char* key,lua_Integer value){lua_pushinteger(L,value);lua_setfield(L,-2,key);};
     set("index",index);
     set("powerOutput",house->PowerOutput);
     set("powerDrain",house->PowerDrain);
     set("powerBalance",static_cast<lua_Integer>(house->PowerOutput)-house->PowerDrain);
     set("credits",house->Available_Money());
-    set("researchPoints",Research::balance(static_cast<int>(index)));
+    set("researchPoints",Research::balance(house->ArrayIndex));
+    auto rounds=Research::completedRounds.find(house->ArrayIndex);
+    set("researchPurchases",rounds==Research::completedRounds.end()?0:rounds->second);
+    set("maxResearchCount",Research::maxResearchCount);
     return 1;
 }
+int freeResearchScope(lua_State* L,bool query) {
+    using Tier=Research::Rarity;
+    auto& f=frame(L);
+    if(!query && f.damage) return luaL_error(L,"grantFreeResearch is unavailable during damage interception");
+    charge(L,1);
+    lua_Integer index=contextHouse(L);
+    std::optional<Tier> first,last;
+    vector<string> projects;
+    if(!lua_isnoneornil(L,2)) {
+        luaL_checktype(L,2,LUA_TTABLE);
+        lua_pushnil(L);
+        while(lua_next(L,2)) {
+            if(lua_type(L,-2)!=LUA_TSTRING) return luaL_error(L,"expected named research scope fields");
+            std::string_view key=lua_tostring(L,-2);
+            if(key!="house" && key!="projects" && key!="rarity" && key!="minRarity" && key!="maxRarity")
+                return luaL_error(L,"unknown research scope field: %s",lua_tostring(L,-2));
+            lua_pop(L,1);
+        }
+        lua_getfield(L,2,"house");
+        if(!lua_isnil(L,-1)) index=luaL_checkinteger(L,-1);
+        lua_pop(L,1);
+        auto tier=[&](const char* field)->std::optional<Tier> {
+            lua_getfield(L,2,field);
+            if(lua_isnil(L,-1)) {lua_pop(L,1);return {};}
+            auto name=lower(trim(luaL_checkstring(L,-1)));
+            lua_pop(L,1);
+            if(name=="common") return Tier::Common;
+            if(name=="rare") return Tier::Rare;
+            if(name=="epic") return Tier::Epic;
+            if(name=="insane") return Tier::Insane;
+            luaL_error(L,"invalid %s: %s",field,name.c_str());
+            return {};
+        };
+        first=tier("minRarity");
+        last=tier("maxRarity");
+        if(auto exact=tier("rarity")) {
+            if(first || last) return luaL_error(L,"use rarity or a rarity range");
+            first=exact;
+        } else if(first || last) {
+            if(!first) first=Tier::Common;
+            if(!last) last=Tier::Insane;
+            if(*first>*last) return luaL_error(L,"minRarity exceeds maxRarity");
+            if(first==last) last.reset();
+        }
+        lua_getfield(L,2,"projects");
+        if(!lua_isnil(L,-1)) {
+            luaL_checktype(L,-1,LUA_TTABLE);
+            const size_t n=lua_rawlen(L,-1);
+            if(n>SHRT_MAX+1u) return luaL_error(L,"too many research projects");
+            charge(L,static_cast<unsigned>(n));
+            lua_pushnil(L);
+            while(lua_next(L,-2)) {
+                if(!lua_isinteger(L,-2) || lua_tointeger(L,-2)<1 || lua_tointeger(L,-2)>static_cast<lua_Integer>(n))
+                    return luaL_error(L,"projects must be a dense array");
+                lua_pop(L,1);
+            }
+            std::set<string> seen;
+            for(size_t i=1;i<=n;++i) {
+                lua_rawgeti(L,-1,i);
+                if(lua_type(L,-1)!=LUA_TSTRING) return luaL_error(L,"expected a research ID");
+                auto id=lower(trim(lua_tostring(L,-1)));
+                lua_pop(L,1);
+                if(id.empty() || id.size()>127) return luaL_error(L,"invalid research ID");
+                if(seen.insert(id).second) projects.push_back(std::move(id));
+            }
+            if(projects.empty()) {if(query) lua_newtable(L);else lua_pushboolean(L,false);return 1;}
+        }
+        lua_pop(L,1);
+    }
+    auto house=index>=0 && index<HouseClass::Array.Count?HouseClass::Array.Items[index]:nullptr;
+    const bool eligible=Research::Detail::Runtime::eligibleHouse(house) && house->Type;
+    if(query) {
+        lua_newtable(L);
+        if(!eligible) return 1;
+        charge(L,1+static_cast<unsigned>(Research::options.size()/8));
+        int n=0;
+        for(int i:Research::freeCandidates(house->ArrayIndex,house->Type->ID,projects,first,last)) {
+            lua_pushstring(L,Research::options[i].id.c_str());
+            lua_rawseti(L,-2,++n);
+        }
+        return 1;
+    }
+    const bool ok=eligible &&
+        Research::grantFree(house->ArrayIndex,house->Type->ID,projects,first,last);
+    f.changed|=ok;
+    lua_pushboolean(L,ok);
+    return 1;
+}
+#include "LuaResearch.inc"
 struct NearbyFilter {
     vector<string> houses{"all"},types{"*"};
     bool includeSelf=false,visibleOnly=false;
-    void read(lua_State* L) {
-        if(!lua_isnoneornil(L,4)) {
-            luaL_checktype(L,4,LUA_TTABLE);
-            lua_getfield(L,4,"houses");if(!lua_isnil(L,-1)) houses=list(L,-1);lua_pop(L,1);
-            lua_getfield(L,4,"types");if(!lua_isnil(L,-1)) types=list(L,-1);lua_pop(L,1);
-            lua_getfield(L,4,"includeSelf");includeSelf=lua_toboolean(L,-1)!=0;lua_pop(L,1);
-            lua_getfield(L,4,"visibleOnly");visibleOnly=lua_toboolean(L,-1)!=0;lua_pop(L,1);
+    void read(lua_State* L,int index=4) {
+        if(!lua_isnoneornil(L,index)) {
+            luaL_checktype(L,index,LUA_TTABLE);
+            lua_getfield(L,index,"houses");if(!lua_isnil(L,-1)) houses=list(L,-1);lua_pop(L,1);
+            lua_getfield(L,index,"types");if(!lua_isnil(L,-1)) types=list(L,-1);lua_pop(L,1);
+            lua_getfield(L,index,"includeSelf");includeSelf=lua_toboolean(L,-1)!=0;lua_pop(L,1);
+            lua_getfield(L,index,"visibleOnly");visibleOnly=lua_toboolean(L,-1)!=0;lua_pop(L,1);
             for(const auto& h:houses) if(!includes({"all","self","allies","enemies","neutral"},h))
                 luaL_error(L,"unknown house filter: %s",h.c_str());
         }
@@ -435,6 +551,8 @@ int direct(lua_State* L) {
     return result(L,action(L,fields,frame(L).skill.id,positions));
 }
 #include "LuaTypeRecipes.inc"
+#include "LuaWorld.inc"
+#include "LuaSpatial.inc"
 int sequence(lua_State* L) {
     luaL_checktype(L,2,LUA_TTABLE);
     bool changed=false;
@@ -560,14 +678,17 @@ int stateAccess(lua_State* L) {
     luaL_checktype(L,2,LUA_TSTRING);
     size_t size=0;const char* key=lua_tolstring(L,2,&size);
     if(!size || size>127) return luaL_error(L,"state key must contain 1..127 bytes");
-    auto cast=f.event.sequenceCast;auto& state=(cast?ActionSequence::timers:scriptTimers).state;
-    LuaTimers::StateKey index{cast?cast:f.event.holder,cast?"cast":f.skill.id,string(key,size)};
+    const auto scope=lua_tostring(L,lua_upvalueindex(1));
+    const auto cast=scope?0:f.event.sequenceCast;
+    auto& state=(cast?ActionSequence::timers:scriptTimers).state;
+    const DWORD owner=scope?static_cast<DWORD>(lua_tointeger(L,lua_upvalueindex(2))):cast?cast:f.event.holder;
+    LuaTimers::StateKey index{owner,scope?scope:cast?"cast":f.skill.id,string(key,size)};
     auto it=state.find(index);
     if(lua_gettop(L)==2) {
         if(it==state.end()) lua_pushnil(L);else LuaTaskData::push(L,it->second);
         return 1;
     }
-    if(!cast && !live(L,f.event.holder)) return luaL_error(L,"cannot set state for a removed holder");
+    if(!cast && (!scope || owner) && !live(L,owner)) return luaL_error(L,"cannot set state for a removed holder");
     if(lua_isnil(L,3)) {
         if(it!=state.end()) {state.erase(it);f.changed=true;}
     } else {
@@ -614,7 +735,7 @@ int randomPoint(lua_State* L) {
 int invoke(lua_State* L) {
     auto& f=frame(L);auto& e=f.event;
     units(L);
-    lua_newtable(L);
+    lua_createtable(L,0,20);
     lua_createtable(L,0,static_cast<int>(f.skill.scriptParams.size()));
     for(const auto& [key,value]:f.skill.scriptParams) {
         if(!lua_stringtonumber(L,value.c_str())) lua_pushlstring(L,value.data(),value.size());
@@ -683,11 +804,27 @@ int invoke(lua_State* L) {
     lua_pushcfunction(L,stateAccess);lua_setfield(L,-2,"__index");
     lua_pushcfunction(L,stateAccess);lua_setfield(L,-2,"__newindex");
     lua_setmetatable(L,-2);lua_setfield(L,-2,"state");
+    pushShared(L,"\001global");lua_setfield(L,-2,"global");
+    const auto player=contextHouse(L);
+    if(player>=0 && player<HouseClass::Array.Count) {
+        pushShared(L,"\001player."+std::to_string(player));lua_setfield(L,-2,"player");
+    }
     lua_pushinteger(L,Unsorted::CurrentFrame);lua_setfield(L,-2,"frame");
     if(f.taskId) {lua_pushinteger(L,f.taskId);lua_setfield(L,-2,"taskId");}
-    static const luaL_Reg methods[]={{"schedule",schedule},{"cancel",cancel},{"randomInt",randomInt},{"randomPoint",randomPoint},{"nearbyUnits",nearby},{"house",houseInfo},{"action",direct},{"actions",sequence},{"runAction",fromIni},{"spawnDeathCopy",spawnDeathCopy},{"canTransform",canTransform},{"spawnAnim",spawnAnim},{"moveAnim",moveAnim},{"removeAnim",removeAnim},{"drawTracer",drawTracer},{nullptr,nullptr}};
-    luaL_setfuncs(L,methods,0);
-    luaL_setfuncs(L,typeMethods,0);
+    static const luaL_Reg methods[]={{"schedule",schedule},{"cancel",cancel},{"randomInt",randomInt},{"randomPoint",randomPoint},{"nearbyUnits",nearby},{"house",houseInfo},
+        {"unitById",unitById},{"grantFreeResearch",grantFreeResearch},{"action",direct},{"actions",sequence},{"runAction",fromIni},{"spawnDeathCopy",spawnDeathCopy},{"canTransform",canTransform},{"spawnAnim",spawnAnim},{"moveAnim",moveAnim},{"removeAnim",removeAnim},{"drawTracer",drawTracer},{nullptr,nullptr}};
+    // Only stateless functions live in the pooled VM. Every cast still gets a
+    // fresh context, and assigning ctx.foo never mutates the shared API.
+    if(luaL_newmetatable(L,"Starfall.Context")) {
+        lua_createtable(L,0,80);
+        luaL_setfuncs(L,methods,0);
+        luaL_setfuncs(L,typeMethods,0);
+        luaL_setfuncs(L,researchMethods,0);
+        worldMethods(L);
+        spatialMethods(L);
+        lua_setfield(L,-2,"__index");
+    }
+    lua_setmetatable(L,-2);
     if(f.taskData) LuaTaskData::push(L,*f.taskData);
     lua_call(L,f.taskData?2:1,0);return 0;
 }

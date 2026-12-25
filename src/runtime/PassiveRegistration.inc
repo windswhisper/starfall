@@ -513,6 +513,8 @@ void loadPassiveDefinitions() {
                 spec.eject=command->eject;spec.eject->range=spec.range;
             }
             if(ActiveSkills::specs.size()>=65536) {invalidField(id,"active skill limit reached");continue;}
+            if(s.actions.size()==1 && s.actions.front().action=="fireweapon" && s.actions.front().target=="self")
+                spec.selfWeapon=WeaponTypeClass::Find(s.actions.front().weapon.c_str());
             spec.hasConditions=s.requiredMask || s.deployPosture!=DeployPosture::None || !s.conditionFormula.expression.empty() || s.nearby.range || s.stateDelayFrames;
             anyStateSkills|=s.nearby.range!=0 || s.stateDelayFrames!=0;
             if(auto order=registration.find(normalized);order!=registration.end()) spec.registration=order->second;
@@ -627,6 +629,7 @@ void loadPassiveDefinitions() {
     ArtSp::Tracers::readRules();
     ArtSp::TipsLabel::readRules();Logistics::readRules();
     ArtSp::ContinuousBeam::readRules();
+    ReportAudio::readRules(AudioRules::reportAllowed);
     ActSp::RockerPitch::readRules();
     readGrantRules();
     readGrantPresets();

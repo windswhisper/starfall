@@ -129,13 +129,22 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchGrant,5) {
     }
     if(frame==20 || frame==35) {
         const auto tickets=Research::pendingFreeRewards(v);
-        check(tickets.size()==2 && Research::pendingFreeRewards(h).empty(),"only the target owner sees both pending choices");
+        const auto ownerTickets=Research::pendingFreeRewards(h);
+        check(tickets.size()==2 && ownerTickets.size()==4,"each owner sees only its own choices");
+        check(Research::freeOptions(ownerTickets[0],h)==vector<int>({2,0,1}) &&
+            Research::freeOptions(ownerTickets[1],h)==vector<int>{7} &&
+            Research::freeOptions(ownerTickets[2],h)==vector<int>{7} &&
+            Research::freeOptions(ownerTickets[3],h).size()==3,"Lua project order and rarity bounds preserved");
         std::string signature;
-        for(auto id:tickets) {
-            signature+=std::to_string(id);
-            for(int i:Research::freeOptions(id,v)) signature+=","+Research::options[i].id;
-            signature+=";";
-        }
+        auto record=[&](int player,const auto& choices) {
+            for(auto id:choices) {
+                signature+=std::to_string(id);
+                for(int i:Research::freeOptions(id,player)) signature+=","+Research::options[i].id;
+                signature+=";";
+            }
+        };
+        record(h,ownerTickets);
+        record(v,tickets);
         if(frame==20) std::ofstream("research-grant.cards")<<signature;
         else {
             std::string expected;std::ifstream("research-grant.cards")>>expected;
@@ -146,6 +155,9 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchGrant,5) {
         check(ScenarioClass::SaveGame("Saved Games\\ResearchGrant.sav",L"Research grant"),"saved");
     }
     if(frame==35) {
+        check(scriptTimers.state.at({0,"\001global","Wave"}).integer==10 &&
+            scriptTimers.state.at({0,"\001player."+std::to_string(h),"Wave"}).integer==20 &&
+            scriptTimers.state.at({unit->UniqueID,"\001unit","Wave"}).integer==30,"Lua scoped data survives save and load");
         constexpr char playerIds[]="combinedupgrade\0",opponentIds[]="epicboost\0insanea\0";
         check(checkExternalList(h,playerIds,sizeof(playerIds)) && checkExternalList(v,opponentIds,sizeof(opponentIds)),
             "external DLL reads exact research IDs for each house");

@@ -529,6 +529,7 @@ Action.TransformAnim=(动画 ID)
 载具支持 Drive 与 Hover、Hover 与 Ship 双向转换。须停稳在目标型号可通行的格子上；桥面及水下型号不适用。
 建筑的新旧占地和地基前沿须一致。兼容建筑优先原地变形，保留驻军、吸收的乘客或已停稳的入堡载具。容量不足或内部单位不兼容时变形失败。仅空建筑可回退到原有重建方式。
 变形后保留流火单位身份、Lua 句柄、定时任务、临时被动及剩余时间。
+变形前后任一形态为盖特武器单位时，变形成功后清空蓄热，盖特武器从第一阶段开始。
 若启动了Phobos扩展，会先尝试使用Phobos的单位变形功能。
 
 ### 改变所属方
@@ -786,6 +787,7 @@ Action.Target=(Self)
 Action=FireWeapon
 ; 向目标单位或位置发射指定武器，并播放武器的 Report 开火音效（如有配置）。
 ; 默认从持有者的主武器炮口发射；武器或脚本可指定发射位置。
+; 对自身使用 Decoy=yes 的武器时，按 Burst 投放热诱弹。
 
 Action.Weapon=(武器 ID)
 ; 指定已注册的武器。
@@ -853,7 +855,7 @@ Action.Anim=(动画 ID)
 ```ini
 [被动 ID 或结果节 ID]
 Action=PlaySound
-; 播放原版音效或 PCM WAV 文件。
+; 播放原版音效或 WAV 文件（PCM、IMA ADPCM）。
 
 Action.Sound=(音效 ID 或 WAV 路径)
 ; 使用原版音效 ID，或 wav: 后接 WAV 文件路径。

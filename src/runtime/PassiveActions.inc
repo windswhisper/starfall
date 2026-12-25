@@ -39,6 +39,8 @@ void playWeaponReport(WeaponTypeClass* weapon,TechnoClass* firer,const CoordStru
 bool weaponEffect(const PassiveAction& s,TechnoClass* firer,AbstractClass* target,const CoordStruct& destination,const CoordStruct& fallbackOrigin,HouseClass* owner,std::optional<CoordStruct> explicitOrigin=std::nullopt,std::optional<int> damageOverride=std::nullopt) {
     auto weapon=s.action=="fireweapon"?WeaponTypeClass::Find(s.weapon.c_str()):nullptr;
     if(s.action=="fireweapon" && !weapon) return false;
+    if(firer && target==firer && !explicitOrigin && ActSp::Decoys::isLauncher(weapon))
+        return ActSp::Decoys::release(firer,weapon);
     if(explicitOrigin && !FireOrigin::supports(weapon)) return false;
     auto warhead=weapon?weapon->Warhead:s.warhead;
     auto projectile=weapon?weapon->Projectile:BulletTypeClass::Find("Invisible");
@@ -239,7 +241,7 @@ void multiShot(unsigned shot,TechnoClass* unit,BulletClass* original,AbstractCla
         }
         const bool airborne=other->IsInAir();
         if(!(airborne?original->Type->AA:original->Type->AG) || !other->GetTechnoType()->LegalTarget ||
-           !unit->IsCloseEnough(other,slot) || !MapClass::GetTotalDamage(10000,original->WH,other->GetTechnoType()->Armor,0)) return false;
+           !unit->IsCloseEnough(other,slot) || !MapClass::GetTotalDamage(10000,original->WH,UnitArmor::effective(other),0)) return false;
         auto error=unit->GetFireError(other,slot,false);
         if(error!=FireError::OK && error!=FireError::FACING && error!=FireError::ROTATING) return false;
         auto prev=previousSlot.find(other->UniqueID);
@@ -508,6 +510,17 @@ bool canTransformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn co
     }
     return true;
 }
+// Native rate-down walks one stage at a time and indexes the current type's
+// weapon table. The previous stage may not exist on the new type.
+void resetGattlingOnTransform(TechnoClass* unit) {
+    unit->GattlingValue=0;
+    unit->SetCurrentWeaponStage(0);
+    unit->GattlingSoundController.Stop();
+    unit->UnusedGattlingSoundController.Stop();
+    unit->IsGattlingSoundPlaying=false;
+    unit->IsUnusedGattlingSoundPlaying=false;
+    AudioRules::endGattling(unit);
+}
 bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn converter,bool landFirst=false) {
     if(!canTransformUnit(target,to,converter,landFirst)) return false;
     if(target->WhatAmI()==AbstractType::Building) {
@@ -530,7 +543,11 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
                 ProjectileShield::forget(previous);
                 weaponRules.erase(id);volleyWeapons.erase(id);mountCopies.erase({id,0});mountCopies.erase({id,1});
                 buildingLookups.clear();
-                if(previous==current) return;
+                ReportAudio::transformed(previous,current);
+                if(previous==current) {
+                    if(current->Type->IsGattling) resetGattlingOnTransform(current);
+                    return;
+                }
                 for(auto& [child,link]:UnitMount::links) {
                     if(link.parent==previous) link.parent=current;
                     if(link.ordered==previous) link.ordered=current;
@@ -577,7 +594,11 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
         const auto result=converter(static_cast<FootClass*>(target),to);
         if(result==S_OK && leavingHover) target->SetHeight(0);
         if(result==S_OK && landingCell && landingCell->Jumpjet==target) landingCell->Jumpjet=nullptr;
-        if(result==S_OK) finishMovement();
+        if(result==S_OK) {
+            ReportAudio::transformed(target,target);
+            if(from->IsGattling || to->IsGattling) resetGattlingOnTransform(target);
+            finishMovement();
+        }
         if(result!=E_NOTIMPL && result!=E_NOINTERFACE) return SUCCEEDED(result);
         if(!canTransformUnit(target,to,nullptr,landFirst)) return false;
     }
@@ -622,6 +643,8 @@ bool transformUnit(TechnoClass* target,TechnoTypeClass* to,PhobosConvertFn conve
         case AbstractType::Aircraft: static_cast<AircraftClass*>(target)->Type=static_cast<AircraftTypeClass*>(to);break;
         default: return false; // Callers validate supported types before changing bookkeeping.
     }
+    ReportAudio::transformed(target,target);
+    if(from->IsGattling || to->IsGattling) resetGattlingOnTransform(target);
     if(replacement) {
         const bool powered=foot->Locomotor->Is_Powered();
         foot->Locomotor=std::move(replacement);

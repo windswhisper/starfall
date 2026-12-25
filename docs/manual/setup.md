@@ -47,7 +47,7 @@ Build with Visual Studio 2022 / MSVC v143, x86 C++ tools, and a Windows SDK. Run
 
 Place both files beside `gamemd.exe` and load the DLL with a compatible Syringe loader. The handshake requires game executable CRC `0x54CC0A13`. The game and loader are not supplied by this project. With Phobos, load Starfall before Phobos; the automated tests use explicit extension order. See [compatibility](compatibility.md#persistence-multiplayer-and-compatibility) for conversion and mind-control restrictions.
 
-PNG and PCX UI images, external PCM WAV audio and Lua modules can be shipped in a MIX archive already mounted by the game (for example, `expandmd97.mix`). Use the entry filename in the existing INI field, such as `Icon=sficon.png`, `TriggerSound=wav:sfcast.wav` or `Action.Script=sfcast.lua`. A same-named loose file in the game root takes priority. Distribute the same scripts to every multiplayer participant.
+PNG and PCX UI images, external WAV audio (PCM or IMA ADPCM) and Lua modules can be shipped in a MIX archive already mounted by the game (for example, `expandmd97.mix`). Use the entry filename in the existing INI field, such as `Icon=sficon.png`, `TriggerSound=wav:sfcast.wav` or `Action.Script=sfcast.lua`. A same-named loose file in the game root takes priority. Distribute the same scripts to every multiplayer participant.
 
 | Location | Purpose |
 | --- | --- |

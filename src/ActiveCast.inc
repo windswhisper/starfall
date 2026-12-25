@@ -73,12 +73,14 @@ bool conditionsMet(TechnoClass* unit,const Spec& spec,bool displayOnly) {
     return timer!=stateTimers.end() && static_cast<unsigned>(Unsorted::CurrentFrame)-timer->second.start>=skill.stateDelayFrames;
 }
 int remaining(TechnoClass* unit,const Spec& spec) {
+    const int launcher=spec.selfWeapon && ActSp::Decoys::isLauncher(spec.selfWeapon)
+        ?ActSp::Decoys::cooldown(unit->UniqueID):0;
     auto owner=counts.find(unit->UniqueID);
-    if(owner==counts.end()) return 0;
+    if(owner==counts.end()) return launcher;
     auto it=owner->second.find(spec.id);
-    if(it==owner->second.end()) return 0;
+    if(it==owner->second.end()) return launcher;
     unsigned now=Unsorted::CurrentFrame;
-    return it->second.next>now?static_cast<int>(it->second.next-now):0;
+    return it->second.next>now?std::max(launcher,static_cast<int>(it->second.next-now)):launcher;
 }
 bool playable(CellStruct p) {
     return p.X>=0 && p.Y>=0 && p.X<512 && p.Y<512 && MapClass::Instance.TryGetCellAt(p) && MapClass::Instance.IsWithinUsableArea(p,false);

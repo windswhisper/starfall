@@ -6,6 +6,7 @@
 #include <vector>
 class TechnoClass;
 class HouseClass;
+class WeaponTypeClass;
 
 namespace ActiveSkills {
 enum class Kind { None, Unit, Point, Area, Direction };
@@ -28,6 +29,7 @@ struct Spec {
     std::optional<ForceMove::EjectSpec> eject;
     bool all=false,interruptOrders=true,useDeploy=false;
     bool hasConditions=false;
+    WeaponTypeClass* selfWeapon=nullptr;
     MouseCursorType orderCursor=MouseCursorType::Default;
     std::vector<std::string> houses;
 };

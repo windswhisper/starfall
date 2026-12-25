@@ -196,7 +196,8 @@ struct Skill {
     vector<string> occupantPassives;
     bool transportStack=false;
     bool timeStasis=false,stasisImmune=true;
-    bool berserk=false, mirage=false, immune=false, mindImmune=false, emp=false, cloakable=false;
+    std::optional<Armor> armorType;
+    bool berserk=false, mirage=false, immune=false, mindImmune=false, emp=false, cloakable=false, visibleCloak=false;
     string id, trigger;
     ScriptFields scriptParams;
     string signal;

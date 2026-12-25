@@ -69,7 +69,8 @@ DEFINE_HOOK(0x55B4EB,SF_TestLuaTimers,5) {
         disposable->RegisterDestruction(nullptr);disposable->UnInit();
     }
     if(!load && frame==22) {
-        check(!scriptTimers.state.contains({dead,"sf_timercheck","task"}) && scriptTimers.queue.size()==6,"owner cleanup");
+        check(!scriptTimers.state.contains({dead,"sf_timercheck","task"}) &&
+              !scriptTimers.state.contains({dead,"\001unit","timer"}) && scriptTimers.queue.size()==6,"owner cleanup");
     }
     if(!load && frame==49) {
         check(series(20,8),"eight strikes per caster");

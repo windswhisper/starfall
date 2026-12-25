@@ -1,3 +1,3 @@
 #pragma once
 
-#define STARFALL_VERSION "0.49"
+#define STARFALL_VERSION "0.50"

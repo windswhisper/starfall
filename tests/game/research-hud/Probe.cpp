@@ -240,7 +240,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
     }
     const bool loading=GetFileAttributesA("reload.flag")!=INVALID_FILE_ATTRIBUTES;
     if(loading && frame<=45) return 0;
-    if(frame!=20 && frame!=32 && frame!=45 && frame!=60 && frame!=88) return 0;
+    if(frame!=20 && frame!=32 && frame!=36 && frame!=45 && frame!=60 && frame!=88) return 0;
     // Single-player launches can supply different engine seeds. Pin this fixture
     // and clear any locally generated board before exercising all three refreshes.
     if(frame==20) {
@@ -404,9 +404,12 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
         auto disabledBoard=Research::offers(house,country);
         verify(!Research::allowCardRefresh && !Research::refresh(house,country,0,disabledBoard.front()),"ini disables refresh");
         verify(WritePrivateProfileStringA("Starfall.Research","AllowCardRefresh","yes",configPath),"restore fixture");
+        verify(Research::cardRefreshCost==0 && WritePrivateProfileStringA("Starfall.Research","CardRefreshCost","10",configPath),"set paid refresh fixture");
+        Research::points[house]=110;
         Research::readConfiguration(configPath); Research::clearOfferCache();
         initial=Research::offers(house,country);
         verify(initial.size()==3,"three cards");
+        verify(Research::cardRefreshCost==10 && Research::canRefresh(house,country,0),"paid refresh at exact threshold");
         WWMouseClass::Instance->XY1={cx,view.Y+4};
         SF_ResearchDraw(nullptr);
         Sleep(160);SF_ResearchDraw(nullptr);
@@ -422,12 +425,20 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
         auto rows=Research::offers(house,country);
         verify(rows[0]!=initial[0] && rows[1]==initial[1] && rows[2]==initial[2] &&
             Research::slotUsed(house,0) && !Research::slotUsed(house,1) && !Research::slotUsed(house,2),"independent refresh");
+        verify(Research::balance(house)==100 && !Research::canRefresh(house,country,1),"refresh reserves purchase points");
+        SF_ResearchDraw(nullptr);
+        captureHud("research-paid-refresh.ppm",cx-(3*cw+2*gap)/2-8,refreshY-17,3*cw+2*gap+16,34);
+        click({cx,refreshY});
+    }
+    if(frame==36) {
+        verify(Research::refreshedSlots.at(house)==1 && Research::balance(house)==100,"unaffordable refresh click is inert");
+        Research::award(house,70);
         click({cx-cw-gap,refreshY});
         click({cx,refreshY});
         click({cx+cw+gap,refreshY});
     }
     if(frame==45) {
-        verify(Research::refreshedSlots.at(house)==7 && Research::balance(house)==150,"three free refreshes");
+        verify(Research::refreshedSlots.at(house)==7 && Research::balance(house)==150,"three paid refreshes");
         auto rows=Research::offers(house,country);
         {
             std::ofstream diagnostic("hud.log",std::ios::app);
@@ -450,7 +461,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
         auto rows=Research::offers(house,country);
         std::ifstream expected("expected-cards.txt");
         for(int index:rows) {string id;expected>>id;verify(id==Research::options[index].id,"retained option");}
-        verify(rows.size()==3 && Research::refreshedSlots.at(house)==7 && !Research::canRefresh(house,country,1),"retained refresh limits");
+        verify(Research::balance(house)==150 && rows.size()==3 && Research::refreshedSlots.at(house)==7 && !Research::canRefresh(house,country,1),"retained refresh limits");
         if(!Research::expanded) click(tab);
         input({cx,cy},1);input({cx,cy},4);
         verify(Research::expanded,"purchase queued");
@@ -522,6 +533,14 @@ DEFINE_HOOK(0x55B4EB,SF_TestResearchHUD,5) {
             !Research::slotUsed(house,0),"no alternative preserves allowance");
         reinterpret_cast<void(__cdecl*)()>(0x6586D0)();
         verify(diplomacyChecked,"native diplomacy dialog opens and returns");
+        verify(!Research::maxResearchCount && Research::completedRounds.at(house)==3,"unlimited by default");
+        Research::maxResearchCount=3;
+        WWMouseClass::Instance->XY1=tab;
+        SF_ResearchDraw(nullptr);
+        captureHud("research-cap.ppm",view.X+view.Width-276,y-2,276,128);
+        click(tab);
+        verify(!Research::expanded && Research::balance(house)==100 && pixel(x+24,y+1)==track,
+            "capped research button stays inactive with full balance");
     }
     WWMouseClass::Instance->SetCoords(previous);
     return 0;

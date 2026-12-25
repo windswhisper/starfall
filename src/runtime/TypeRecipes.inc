@@ -29,7 +29,7 @@ void readMap(CCINIClass* ini) {
     if(auto field=general.find("DirectControl.CameraFollow");field!=general.end())
         mapOverrides["general"].insert(*field);
     auto combat=sectionFields(ini,"CombatDamage");
-    for(const char* key:{"OpenTopped.Nested","Shrapnel.TargetAir"})
+    for(const char* key:{"OpenTopped.Nested","Shrapnel.TargetAir","Gattling.ReportOnFire"})
         if(auto field=combat.find(key);field!=combat.end())
             mapOverrides["combatdamage"].insert(*field);
     auto visual=sectionFields(ini,"AudioVisual");
@@ -185,6 +185,8 @@ void bindGlobalRules() {
     };
     ActSp::NestedOpenTopped::enabled=combatFlag("OpenTopped.Nested");
     ActSp::AirShrapnel::enabled=combatFlag("Shrapnel.TargetAir");
+    AudioRules::gattlingReportOnFire=combatFlag("Gattling.ReportOnFire");
+    if(!AudioRules::gattlingReportOnFire) AudioRules::firingGattlings.clear();
     auto field=[](const char* key) {
         if(auto section=mapOverrides.find("audiovisual");section!=mapOverrides.end())
             if(auto it=section->second.find(key);it!=section->second.end()) return it->second;
@@ -194,6 +196,7 @@ void bindGlobalRules() {
     ArtSp::VisibleCloak::readGlobal(field("Cloak.Visible"),field("Cloak.Opacity"));
     for(auto type:InfantryTypeClass::Array) ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
     for(auto type:UnitTypeClass::Array) ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
+    for(auto type:BuildingTypeClass::Array) ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
 }
 void bindTurretArc(TechnoTypeClass* type) {
     if(type->Turret) ActSp::TurretArc::configure(type,iniField(type,"Turret.DefaultAngle"),
@@ -339,7 +342,7 @@ Type* derive(Type* base,Fields overrides) {
     bindIdentity(type,true);
     ArtSp::ExtendedSprites::bindBody(type);
     ArtSp::MotionTrails::bind(type);
-    if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::InfantryType)
+    if constexpr(Type::AbsID==AbstractType::UnitType || Type::AbsID==AbstractType::InfantryType || Type::AbsID==AbstractType::BuildingType)
         ArtSp::VisibleCloak::bind(type,iniField(type,"Cloak.Visible"));
     if constexpr(Type::AbsID==AbstractType::UnitType) {bindTurretModel(type);bindFixedWing(type);}
     if constexpr(Type::AbsID==AbstractType::BuildingType)

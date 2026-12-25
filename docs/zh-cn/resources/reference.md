@@ -8,7 +8,7 @@
 
 安装流火时，将同一运行包中的 `Starfall.dll` 和 `Starfall.mix` 放到 `gamemd.exe` 所在目录。流火按文件名直接读取 `Starfall.mix` 中的默认界面贴图和科研音效。
 
-科研与主动技能的 PNG、PCX 界面贴图、外部 PCM WAV 音效，以及 Lua 脚本，可以放在游戏已加载的 MIX 中。配置时填写 MIX 内的文件名，不带目录或 MIX 文件名；例如图标填写 `sficon.png`，WAV 音效填写 `wav:sfcast.wav`，脚本填写 `sfcast.lua`。
+科研与主动技能的 PNG、PCX 界面贴图、外部 WAV 音效，以及 Lua 脚本，可以放在游戏已加载的 MIX 中。配置时填写 MIX 内的文件名，不带目录或 MIX 文件名；例如图标填写 `sficon.png`，WAV 音效填写 `wav:sfcast.wav`，脚本填写 `sfcast.lua`。
 
 游戏目录中存在同名独立文件时，优先使用独立文件。MIX 必须由游戏加载；不同功能仍须遵守各自的格式和大小限制。联机时所有玩家使用相同的脚本文件。载具炮塔 VXL 和 HVA 模型也可放在已加载的 MIX 中，见[载具炮塔模型](../artsp/turret-models.md)。
 
@@ -61,7 +61,7 @@ Research.Card=yuri_card.png
 
 ## 音效
 
-科研界面可使用内置提示音或外部 WAV；`PlaySound` 结果使用原版音效 ID，或以 `wav:` 开头的文件路径。外部 WAV 支持未压缩 PCM、8 或 16 位、单声道或立体声，采样率为 8000–48000 Hz，文件最大 16 MiB。
+科研界面可使用内置提示音或外部 WAV；`PlaySound` 结果使用原版音效 ID，或以 `wav:` 开头的文件路径。外部 WAV 支持 8 或 16 位 PCM、4 位 IMA ADPCM、单声道或立体声，采样率为 8000–48000 Hz，文件最大 16 MiB。
 
 配置字段见[科研提示音](../research/interface.md)和[一次性结果参数](../passives/actions/catalog.md)。
 

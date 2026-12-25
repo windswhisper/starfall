@@ -62,13 +62,16 @@ if ($PhobosPackageDirectory) {
 }
 Copy-Item -LiteralPath (Join-Path $root "build/tests/$Case/Starfall.dll") -Destination $run
 Copy-Item -LiteralPath (Join-Path $root 'build/tests/shared/Starfall.mix') -Destination $run
+if ($Case -eq 'audio-banks') {
+    Copy-Item -LiteralPath (Join-Path $root 'assets/sound/Select.wav') -Destination (Join-Path $run 'sfreport.wav')
+}
 if ($Case -eq 'multi-shot') {
     foreach ($kind in 'rules','art') {
         Copy-Item -LiteralPath (Join-Path $fixture "Tracer.$kind.ini") -Destination $run
         [IO.File]::WriteAllText((Join-Path $run "${kind}_include.ini"),"[#include]`r`n1=${kind}_triumph.ini`r`n2=Tracer.$kind.ini`r`n")
     }
 }
-if ($Case -in 'conversion','spawn-docks','ground-docks','projectile-blocker','piercing','projectile-script','build-nodes') {
+if ($Case -in 'conversion','spawn-docks','ground-docks','projectile-blocker','piercing','projectile-script','build-nodes','armor-type','audio-banks') {
     Copy-Item -LiteralPath (Join-Path $fixture 'SpawnRules.ini') -Destination $run
     [IO.File]::WriteAllText((Join-Path $run 'rules_include.ini'),"[#include]`r`n1=rules_triumph.ini`r`n2=SpawnRules.ini`r`n")
 }
@@ -307,7 +310,14 @@ if ($Case -in 'building-upgrade','passive-animations') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[GAPOWR]`r`nUpgrades=3`r`n[GAPILE]`r`nPowersUpBuilding=GAPOWR`r`n")
 }
 if ($Case -eq 'action-sequence') {
-    [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Rules.ini'))+[Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Damage.ini')))
+    if ($PhobosPackageDirectory) {
+        # Ares reads extension types and new warheads in the rules pass.
+        Copy-Item -LiteralPath (Join-Path $fixture 'Rules.ini') -Destination (Join-Path $run 'Sequence.rules.ini')
+        [IO.File]::WriteAllText((Join-Path $run 'rules_include.ini'),"[#include]`r`n1=rules_triumph.ini`r`n2=Sequence.rules.ini`r`n")
+    } else {
+        [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Rules.ini')))
+    }
+    [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $fixture 'Damage.ini')))
 }
 if ($Case -eq 'research-cost') {
     [IO.File]::AppendAllText((Join-Path $run 'spawnmap.ini'), "`r`n[CLEG]`r`nTechLevel=-1`r`n")

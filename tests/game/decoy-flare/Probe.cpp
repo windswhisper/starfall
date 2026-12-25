@@ -132,6 +132,28 @@ DEFINE_HOOK(0x55B4EB,SF_DecoyTest,5) {
         check(ScenarioClass::SaveGame(GetModuleHandleA("CnCNet-Spawner.dll")?"Decoy.sav":"Saved Games\\Decoy.sav",L"Active flare"),"saved active diversion");
         TerminateProcess(GetCurrentProcess(),0);
     }
+    if(load && frame-start==48) {
+        UnitClass* tank=nullptr;
+        for(auto u:UnitClass::Array) if(u->Owner==player && u->Type==UnitTypeClass::Find("MTNK")) {tank=u;break;}
+        check(tank && D::flares.empty() && (!tank->GetWeapon(1) || !D::isLauncher(tank->GetWeapon(1)->WeaponType)),
+              "manual carrier has no automatic launcher");
+        auto held=ActiveSkills::held(tank);
+        check(held.size()==1 && ActiveSkills::specs[held.front()].id=="sf_flarerelease","manual skill available after load");
+        const int index=held.front();
+        auto cast=[&]() {return ActiveSkills::execute(player->ArrayIndex,index,tank->UniqueID,0,{});};
+        const auto hp=tank->Health;
+        tank->SetDestination(MapClass::Instance.GetCellAt(CellStruct{53,70}),true);
+        tank->ForceMission(Mission::Move);
+        auto dest=tank->Destination;
+        auto mission=tank->CurrentMission;
+        check(cast() && D::flares.size()==2 && tank->Health==hp && tank->CurrentMission==mission &&
+              tank->Destination==dest && dest,"manual burst without threat preserves movement");
+        check(ActiveSkills::remaining(tank,ActiveSkills::specs[index])==45 && !cast() && D::flares.size()==2,
+              "manual skill observes launcher cooldown");
+        auto fresh=shoot(enemy,tank,missile,2500);
+        check(D::chases.contains(fresh->UniqueID),"manual field diverts a later launch");
+        fresh->UnInit();
+    }
     if(load && frame-start==60) {
         auto kirov=playerKirov(player);
         check(kirov!=nullptr,"player controls Jumpjet Kirov");
@@ -197,6 +219,14 @@ DEFINE_HOOK(0x55B4EB,SF_DecoyTest,5) {
         check(launcher!=D::launchers.end() && launcher->second.active.size()==2 &&
               D::chases.contains(shot->UniqueID) && launcher->second.active.contains(D::chases.at(shot->UniqueID).flare),
               "airborne Kirov diverts incoming missile with its own paired flares");
+        auto held=ActiveSkills::held(kirov);
+        // The live SAM may already have triggered the batch before the probe shot.
+        const int left=int(launcher->second.ready-unsigned(frame));
+        check(held.size()==1 && ActiveSkills::specs[held.front()].id=="sf_flarerelease","Kirov has manual release");
+        check(left>0 && left<=45 && ActiveSkills::remaining(kirov,ActiveSkills::specs[held.front()])==left,
+              "button reflects remaining automatic cooldown");
+        check(!ActiveSkills::execute(player->ArrayIndex,held.front(),kirov->UniqueID,0,{}),
+              "automatic launch blocks immediate manual recast");
         // Reproduce a newly launched missile picking a flare on its final frame.
         auto lure=D::byId(D::chases.at(shot->UniqueID).flare);
         D::finish(lure->UniqueID,lure->Location);

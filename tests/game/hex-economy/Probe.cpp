@@ -123,6 +123,13 @@ void deploy(TechnoClass* u) {
     EventClass e(u->Owner->ArrayIndex,EventType::Deploy);e.Deploy.Whom=TargetClass(u);
     check(EventClass::OutList.Add(e),"native deployment command queued");
 }
+void checkMobileGI(bool elite) {
+    auto u=static_cast<InfantryClass*>(find(giId));
+    auto prismWeapon=WeaponTypeClass::Find(elite?"SF_HX_PrismGIWeaponE":"SF_HX_PrismGIWeapon");
+    check(u && !u->IsDeployed() && u->GetWeapon(0)->WeaponType==u->Type->GetWeapon(0,elite).WeaponType &&
+        prismWeapon && u->GetWeapon(1)->WeaponType==prismWeapon,
+        elite?"packed elite GI keeps native primary and elite prism secondary":"undeployed GI keeps native primary and gains prism secondary");
+}
 void prism(bool elite) {
     auto u=static_cast<InfantryClass*>(find(giId));settle();
     auto weapon=WeaponTypeClass::Find(elite?"SF_HX_PrismGIWeaponE":"SF_HX_PrismGIWeapon");
@@ -182,7 +189,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexEconomy,5) {
         settle();owner->UpdatePower();
         check(owner->PowerOutput==gridBefore+(basePower+1)/2 && soviet->GetPowerOutput()==sovietPower && other->GetPowerOutput()==otherPower && foe->PowerOutput==otherGrid,"allied plant output increased only for researcher");
         check(InfantryTypeClass::Find("E1")->GetActualCost(owner)==basePrice*2 && InfantryTypeClass::Find("E1")->GetActualCost(foe)==otherPrice,"GI price doubled only for researcher");
-        check(find(giId)->GetWeapon(0)->WeaponType==InfantryTypeClass::Find("E1")->GetWeapon(0,false).WeaponType,"undeployed GI keeps original weapon");
+        checkMobileGI(false);
         powerThresholds(owner,foe);crates(owner,foe);
         buildAI(owner,"SF_HX_GiantTESLA",true);
         for(auto u:TechnoClass::Array) if(u->UniqueID!=giId && u->UniqueID!=plantId && u->UniqueID!=yardId && alive(u)) {u->Deactivate();u->QueueMission(Mission::Sleep,false);u->NextMission();}
@@ -190,8 +197,7 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexEconomy,5) {
     }
     if(f==80) {prism(false);find(giId)->Veterancy.Veterancy=2;settle();prism(true);deploy(find(giId));}
     if(f==115) {
-        auto u=static_cast<InfantryClass*>(find(giId));settle();
-        check(!u->IsDeployed() && u->GetWeapon(0)->WeaponType==u->Type->GetWeapon(0,true).WeaponType && u->GetWeapon(1)->WeaponType==u->Type->GetWeapon(1,true).WeaponType,"undeployment restores both native slots");deploy(u);
+        settle();checkMobileGI(true);deploy(find(giId));
     }
     if(f==150) {
         prism(true);giftCount=totalSentries(owner);writeIds();

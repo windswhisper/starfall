@@ -7,7 +7,7 @@ void check(bool ok,const char* msg) {
     std::ofstream("visible-cloak.log",std::ios::app)<<(ok?"PASS ":"FAIL ")<<msg<<'\n';
     if(!ok) TerminateProcess(GetCurrentProcess(),2);
 }
-int ink(FootClass* unit,std::vector<int>* footprint=nullptr) {
+int ink(TechnoClass* unit,std::vector<int>* footprint=nullptr) {
     auto view=DSurface::ViewBounds;
     auto surface=DSurface::Temp;
     auto tactical=TacticalClass::Instance;
@@ -110,5 +110,47 @@ DEFINE_HOOK(0x55B4EB,SF_TestVisibleCloak,5) {
         unit->UnInit();
     }
     check(true,"native infantry and vehicle silhouettes");
+    auto type=BuildingTypeClass::Find("GAPILL");
+    BuildingClass* post=nullptr;
+    auto& map=MapClass::Instance;
+    for(short x=48;x<80 && !post;++x) {
+        CellStruct at{x,72};
+        if(BuildingSpawn::createAt(type,owner,at)) post=map.GetCellAt(at)->GetBuilding();
+    }
+    check(post!=nullptr,"placed pillbox");
+    map.Reveal(HouseClass::CurrentPlayer);
+    auto cell=post->GetCell();
+    cell->Unshroud();cell->CleanFog();
+    post->Translucency=12;
+    const bool selectable=post->CanBeSelectedNow();
+    const auto hidden=ink(post);
+    check(post->VisualCharacter(false,nullptr)==VisualType::Hidden,"pillbox undetected");
+    ArtSp::VisibleCloak::readGlobal("no","20%");
+    ArtSp::VisibleCloak::bind(type,"yes");
+    const auto count=TacticalClass::Instance->SelectableCount;
+    const auto faint=ink(post);
+    TypeRecipes::bindGlobalRules();
+    const auto strong=ink(post);
+    std::ofstream("visible-cloak.log",std::ios::app)<<"pillbox hidden="<<hidden<<" faint="<<faint<<" strong="<<strong<<"\n";
+    check(hidden==0 && faint>0 && strong>2*faint,"building cloak opacity and type override");
+    check(TacticalClass::Instance->SelectableCount==count && post->CanBeSelectedNow()==selectable &&
+        post->VisualCharacter(false,nullptr)==VisualType::Hidden,"pillbox remains untargetable");
+    auto position=post->GetCoords();
+    TacticalClass::Instance->SetTacticalPosition(&position);
+    map.MarkNeedsRedraw(2);
+    watching=post;worldSilhouette=false;
+    GScreenClass::Instance.Render();watching=nullptr;
+    check(worldSilhouette,"normal tactical frame draws hidden pillbox");
+    const auto flags=cell->AltFlags;
+    cell->AltFlags=static_cast<AltCellFlags>(static_cast<unsigned>(flags) & ~static_cast<unsigned>(AltCellFlags::Clear));
+    check(cell->IsShrouded() && !ink(post),"shroud conceals pillbox");
+    cell->AltFlags=flags;
+    cell->Sensors_AddOfHouse(HouseClass::CurrentPlayer->ArrayIndex);
+    const auto detected=ink(post);
+    ArtSp::VisibleCloak::reset();
+    check(detected==ink(post) && post->VisualCharacter(true,HouseClass::CurrentPlayer)!=VisualType::Hidden,
+        "detected building uses native appearance");
+    cell->Sensors_RemOfHouse(HouseClass::CurrentPlayer->ArrayIndex);
+    check(!ink(post),"disabled building stays hidden");
     TerminateProcess(GetCurrentProcess(),0);return 0;
 }

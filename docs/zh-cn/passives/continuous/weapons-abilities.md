@@ -6,6 +6,8 @@
 
 以下参数用于 `Trigger=WhileState` 的被动；未填写的默认不产生效果。
 
+在高级驻扎建筑和允许乘客开火的载具中，乘员自身的 `Modifier.PrimaryWeapon`、`Modifier.SecondaryWeapon`、`Modifier.DisablePrimary` 和 `Modifier.DisableSecondary` 仍然生效。禁用优先于替换。乘员升级时会按新等级重新判断条件。武器选择仍遵循 `OpenTransportWeapon` 和 `FireInTransport`，依赖距离或附近单位的条件在乘员离开地图期间不生效。
+
 ```ini
 [被动 ID]
 Modifier.MultiShot=(非负整数、公式或布尔值)
@@ -66,6 +68,17 @@ Modifier.Mirage=(布尔值)
 Modifier.Cloakable=(布尔值)
 ; 状态生效时赋予原版隐形能力，仍遵循原版隐形规则。
 ; 默认值：no。
+
+Modifier.Cloak.Visible=(布尔值)
+; 状态生效时，完全隐形的步兵、载具和建筑在敌方视野中显示淡影。
+; 默认 no，沿用原有显示设置。设为 yes 时使用全局 Cloak.Opacity 强度。
+; 这一项只控制显示。需要同时赋予隐形能力时，配合 Modifier.Cloakable=yes 使用。
+
+Modifier.ArmorType=(护甲 ID)
+; 切换持有者的护甲类型，弹头按新护甲的 Verses 结算。可与 Modifier.ArmorMultiplier 同时使用。
+; 可选 none、flak、plate、light、medium、heavy、wood、steel、concrete、special_1、special_2
+; 或 Ares [ArmorTypes] 中注册的护甲。none 表示无甲。
+; 多个被动同时生效时，按被动结算顺序取最后一个。全部失效后恢复当前兵种或建筑的原护甲。
 
 Modifier.Immune=(布尔值)
 ; 赋予原版式普通生命伤害免疫。

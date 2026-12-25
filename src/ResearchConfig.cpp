@@ -204,7 +204,7 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
         forEachField(sec,check);
         for(const auto& entry:unknown) warn(sec,entry.second.c_str(),"科研配置不读取此字段，请核对拼写");
     };
-    warnUnknown("starfall.research",{"enabled","allowcardrefresh","allowairesearch","showavailableanimation","sharedraritysequence","announceselection","title","initialpoints","periodicpoints","periodicintervalseconds",
+    warnUnknown("starfall.research",{"enabled","maxresearchcount","allowcardrefresh","cardrefreshcost","allowairesearch","showavailableanimation","sharedraritysequence","announceselection","title","initialpoints","periodicpoints","periodicintervalseconds",
         "repeatable","mixedraritypool","raritycolor.common","raritycolor.rare","raritycolor.epic","raritycolor.insane",
         "rarityweight.common","rarityweight.rare","rarityweight.epic","rarityweight.insane",
         "rarityname.common","rarityname.rare","rarityname.epic","rarityname.insane"});
@@ -254,6 +254,16 @@ void Research::readConfiguration(const char* configPath,void (*loadPassives)()) 
     Research::freeRewardSound=literalField("starfall.researchsounds","Available","builtin:available");
     auto refresh=lower(trim(field("starfall.research","AllowCardRefresh","yes")));
     Research::allowCardRefresh=refresh=="yes" || refresh=="true" || refresh=="1";
+    maxResearchCount=number(trim(field("starfall.research","MaxResearchCount","0")));
+    if(maxResearchCount<0) {
+        warn("starfall.research","MaxResearchCount","应为非负整数，按 0（无上限）处理");
+        maxResearchCount=0;
+    }
+    cardRefreshCost=number(trim(field("starfall.research","CardRefreshCost","0")));
+    if(cardRefreshCost<0) {
+        warn("starfall.research","CardRefreshCost","应为非负整数，按 0 处理");
+        cardRefreshCost=0;
+    }
     auto ai=lower(trim(field("starfall.research","AllowAIResearch","no")));
     Research::allowAIResearch=includes({"yes","true","1"},ai);
     if(!Research::allowAIResearch && !includes({"no","false","0"},ai))

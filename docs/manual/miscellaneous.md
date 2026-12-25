@@ -82,10 +82,37 @@ SW.AffectsHouse=(none, owner, allies, team, enemies, others, all)
 SW.AffectsTarget=(none, land, water, empty, infantry, units, buildings, all)
 ; Eligible terrain and object classes for unit-targeted results. Default all. None imposes no restriction.
 
+Money.Amount=-500
+; Signed credits per launch. Negative charges the player, positive pays them. Default 0.
+SW.Shots=-1
+; Per-house launch limit for this weapon, saved with the match. -1 means unlimited.
+SW.AllowPlayer=yes
+SW.AllowAI=yes
+; Permit launches by human and computer players respectively.
+SW.RequiredHouses=(country IDs)
+SW.ForbiddenHouses=(country IDs)
+; Optional allow and deny lists. Denial wins.
+SW.AuxBuildings=(building IDs)
+SW.NegBuildings=(building IDs)
+; Require any listed auxiliary building. Any listed negative building blocks firing.
+SW.RangeMinimum=-1
+SW.RangeMaximum=-1
+; One eligible provider must meet both bounds in cells. Negative disables that bound.
+SW.Designators=(techno IDs)
+SW.AnyDesignator=no
+; Require a friendly designator owned by the launcher. Any overrides the list.
+SW.Inhibitors=(techno IDs)
+SW.AnyInhibitor=no
+; Enemy inhibitors within range prevent firing. Any overrides the list.
+SW.FireIntoShroud=yes
+; Allow manual targeting of unexplored cells.
+
 RechargeTime=(number)
 ; Native game minutes, not Starfall frames.
 
 ```
+
+Set `DesignatorRange` and `InhibitorRange` on unit or building types in rules or map INI. Each defaults to `Sight` in cells. Empty lists impose no restrictions unless the corresponding Any flag is enabled. Normal launches settle money and shot limits once before the first step. Rejected commands keep the charge. Bonus launches through `Action=LaunchSuperWeapon` keep the four target filters and bypass launch requirements, money, and shot counts.
 
 Direct INI steps support positional actions targeting `Point` (or omitted target), money/research-point actions targeting `Owner` (or omitted target), and `RunScript` with no explicit target. SpawnUnit and SpawnBuilding owner may use `Owner`/`Self`, `Neutral`, or player-slot aliases. To heal, damage, or move particular units from Lua, first obtain live handles and pass them explicitly.
 

@@ -34,7 +34,7 @@ bool available(BuildingTypeClass* type,HouseClass* owner,CellStruct anchor) {
     }
     return type->CanPlaceHere(&anchor,owner);
 }
-bool createAt(BuildingTypeClass* type,HouseClass* owner,CellStruct anchor) {
+bool createAt(BuildingTypeClass* type,HouseClass* owner,CellStruct anchor,BuildingClass** placed) {
     if(!supported(type) || !owner || !available(type,owner,anchor)) return false;
     auto building=static_cast<BuildingClass*>(type->CreateObject(owner));
     if(!building) return false;
@@ -49,10 +49,11 @@ bool createAt(BuildingTypeClass* type,HouseClass* owner,CellStruct anchor) {
     building->NextMission();
     building->Place(false);
     owner->RecheckTechTree=true;
+    if(placed) *placed=building;
     return true;
 }
-bool create(BuildingTypeClass* type,HouseClass* owner,const CoordStruct& location,int radius) {
+bool create(BuildingTypeClass* type,HouseClass* owner,const CoordStruct& location,int radius,BuildingClass** placed) {
     if(!supported(type) || !owner || owner->Defeated || owner->IsObserver() || radius<0 || radius>32) return false;
-    return SpawnSite::find(location,radius,[&](CellStruct anchor){return createAt(type,owner,anchor);});
+    return SpawnSite::find(location,radius,[&](CellStruct anchor){return createAt(type,owner,anchor,placed);});
 }
 }

@@ -142,6 +142,24 @@ RectangleStruct drawBounds(ObjectClass* object,const string& file={},DrawLayer l
     surface->Unlock();
     return {left,top,std::max(0,right-left+1),std::max(0,bottom-top+1)};
 }
+int drawCloakedPillbox(BuildingClass* b) {
+    const auto camera=TacticalClass::Instance->TacticalPos;
+    TacticalClass::Instance->TacticalPos=TacticalClass::CoordsToScreen(b->GetRenderCoords())-Point2D{200,150};
+    RectangleStruct view{0,0,400,300};
+    auto surface=DSurface::Temp;
+    surface->FillRect(&view,0x39E7);
+    ZBuffer::Instance->Fill(0xffff);ABuffer::Instance->Fill(127);
+    b->DrawIfVisible(&view,true,0);
+    auto pixels=static_cast<BYTE*>(surface->Lock(0,0));
+    int ink=0;
+    for(int y=0;y<300;++y) {
+        auto row=reinterpret_cast<const WORD*>(pixels+y*surface->GetPitch());
+        ink+=400-std::count(row,row+400,WORD(0x39E7));
+    }
+    surface->Unlock();
+    TacticalClass::Instance->TacticalPos=camera;
+    return ink;
+}
 void checkTurretMounts() {
     for(int i:voxelTowers) {
         auto original=originals[i];
@@ -189,10 +207,47 @@ DEFINE_HOOK(0x55B4EB,SF_TestHexDefense,5) {
     auto owner=HouseClass::FindByPlayerAt(HouseClass::PlayerAtA),other=HouseClass::FindByPlayerAt(HouseClass::PlayerAtB);
     if(GetFileAttributesA("reload.flag")!=INVALID_FILE_ATTRIBUTES) {
         if(f<90) return 0;
+        static std::array<BuildingClass*,2> bunkers{};
+        if(bunkers[0]) {
+            // Inspect the first cloaked frame. Either post can uncloak to fire later.
+            for(auto b:bunkers) {
+                if(b->CloakState!=CloakState::Cloaked || b->VisualCharacter(false,nullptr)!=VisualType::Hidden) {
+                    if(f>=240) check(false,"both pillboxes cloak naturally before timeout");
+                    return 0;
+                }
+            }
+            for(auto b:bunkers) {
+                check(b->IsCloakable() && ArtSp::VisibleCloak::passiveUnits.contains(b->UniqueID) &&
+                      b->GetWeapon(0)->WeaponType==WeaponTypeClass::Find("SF_HX_BunkerAK"),"Bunker Array gives both pillboxes cloak, silhouette and gun");
+                check(b->VisualCharacter(false,nullptr)==VisualType::Hidden,"enemy pillbox cloaks naturally");
+                const auto faint=drawCloakedPillbox(b);
+                std::ofstream("hex-defense.log",std::ios::app)<<b->Type->ID<<" frame="<<f<<" faint="<<faint<<"\n";
+                check(faint>0,"Bunker Array draws the cloaked pillbox");
+            }
+            Research::unlocked[other->ArrayIndex].erase("sf_hx_bunkerarray");
+            Research::Detail::changedPassiveHouses.insert(other->ArrayIndex);
+            tickStates();
+            for(auto b:bunkers) {
+                check(!ArtSp::VisibleCloak::passiveUnits.contains(b->UniqueID) && !drawCloakedPillbox(b),
+                    "removing Bunker Array clears the silhouette");
+            }
+            TerminateProcess(GetCurrentProcess(),0);
+            return 0;
+        }
         snapshotIds(false);stats();permissions(owner,other,false);
         check(Research::owns(owner->ArrayIndex,projectId),"research and replacements survive load");
         check(owner->GetFactoryProducing(giant(5))!=nullptr,"giant order survives load");
-        TerminateProcess(GetCurrentProcess(),0);return 0;
+        MapClass::Instance.Reveal(owner);
+        for(int i=0;i<2;++i) {
+            auto type=i?giant(5):BuildingTypeClass::Find("GAPILL");
+            for(short x=78;x<95 && !bunkers[i];++x) {
+                CellStruct site{x,short(58+i*7)};
+                if(BuildingSpawn::createAt(type,other,site)) bunkers[i]=MapClass::Instance.GetCellAt(site)->GetBuilding();
+            }
+            check(bunkers[i] && !ArtSp::VisibleCloak::passiveUnits.contains(bunkers[i]->UniqueID),"no silhouette before Bunker Array");
+        }
+        check(Research::grantNamed(other->ArrayIndex,"Americans","sf_hx_bunkerarray")>=0,"granted Bunker Array");
+        return 0;
     }
     if(f==30) {
         Research::ensureReady();int project=projectIndex();

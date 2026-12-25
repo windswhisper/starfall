@@ -504,14 +504,15 @@ size_t appendMountStates(TechnoClass* child,vector<string>& ids,TechnoClass*& pa
 void tickStates() {
     auto previousShields=ProjectileShield::active;
     ProjectileShield::clear();
-    if(UnitMount::links.empty() && buildingPower.empty() && !anyStateSkills && !anyPassiveVisuals && attachedAnims.empty() && activeAnimStates.empty() && applied.empty() && stateTimers.empty() && mirageUnits.empty() && immuneUnits.empty() && mindImmuneUnits.empty() && empUnits.empty() && Stasis::active.empty() && cloakableUnits.empty()) return;
+    if(UnitMount::links.empty() && buildingPower.empty() && !anyStateSkills && !anyPassiveVisuals && attachedAnims.empty() && activeAnimStates.empty() && applied.empty() && stateTimers.empty() && mirageUnits.empty() && immuneUnits.empty() && mindImmuneUnits.empty() && empUnits.empty() && Stasis::active.empty() && cloakableUnits.empty() && ArtSp::VisibleCloak::passiveUnits.empty()) return;
     ++StatusHUD::stamp;
     auto previousTooltips=std::move(activeTooltips);
     activeTooltips.clear();
     AnimFrame animFrame;
     for(auto& [key,anim]:attachedAnims) anim.seen=false;
     std::set<TimerKey> nextAnimStates;
-    std::set<DWORD> nextMirage,nextImmune,nextMindImmune,nextEmp,nextCloakable;
+    auto& silhouettes=ArtSp::VisibleCloak::passiveUnits;
+    std::set<DWORD> nextMirage,nextImmune,nextMindImmune,nextEmp,nextCloakable,nextSilhouettes;
     std::map<DWORD,ShotBonus> nextRandomShot;
     Stasis::States nextStasis;
     Stasis::factories.clear();
@@ -541,6 +542,7 @@ void tickStates() {
             }
             if(empUnits.contains(id)) nextEmp.insert(id);
             if(cloakableUnits.contains(id)) nextCloakable.insert(id);
+            if(silhouettes.contains(id)) nextSilhouettes.insert(id);
             continue;
         }
         reconcileUnitStacks(unit);
@@ -549,10 +551,11 @@ void tickStates() {
         double scaleFactor=1.0,projectileFactor=1.0,rangeFactor=1.0,fireRateFactor=1.0;
         double powerFactor=1;
         double experienceFactor=1;
-        bool berserk=false,mirage=false,immune=false,mindImmune=false,emp=false,cloakable=false;
+        bool berserk=false,mirage=false,immune=false,mindImmune=false,emp=false,cloakable=false,visibleCloak=false;
         PassiveTint tint{};
         std::string_view tintId;
         WeaponRules nextSlots{};
+        std::optional<Armor> armorType;
         const bool onMap=unit->IsOnMap && !unit->InLimbo;
         const bool passengerOnly=!onMap && (occupantGrants.contains(unit->UniqueID) || BetterGarrison::isOccupant(unit) || inTankBunker(unit) ||
             (alive(unit->Transporter) && unit->Transporter->WhatAmI()==AbstractType::Unit));
@@ -560,7 +563,7 @@ void tickStates() {
         if(alive(unit) && (onMap || passengerOnly || rider)) {
             auto type=unit->GetTechnoType();
             const auto& native=unitSkills(unit);
-            if(!rider && native.empty() && old==applied.end() && !weaponRules.contains(unit->UniqueID) && !VisualScale::state.contains(unit->UniqueID) && !projectileState.contains(unit->UniqueID) && !rangeState.contains(unit->UniqueID) && !fireRateState.contains(unit->UniqueID) && !experienceState.contains(unit->UniqueID) && !buildingPower.contains(unit->UniqueID) && !mirageUnits.contains(unit->UniqueID) && !empUnits.contains(unit->UniqueID) && !passiveTints.contains(unit->UniqueID) && !extraSkills(unit)) continue;
+            if(!rider && native.empty() && old==applied.end() && !weaponRules.contains(unit->UniqueID) && !UnitArmor::find(unit) && !VisualScale::state.contains(unit->UniqueID) && !projectileState.contains(unit->UniqueID) && !rangeState.contains(unit->UniqueID) && !fireRateState.contains(unit->UniqueID) && !experienceState.contains(unit->UniqueID) && !buildingPower.contains(unit->UniqueID) && !mirageUnits.contains(unit->UniqueID) && !empUnits.contains(unit->UniqueID) && !passiveTints.contains(unit->UniqueID) && !silhouettes.contains(unit->UniqueID) && !extraSkills(unit)) continue;
             auto ids=native;
             extraSkills(unit,&ids);
             int bits=stateOf(unit);
@@ -621,6 +624,12 @@ void tickStates() {
                 fireRateFactor=std::clamp(fireRateFactor*multipliers[4],0.0001,10000.0);
                 experienceFactor=std::min(10000.0,experienceFactor*multipliers[experienceMultiplierIndex]);
                 desired[1]=std::clamp(desired[1]*multipliers[1],0.0001,10000.0);
+                // Passengers fire their own weapons. Do not copy a transported parent's slots to its mounts.
+                if(riding && inherited) continue;
+                for(int slot=0;slot<2;++slot) {
+                    nextSlots[slot].disabled|=s.slots[slot].disabled;
+                    if(!inherited && s.slots[slot].replacement) nextSlots[slot].replacement=s.slots[slot].replacement;
+                }
                 if(riding) continue;
                 if(onMap && !inherited && s.shield.radius>0)
                     ProjectileShield::active.push_back({unit,s.shield});
@@ -642,12 +651,10 @@ void tickStates() {
                 berserk|=s.berserk;
                 mirage|=!inherited && s.mirage;
                 immune|=s.immune;
+                if(!inherited && s.armorType) armorType=s.armorType;
                 mindImmune|=s.mindImmune;
                 cloakable|=!inherited && s.cloakable;
-                for(int slot=0;slot<2;++slot) {
-                    nextSlots[slot].disabled|=s.slots[slot].disabled;
-                    if(!inherited && s.slots[slot].replacement) nextSlots[slot].replacement=s.slots[slot].replacement;
-                }
+                visibleCloak|=!inherited && s.visibleCloak;
                 if(!inherited) desired[0]=std::clamp(desired[0]*multipliers[0],0.0001,10000.0);
                 desired[2]=std::clamp(desired[2]*multipliers[2],0.0001,10000.0);
             }
@@ -673,9 +680,14 @@ void tickStates() {
             if(foot->CurrentMission==Mission::Sleep && !ForceMove::motions.contains(unit->UniqueID))
                 foot->ForceMission(Mission::Guard);
         }
+        if(armorType) UnitArmor::overrides.insert_or_assign(unit->UniqueID,*armorType);
+        else if(!UnitArmor::overrides.empty()) UnitArmor::overrides.erase(unit->UniqueID);
         if(immune) nextImmune.insert(unit->UniqueID);
         if(mindImmune) nextMindImmune.insert(unit->UniqueID);
         if(cloakable) nextCloakable.insert(unit->UniqueID);
+        if(visibleCloak) nextSilhouettes.insert(unit->UniqueID);
+        if(onMap && (visibleCloak || !silhouettes.empty()) && visibleCloak!=silhouettes.contains(unit->UniqueID))
+            unit->MarkForRedraw();
         if(mirage && unit->WhatAmI()==AbstractType::Unit) nextMirage.insert(unit->UniqueID);
         else if(mirageUnits.contains(unit->UniqueID) && unit->WhatAmI()==AbstractType::Unit) {
             auto type=unit->GetTechnoType();
@@ -736,6 +748,7 @@ void tickStates() {
     immuneUnits.swap(nextImmune);
     mindImmuneUnits.swap(nextMindImmune);
     cloakableUnits.swap(nextCloakable);
+    silhouettes.swap(nextSilhouettes);
     activeAnimStates.swap(nextAnimStates);
     randomShotState.swap(nextRandomShot);
     std::erase_if(nearbySamples,[](const auto& p){return !p.second.seen;});

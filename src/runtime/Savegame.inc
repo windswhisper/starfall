@@ -36,6 +36,7 @@ constexpr DWORD equipmentSaveTag=0x8A504653;
 constexpr DWORD productionOrderSaveTag=0x8B504653;
 constexpr DWORD controlSaveTag=0x8D504653;
 constexpr DWORD terminalScaleSaveTag=0x8E504653;
+constexpr DWORD sequenceShotsSaveTag=0x8F504653;
 constexpr DWORD transformAnimationSaveTag=0x8C504653;
 constexpr DWORD registeredVehiclesSaveTag=0x88504653;
 constexpr DWORD productionLicensesSaveTag=0x87504653;
@@ -506,7 +507,11 @@ bool saveState(IStream* stream) {
         w.word(Research::lastTicket);w.word(static_cast<DWORD>(Research::freeTickets.size()));
         for(const auto& [id,ticket]:Research::freeTickets) {
             w.word(id);w.word(ticket.house);
-            w.word(ticket.rarity?static_cast<DWORD>(*ticket.rarity):Research::rarityCount);
+            // Keep the legacy exact/all values in the low byte. A distinct
+            // inclusive upper bound is always at least Rare (nonzero).
+            DWORD tier=ticket.rarity?static_cast<DWORD>(*ticket.rarity):Research::rarityCount;
+            if(ticket.maxRarity) tier|=static_cast<DWORD>(*ticket.maxRarity)<<8;
+            w.word(tier);
             w.word(static_cast<DWORD>(ticket.projects.size()));
             for(const auto& project:ticket.projects) w.str(project);
             if(w.bytes.size()>64*1024*1024) return false;
@@ -736,6 +741,14 @@ bool saveState(IStream* stream) {
             header[0]=terminalScaleSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
         }
     }
+    if(!ActionSequence::shotCounts.empty()) {
+        for(const auto& [key,count]:ActionSequence::shotCounts) {
+            w.word(key.first);w.str(key.second);w.word(count);
+        }
+        w.word(header[0]);w.word(header[1]);
+        if(w.bytes.size()>64*1024*1024) return false;
+        header[0]=sequenceShotsSaveTag;header[1]=static_cast<DWORD>(w.bytes.size());
+    }
     ULONG written=0;
     return SUCCEEDED(stream->Write(header,sizeof(header),&written)) && written==sizeof(header)
         && SUCCEEDED(stream->Write(w.bytes.data(),header[1],&written)) && written==header[1];
@@ -749,11 +762,29 @@ bool loadState(IStream* stream) {
     DWORD header[2]{};
     ULONG got=0;
     if(FAILED(stream->Read(header,sizeof(header),&got)) || got!=sizeof(header)) return fail("truncated header");
-    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>terminalScaleSaveTag)
+    if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag || header[0]>sequenceShotsSaveTag)
         return fail("unsupported format version");
     if(header[1]>64*1024*1024) return fail("payload exceeds size limit");
     vector<BYTE> data(header[1]);
     if(FAILED(stream->Read(data.data(),header[1],&got)) || got!=header[1]) return fail("truncated payload");
+    decltype(ActionSequence::shotCounts) sequenceShots;
+    if(header[0]==sequenceShotsSaveTag) {
+        if(data.size()<8) return fail("missing superweapon shots footer");
+        const auto end=data.size()-8;
+        Reader footer{data,end};
+        header[0]=footer.word();header[1]=footer.word();
+        if((header[0]&0xFFFFFF)!=(saveTag&0xFFFFFF) || header[0]<saveTag ||
+           header[0]>terminalScaleSaveTag || header[1]>=end) return fail("invalid superweapon shots footer");
+        data.resize(end);
+        Reader reader{data,header[1]};
+        while(reader.pos<end) {
+            auto house=reader.word();auto id=reader.str(127);auto count=reader.word();
+            if(!reader.ok || house>127 || id.empty() || !count || count>INT_MAX ||
+               !sequenceShots.emplace(std::make_pair(int(house),id),int(count)).second)
+                return fail("invalid superweapon shots");
+        }
+        data.resize(header[1]);
+    }
     decltype(VisualScale::state) terminalScales;
     if(header[0]==terminalScaleSaveTag) {
         if(data.size()<20) return fail("missing terminal scale footer");
@@ -1508,9 +1539,13 @@ bool loadState(IStream* stream) {
         if((!restoredLastTicket && header[0]<replacedResearchSaveTag) || count>restoredLastTicket) r.ok=false;
         while(r.ok && count--) {
             auto id=r.word(),house=r.word(),tier=r.word(),size=r.word();
-            if(!id || id>restoredLastTicket || house>=128 || tier>Research::rarityCount || size>SHRT_MAX+1u) {r.ok=false;break;}
+            const DWORD upper=tier>>8;
+            tier&=0xffu;
+            if(!id || id>restoredLastTicket || house>=128 || tier>Research::rarityCount || size>SHRT_MAX+1u ||
+               (upper && (upper>=Research::rarityCount || upper<=tier))) {r.ok=false;break;}
             Research::FreeResearchTicket ticket{static_cast<int>(house)};
             if(tier<Research::rarityCount) ticket.rarity=static_cast<Research::Rarity>(tier);
+            if(upper) ticket.maxRarity=static_cast<Research::Rarity>(upper);
             std::set<string> seenIds;
             while(r.ok && size--) {
                 auto key=r.str();
@@ -1795,6 +1830,7 @@ bool loadState(IStream* stream) {
     linkedGrants.swap(restoredLinks);
     nextSignalChain=restoredNextSignalChain;
     sequenceState.commit();
+    ActionSequence::shotCounts.swap(sequenceShots);
     if(ready) {ActionSequence::load();ActSp::Decoys::readRules();EquipmentRecipes::rebind();ArtSp::TipsLabel::readRules();Logistics::readRules();Training::read();}
     LuaAnim::entries.swap(restoredLuaAnimations);
     if(r.ok && r.pos==data.size()) {hitSequences.swap(restoredHitSequences);observedHits.swap(restoredObservedHits);Research::seenOffers.swap(seen);}

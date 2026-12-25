@@ -217,10 +217,21 @@ void protectIncoming(Batch& batch) {
     }
     for(auto b:candidates) divert(batch,b);
 }
-void launch(TechnoClass* unit,WeaponTypeClass* weapon,const Spec& s,Launcher& state) {
-    auto origin=unit->GetFLH(1,CoordStruct::Empty);
+int cooldown(DWORD id) {
+    auto it=launchers.find(id);
+    return it==launchers.end()?0:std::max(0,int(it->second.ready-unsigned(Unsorted::CurrentFrame)));
+}
+bool launch(TechnoClass* unit,WeaponTypeClass* weapon,const Spec& s,bool mounted) {
+    if(unit->Deactivated || unit->IsCrashing || unit->IsImmobilized || unit->IsUnderEMP() ||
+       actionLocked(unit) || ForceMove::locked(unit)) return false;
+    if(mounted) {
+        if(auto rule=slotRule(unit->UniqueID,1);rule && rule->disabled) return false;
+    }
+    auto& state=launchers[unit->UniqueID];
+    if(int(unsigned(Unsorted::CurrentFrame)-state.ready)<0) return false;
+    auto origin=mounted?unit->GetFLH(1,CoordStruct::Empty):unit->GetCenterCoords();
     auto cell=MapClass::Instance.TryGetCellAt(origin);
-    if(!cell) return;
+    if(!cell) return false;
     origin.Z=std::max(origin.Z,MapClass::Instance.GetCellFloorHeight(origin)+24);
     const double heading=unit->PrimaryFacing.Current().Raw*(Math::TwoPi/65536.);
     const double dx=std::sin(heading),dy=-std::cos(heading);
@@ -252,12 +263,19 @@ void launch(TechnoClass* unit,WeaponTypeClass* weapon,const Spec& s,Launcher& st
         state.active.insert(flare->UniqueID);
         state.right=!state.right;
     }
-    if(!launched) return;
+    if(!launched) return false;
     state.ready=unsigned(Unsorted::CurrentFrame)+std::max(1,weapon->ROF);
     auto& batch=batches.at(batchId);
     indexZone(batch,[&](auto& ids){ids.insert(batchId);});
     protectIncoming(batch);
     playWeaponReport(weapon,unit,origin);
+    return true;
+}
+bool release(TechnoClass* unit,WeaponTypeClass* weapon) {
+    auto spec=weapons.find(weapon);
+    if(spec==weapons.end() || !alive(unit) || !unit->Owner || !unit->IsOnMap || unit->InLimbo || unit->Transporter) return false;
+    auto mount=unit->GetWeapon(1);
+    return launch(unit,weapon,spec->second,mount && mount->WeaponType==weapon);
 }
 void detect(BulletClass* b) {
     auto unit=guidedTarget(b);
@@ -266,15 +284,8 @@ void detect(BulletClass* b) {
     auto mount=unit->GetWeapon(1);
     auto weapon=mount?mount->WeaponType:nullptr;
     auto spec=weapons.find(weapon);
-    if(spec!=weapons.end() && b->Location.DistanceFrom(unit->GetCoords())<=weapon->Range && !unit->Deactivated && !unit->IsCrashing &&
-       !unit->IsImmobilized && !unit->IsUnderEMP() && !actionLocked(unit) && !ForceMove::locked(unit)) {
-        auto rule=slotRule(unit->UniqueID,1);
-        if(!rule || !rule->disabled) {
-            auto& state=launchers[unit->UniqueID];
-            if(int(unsigned(Unsorted::CurrentFrame)-state.ready)>=0) launch(unit,weapon,spec->second,state);
-        }
-    }
-
+    if(spec!=weapons.end() && b->Location.DistanceFrom(unit->GetCoords())<=weapon->Range)
+        launch(unit,weapon,spec->second,true);
 }
 void travel(BulletClass* b,const CoordStruct& next) {
     b->Mark(MarkType::Up);b->SetLocation(next);b->Mark(MarkType::Down);
